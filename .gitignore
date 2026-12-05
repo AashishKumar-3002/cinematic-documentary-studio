@@ -12,6 +12,7 @@ credentials/
 tools/python/
 tools/bin/
 .research-venv/
+.audio-venv/
 
 # Local configuration, downloaded references and research material
 .env

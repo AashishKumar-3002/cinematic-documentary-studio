@@ -1,0 +1,9 @@
+{
+  "reviewed": "2026-12-06",
+  "sources": {
+    "lemo": {"repo": "lemomo-ai/lemo-opuscar", "revision": "439b98af08b04400f8fd8a8dd19cd773c0c96532", "license": "Mixed: MIT code; CC BY-NC docs with additional permission for making own commercial films; asset-specific terms"},
+    "pixelfx": {"repo": "patch-gg/pixelfx", "revision": "5294518ce7c72e48b6100a744596e0acf57f2826", "license": "MIT code; NOTICE.md retained; gallery font excluded from MIT"},
+    "librosa": {"repo": "librosa/librosa", "reviewed_revision": "68fab985170d68b6b82df8ad64c7c4c80efcb32b", "package": "librosa", "version": "1.0.1", "license": "ISC", "python": ">=3.12"},
+    "rapier": {"repo": "pmndrs/react-three-rapier", "reviewed_revision": "ae5c3fede5ca489fd7eaa8271e9d9c5eabc88e98", "package": "@react-three/rapier", "version": "2.2.0", "license": "MIT"}
+  }
+}

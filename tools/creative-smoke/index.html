@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Studio Lemo renderer check</title>
+<style>body{margin:0;background:#122331;color:#f3eee2;font:60px sans-serif}canvas{width:100vw;height:100vh}</style>
+<canvas id="scene" width="1920" height="1080"></canvas>
+<script>
+// Studio-authored fixture using Lemo's documented time-driven page contract.
+const canvas=document.getElementById('scene'),ctx=canvas.getContext('2d');
+window.DUR=0.5;
+window.render=t=>{
+  ctx.fillStyle='#122331';ctx.fillRect(0,0,1920,1080);
+  ctx.font='70px sans-serif';ctx.fillStyle='#f3eee2';ctx.fillText('Follow the evidence',530,550);
+  ctx.strokeStyle='#efb44e';ctx.lineWidth=8;ctx.beginPath();
+  ctx.ellipse(970,525,530,120,0,-Math.PI/2,-Math.PI/2+2*Math.PI*Math.min(1,t/window.DUR));ctx.stroke();
+};
+window.render(0);window.READY=true;
+</script>
+</html>

@@ -195,6 +195,20 @@
       "license": "MIT for studio adapter only; separately downloaded toolkit keeps PolyForm Noncommercial terms",
       "status": "adapter-only",
       "skill_sha256": "11897e5c1bb0bcb2870bfdfedd0ea0c886fb680fd14cb3ba4c102caf8bda5dba"
+    },
+    {
+      "skill": "pixelfx",
+      "source": "https://github.com/patch-gg/pixelfx",
+      "revision": "5294518ce7c72e48b6100a744596e0acf57f2826",
+      "license": "MIT; supplied notices retained",
+      "skill_sha256": "887f983b6c1c89c94a57213293edf6df6dd2bc1456e97168aba058bca7d2c11e"
+    },
+    {
+      "skill": "lemo-opuscar",
+      "source": "studio-authored adapter for https://github.com/lemomo-ai/lemo-opuscar",
+      "revision": "439b98af08b04400f8fd8a8dd19cd773c0c96532",
+      "license": "MIT for adapter; upstream mixed terms retained in private library",
+      "skill_sha256": "a333aedbb7cbc7d13a8ffff166f800be2edd9c10d2825c503837f37c66b16144"
     }
   ],
   "notes": "Sources describe provenance; original reference PDFs, transcripts and films are not bundled."

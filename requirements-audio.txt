@@ -1,0 +1,4 @@
+# Isolated optional Python 3.12+ environment; does not upgrade the core Kokoro runtime.
+librosa==1.0.1
+Pillow==12.0.0
+fonttools==4.60.1

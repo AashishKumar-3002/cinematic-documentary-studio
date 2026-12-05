@@ -11,7 +11,7 @@ ROOT=Path(__file__).resolve().parents[1]
 def main():
     result=subprocess.run(['git','ls-files','--cached','--others','--exclude-standard','-z'],cwd=ROOT,capture_output=True,check=True)
     paths=sorted(set(p for p in result.stdout.decode('utf-8').split('\0') if p))
-    forbidden={'.venv','.research-venv','node_modules','.cache','models','credentials','learned','reference','research','__pycache__','.thumbnails','.waveform-cache'}
+    forbidden={'.venv','.research-venv','.audio-venv','node_modules','.cache','models','credentials','learned','reference','research','__pycache__','.thumbnails','.waveform-cache'}
     secrets=[r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----',r'\b(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{30,}\b',r'\bgithub_pat_[A-Za-z0-9_]{40,}\b',r'\bAIza[A-Za-z0-9_-]{35}\b']
     errors=[];total=0;python_count=0;deferred_python=0
     for rel in paths:

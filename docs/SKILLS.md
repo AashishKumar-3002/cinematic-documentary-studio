@@ -1,6 +1,6 @@
 # Bundled skill catalogue
 
-All **28** project skill folders are included under [`.agents/skills/`](../.agents/skills), with source licences and project integration notes. The core film workflow remains cinematic-film. Optional motion skills include source-only templates; external demo media and the restricted paint engine are not bundled. See [motion setup and status](MOTION_TOOLS.md).
+All **30** project skill folders are included under [`.agents/skills/`](../.agents/skills), with source licences and project integration notes. The core film workflow remains cinematic-film. Optional motion skills include source-only templates; external demo media and the restricted paint engine are not bundled. See [motion setup and status](MOTION_TOOLS.md).
 
 | Skill folder | Purpose | Source / terms |
 | --- | --- | --- |
@@ -32,8 +32,12 @@ All **28** project skill folders are included under [`.agents/skills/`](../.agen
 | `paint-mv-animate` | Paint style and deterministic animation API reference | lintsinghua/paint-mv-skills / MIT guides; engine examples absent |
 | `paint-mv-render` | Paint rendering and verification reference | lintsinghua/paint-mv-skills / MIT guides; local runtime launcher |
 | `anything2explainer` | Studio launcher guidance for the privately installed toolkit | Original studio adapter / MIT; downloaded toolkit retains its separate noncommercial terms |
+| `lemo-opuscar` | Select styles and run the private film-style library | Original studio adapter / MIT; upstream mixed terms remain separate |
+| `pixelfx` | Pixel-art effects, deterministic checks and sprite/video export | patch-gg/pixelfx / MIT skill and notices retained |
 
 Licences and provenance are detailed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) and [the source manifest](../.agents/skills/SOURCES.json).
+
+The [creative tools guide](CREATIVE_TOOLS.md) covers Lemo/PixelFX setup plus the separately installed librosa and React Three Rapier libraries. Those two libraries are runtime packages, not extra upstream skill folders.
 
 **Anything2explainer** is available through a studio-authored adapter. Its original toolkit is downloaded into the ignored cache, not bundled in the MIT distribution; commercial toolkit use still requires author authorization. Paint's separately downloaded engine is also private to the cache. See [optional engine setup](OPTIONAL_ENGINES.md) and the pinned [source records](../tools/motion-sources.json).
 

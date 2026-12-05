@@ -64,4 +64,10 @@ The optional Node runtime downloads dependencies under their respective licences
 
 ## References outside the distribution
 
+Lemo-Opuscar is downloaded separately at the revision in `tools/creative-sources.json`; this distribution contains an original studio adapter only. Its MIT code, CC BY-NC documentation with additional own-film permission, CC BY demo contributions and asset-specific exceptions remain governed by the downloaded library's `LICENSE`, `LICENSES/` and `REUSE.toml`.
+
+The bundled PixelFX skill comes from [patch-gg/pixelfx](https://github.com/patch-gg/pixelfx), MIT. Its licence and attribution notice are retained beside the skill. The code library is installed separately; gallery font material is not relicensed as MIT.
+
+Librosa is installed separately from its stable 1.0.1 release under ISC. React Three Rapier 2.2.0, React Three Fiber, Three.js, React and their dependencies are installed separately and retain their package licences. See [creative tool setup](docs/CREATIVE_TOOLS.md) for isolation and exact version records. Their source checkouts, installed packages and generated check media are not bundled here.
+
 Downloaded tutorial transcripts, the supplied animation-guide PDF and inspected third-party repository copies are excluded. They are not relicensed or republished here. The production playbook contains attributed, independently worded guidance and direct project feedback; it does not bundle the tutorials themselves.
