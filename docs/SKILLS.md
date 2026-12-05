@@ -1,6 +1,6 @@
 # Bundled skill catalogue
 
-All **18** project skill folders are included under [`.agents/skills/`](../.agents/skills). Their scripts, references and supplied agent metadata are included, along with the relevant upstream licences. The core film workflow remains cinematic-film.
+All **28** project skill folders are included under [`.agents/skills/`](../.agents/skills), with source licences and project integration notes. The core film workflow remains cinematic-film. Optional motion skills include source-only templates; external demo media and the restricted paint engine are not bundled. See [motion setup and status](MOTION_TOOLS.md).
 
 | Skill folder | Purpose | Source / terms |
 | --- | --- | --- |
@@ -22,8 +22,20 @@ All **18** project skill folders are included under [`.agents/skills/`](../.agen
 | `atmospheric-scene-direction` | Atmospheric composition and reveals | Studio guidance; Moss Keeper source credited |
 | `documentary-production-playbook` | Scripting, editing, synchronized visual/audio emphasis | Studio guidance; tutorials and direct pilot feedback credited |
 | `youtube-management` | Publishing packages and deliberate YouTube operations | Studio helpers using official Google APIs |
+| `make-the-film` | Short-film workprints, picture/sound iteration and delivery checks | JamesDimachkie/make-the-film / Apache-2.0 |
+| `video-shotcraft` | Shot recipes, calibrated Remotion demos, sound and camera references | Vincentwei1021/video-shotcraft / Apache-2.0; media omitted |
+| `bang-motion` | Browser motion graphics, kinetic type and animated explainers | bangtutorial/bang-motion / MIT; optional AE/cloud routes dormant |
+| `remotion-motion-graphics` | Remotion design patterns, captions, compositing and local SFX recipes | haidrrrry/claude-remotion-skill / MIT |
+| `handdrawn-explainer` | Whiteboard drawings, timed emphasis, local narration and MP4/SRT | sandeep-devarapalli/handdrawn-explainer / MIT; studio Kokoro adapter |
+| `paint-mv` | Watercolour video direction and audio/lyrics helpers | lintsinghua/paint-mv-skills / MIT guides; separate private engine setup |
+| `paint-mv-storyboard` | Painted scene/character and transition planning | lintsinghua/paint-mv-skills / MIT guides |
+| `paint-mv-animate` | Paint style and deterministic animation API reference | lintsinghua/paint-mv-skills / MIT guides; engine examples absent |
+| `paint-mv-render` | Paint rendering and verification reference | lintsinghua/paint-mv-skills / MIT guides; local runtime launcher |
+| `anything2explainer` | Studio launcher guidance for the privately installed toolkit | Original studio adapter / MIT; downloaded toolkit retains its separate noncommercial terms |
 
 Licences and provenance are detailed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) and [the source manifest](../.agents/skills/SOURCES.json).
+
+**Anything2explainer** is available through a studio-authored adapter. Its original toolkit is downloaded into the ignored cache, not bundled in the MIT distribution; commercial toolkit use still requires author authorization. Paint's separately downloaded engine is also private to the cache. See [optional engine setup](OPTIONAL_ENGINES.md) and the pinned [source records](../tools/motion-sources.json).
 
 ## Using a skill
 

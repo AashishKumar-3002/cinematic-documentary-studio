@@ -15,7 +15,7 @@ jobs:
           python-version: '3.12'
       - run: python tools/check_repository.py
       - name: Check bash entry points
-        run: bash -n tools/setup.sh tools/env.sh tools/hf.sh tools/learn.sh tools/last30days.sh tools/setup-research.sh
+        run: bash -n tools/setup.sh tools/env.sh tools/hf.sh tools/learn.sh tools/last30days.sh tools/setup-research.sh tools/motion.sh
       - name: Check zsh entry points
         if: runner.os == 'macOS'
         run: zsh -n tools/setup.zsh tools/env.zsh

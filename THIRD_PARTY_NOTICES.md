@@ -47,6 +47,21 @@ The pilot downloads images from Wikimedia Commons and NASA using the records in 
 
 See [the full skill catalogue](docs/SKILLS.md) and [source manifest](.agents/skills/SOURCES.json). Bundling a skill does not convey rights to external footage, illustrations, downloaded models or paid provider services.
 
+## Supplemental motion skills (December 2026)
+
+- `make-the-film` is from [JamesDimachkie/make-the-film](https://github.com/JamesDimachkie/make-the-film), Apache-2.0. Its licence is preserved; the studio added a scope/integration notice to `SKILL.md`.
+- `video-shotcraft` is from [Vincentwei1021/video-shotcraft](https://github.com/Vincentwei1021/video-shotcraft), copyright 2026 Wei Yihao, Apache-2.0. Code, shot references and template/workbench source are included. Demo media, music and font binaries are omitted; original media-specific attribution files are retained. The studio added an integration notice to `SKILL.md`.
+- `bang-motion` is from [bangtutorial/bang-motion](https://github.com/bangtutorial/bang-motion), MIT. Studio changes use an isolated Puppeteer Core/browser runtime; integration notes constrain automatic cloud/publishing routes. Demo gallery images are omitted.
+- `remotion-motion-graphics` is from [haidrrrry/claude-remotion-skill](https://github.com/haidrrrry/claude-remotion-skill), MIT. Skill references, theme and editable example code are included; film/GIF downloads are omitted. Its trigger is narrowed to the selected Remotion workflow.
+- The four `paint-mv*` skill folders are from [lintsinghua/paint-mv-skills](https://github.com/lintsinghua/paint-mv-skills), copyright 2026 lintsinghua, MIT. Each retains the supplied licence, which explicitly excludes the separately fetched PDoomVideo source. Studio changes install that engine only into the ignored private cache and restrict new engine projects to that cache. PDoomVideo's engine, original song and original chapter examples are not bundled or relicensed.
+- `handdrawn-explainer` is from [sandeep-devarapalli/handdrawn-explainer](https://github.com/sandeep-devarapalli/handdrawn-explainer), MIT. Studio changes add a local English Kokoro adapter, Windows path/import fixes, an offline preview mode and a workspace browser override. Upstream paid adapters remain opt-in source.
+
+The root MIT licence covers the studio-authored launchers and smoke examples, not these upstream distributions. Their exact revisions and inclusion status are recorded in [motion-sources.json](tools/motion-sources.json). Modified files carry studio notices.
+
+Anything2explainer's toolkit is **not bundled**: its PolyForm Noncommercial licence and additional notice require author permission for commercial toolkit use. The distribution includes original studio adapter guidance and private-cache setup helpers only. Downloaded source/templates/fonts keep their original licence in the ignored cache and are not part of the MIT distribution. Local setup does not grant commercial or redistribution rights.
+
+The optional Node runtime downloads dependencies under their respective licences, including Playwright, Puppeteer Core, React, GSAP, MathJax and Remotion. Remotion has its [own commercial-use eligibility terms](https://www.remotion.dev/docs/license/pricing); it is not covered by this project's MIT licence. No paid account, upload or cloud render is enabled by installation.
+
 ## References outside the distribution
 
 Downloaded tutorial transcripts, the supplied animation-guide PDF and inspected third-party repository copies are excluded. They are not relicensed or republished here. The production playbook contains attributed, independently worded guidance and direct project feedback; it does not bundle the tutorials themselves.

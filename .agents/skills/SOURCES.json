@@ -107,6 +107,94 @@
       "source": "studio-authored guidance or implementation",
       "license": "MIT for original studio contributions",
       "skill_sha256": "12dee4cd2427edd7e8f28ddc41af9f423b779fbaa5eec9e4ef513b5d656ade94"
+    },
+    {
+      "skill": "make-the-film",
+      "source": "https://github.com/JamesDimachkie/make-the-film",
+      "revision": "1a0c9f5ebdb0f764bab5ee059024b8811416ac34",
+      "upstream_path": "skills/make-the-film",
+      "license": "Apache-2.0",
+      "status": "installed",
+      "skill_sha256": "47c26e40c6b41073204d4d60a38665fdd5a3eba4a1e8cca2f210725d711bf264"
+    },
+    {
+      "skill": "video-shotcraft",
+      "source": "https://github.com/Vincentwei1021/video-shotcraft",
+      "revision": "4f563b92a0faa6d401ed67249c369609cc304c60",
+      "upstream_path": ".",
+      "license": "Apache-2.0",
+      "status": "installed",
+      "skill_sha256": "df0356f432d9470e4bf7641b7e94971f036b42a581dac88a68da9f949f4c5705"
+    },
+    {
+      "skill": "bang-motion",
+      "source": "https://github.com/bangtutorial/bang-motion",
+      "revision": "c1aa65e921c970d858705fcb4a53a8294d1a4131",
+      "upstream_path": ".",
+      "license": "MIT",
+      "status": "installed",
+      "skill_sha256": "b641cd3ad7a259907dcecf72dbd55ad177aae584434b6c60e42b45473bd97535"
+    },
+    {
+      "skill": "remotion-motion-graphics",
+      "source": "https://github.com/haidrrrry/claude-remotion-skill",
+      "revision": "1dcbe5e3fc6cf970bd10d3cc05f0a8a5d19d0383",
+      "upstream_path": "remotion-motion-graphics",
+      "license": "MIT",
+      "status": "installed",
+      "skill_sha256": "eefcda442c357dfdcaa1203786c8274fffa6981d822b1cdce69e2156433b49b8"
+    },
+    {
+      "skill": "paint-mv",
+      "source": "https://github.com/lintsinghua/paint-mv-skills",
+      "revision": "ca8f5f75f186d590e687542b106aa73ceff9133c",
+      "upstream_path": "skills/paint-mv",
+      "license": "MIT",
+      "status": "local-runtime-available-separate-terms",
+      "skill_sha256": "d47a2fbf84b6b0f7054b65cbc000f8ba0c0d84c153bfb049aa697a0940986f72"
+    },
+    {
+      "skill": "paint-mv-storyboard",
+      "source": "https://github.com/lintsinghua/paint-mv-skills",
+      "revision": "ca8f5f75f186d590e687542b106aa73ceff9133c",
+      "upstream_path": "skills/paint-mv-storyboard",
+      "license": "MIT",
+      "status": "local-runtime-available-separate-terms",
+      "skill_sha256": "0c3b6e408e79ed400891244f7e09bca59315b29625fe6a3c87569947be3a8173"
+    },
+    {
+      "skill": "paint-mv-animate",
+      "source": "https://github.com/lintsinghua/paint-mv-skills",
+      "revision": "ca8f5f75f186d590e687542b106aa73ceff9133c",
+      "upstream_path": "skills/paint-mv-animate",
+      "license": "MIT",
+      "status": "local-runtime-available-separate-terms",
+      "skill_sha256": "10287b3096c39c3cfdf33d6990160b1b7faa88353ab4fc0ee0fba513bc477b45"
+    },
+    {
+      "skill": "paint-mv-render",
+      "source": "https://github.com/lintsinghua/paint-mv-skills",
+      "revision": "ca8f5f75f186d590e687542b106aa73ceff9133c",
+      "upstream_path": "skills/paint-mv-render",
+      "license": "MIT",
+      "status": "local-runtime-available-separate-terms",
+      "skill_sha256": "62a788e3a06baf20bab90361754c6e6fc617575fc254acf89464565486912b04"
+    },
+    {
+      "skill": "handdrawn-explainer",
+      "source": "https://github.com/sandeep-devarapalli/handdrawn-explainer",
+      "revision": "7a93b4f67ed1d874e35365cf999acb6d9f51eaa5",
+      "upstream_path": ".",
+      "license": "MIT",
+      "status": "installed",
+      "skill_sha256": "19140bd1eda126dd56e4a6d68e858cc9c2c88d78fe5f1ded17ab9cdf1367a1ec"
+    },
+    {
+      "skill": "anything2explainer",
+      "source": "studio-authored adapter for https://github.com/Vincentwei1021/anything2explainer",
+      "license": "MIT for studio adapter only; separately downloaded toolkit keeps PolyForm Noncommercial terms",
+      "status": "adapter-only",
+      "skill_sha256": "11897e5c1bb0bcb2870bfdfedd0ea0c886fb680fd14cb3ba4c102caf8bda5dba"
     }
   ],
   "notes": "Sources describe provenance; original reference PDFs, transcripts and films are not bundled."

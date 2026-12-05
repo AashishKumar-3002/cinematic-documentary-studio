@@ -1,0 +1,109 @@
+{
+  "reviewed": "2026-12-06",
+  "sources": [
+    {
+      "skill": "make-the-film",
+      "source": "https://github.com/JamesDimachkie/make-the-film",
+      "revision": "1a0c9f5ebdb0f764bab5ee059024b8811416ac34",
+      "upstream_path": "skills/make-the-film",
+      "license": "Apache-2.0",
+      "status": "installed",
+      "omitted": "upstream media, font binaries, repository automation and plugin installers"
+    },
+    {
+      "skill": "video-shotcraft",
+      "source": "https://github.com/Vincentwei1021/video-shotcraft",
+      "revision": "4f563b92a0faa6d401ed67249c369609cc304c60",
+      "upstream_path": ".",
+      "license": "Apache-2.0",
+      "status": "installed",
+      "omitted": "upstream media, font binaries, repository automation and plugin installers"
+    },
+    {
+      "skill": "bang-motion",
+      "source": "https://github.com/bangtutorial/bang-motion",
+      "revision": "c1aa65e921c970d858705fcb4a53a8294d1a4131",
+      "upstream_path": ".",
+      "license": "MIT",
+      "status": "installed",
+      "omitted": "upstream media, font binaries, repository automation and plugin installers"
+    },
+    {
+      "skill": "remotion-motion-graphics",
+      "source": "https://github.com/haidrrrry/claude-remotion-skill",
+      "revision": "1dcbe5e3fc6cf970bd10d3cc05f0a8a5d19d0383",
+      "upstream_path": "remotion-motion-graphics",
+      "license": "MIT",
+      "status": "installed",
+      "omitted": "upstream media, font binaries, repository automation and plugin installers"
+    },
+    {
+      "skill": "paint-mv",
+      "source": "https://github.com/lintsinghua/paint-mv-skills",
+      "revision": "ca8f5f75f186d590e687542b106aa73ceff9133c",
+      "upstream_path": "skills/paint-mv",
+      "license": "MIT",
+      "status": "local-runtime-available-separate-terms",
+      "omitted": "upstream media, font binaries, repository automation and plugin installers",
+      "engine_revision": "dff37f6b154e21dc21d9f27509debb059c5e0206",
+      "engine_location": ".cache/motion/paint-mv",
+      "engine_redistributed": false
+    },
+    {
+      "skill": "paint-mv-storyboard",
+      "source": "https://github.com/lintsinghua/paint-mv-skills",
+      "revision": "ca8f5f75f186d590e687542b106aa73ceff9133c",
+      "upstream_path": "skills/paint-mv-storyboard",
+      "license": "MIT",
+      "status": "local-runtime-available-separate-terms",
+      "omitted": "upstream media, font binaries, repository automation and plugin installers",
+      "engine_revision": "dff37f6b154e21dc21d9f27509debb059c5e0206",
+      "engine_location": ".cache/motion/paint-mv",
+      "engine_redistributed": false
+    },
+    {
+      "skill": "paint-mv-animate",
+      "source": "https://github.com/lintsinghua/paint-mv-skills",
+      "revision": "ca8f5f75f186d590e687542b106aa73ceff9133c",
+      "upstream_path": "skills/paint-mv-animate",
+      "license": "MIT",
+      "status": "local-runtime-available-separate-terms",
+      "omitted": "upstream media, font binaries, repository automation and plugin installers",
+      "engine_revision": "dff37f6b154e21dc21d9f27509debb059c5e0206",
+      "engine_location": ".cache/motion/paint-mv",
+      "engine_redistributed": false
+    },
+    {
+      "skill": "paint-mv-render",
+      "source": "https://github.com/lintsinghua/paint-mv-skills",
+      "revision": "ca8f5f75f186d590e687542b106aa73ceff9133c",
+      "upstream_path": "skills/paint-mv-render",
+      "license": "MIT",
+      "status": "local-runtime-available-separate-terms",
+      "omitted": "upstream media, font binaries, repository automation and plugin installers",
+      "engine_revision": "dff37f6b154e21dc21d9f27509debb059c5e0206",
+      "engine_location": ".cache/motion/paint-mv",
+      "engine_redistributed": false
+    },
+    {
+      "skill": "handdrawn-explainer",
+      "source": "https://github.com/sandeep-devarapalli/handdrawn-explainer",
+      "revision": "7a93b4f67ed1d874e35365cf999acb6d9f51eaa5",
+      "upstream_path": ".",
+      "license": "MIT",
+      "status": "installed",
+      "omitted": "upstream media, font binaries, repository automation and plugin installers"
+    },
+    {
+      "skill": "anything2explainer",
+      "source": "https://github.com/Vincentwei1021/anything2explainer",
+      "revision": "885af45ce9ff16c57deab87cc35c926ff99e7e94",
+      "license": "PolyForm-Noncommercial-1.0.0 with author commercial-authorization notice",
+      "status": "local-runtime-available-separate-terms",
+      "local_reference": ".cache/skill-review/anything2explainer",
+      "reason": "Local installation available; commercial toolkit use requires prior author authorization. Downloaded toolkit is not redistributed.",
+      "runtime_location": ".cache/motion/anything2explainer",
+      "adapter_location": ".agents/skills/anything2explainer"
+    }
+  ]
+}

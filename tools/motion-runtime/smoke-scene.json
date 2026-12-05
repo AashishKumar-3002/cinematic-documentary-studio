@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "studio-whiteboard-check",
+  "title": "Follow the evidence",
+  "languages": ["en"],
+  "style": { "font": "sans-serif", "breath": 0.25, "strokeSpeed": 1200, "charsPerSec": 20 },
+  "voice": { "engines": { "kokoro": { "voice": "af_heart", "speed": 0.9 } } },
+  "formats": { "wide": [1600, 900], "tall": [900, 1600] },
+  "regions": { "main": { "ref": [800, 600], "wide": [300, 100, 1000, 650], "tall": [60, 250, 780, 1100] } },
+  "beats": [
+    { "id": "evidence", "title": "Evidence", "narration": { "en": { "say": "Follow the evidence.", "show": "Follow the evidence." } },
+      "draw": [{ "type": "text", "region": "main", "id": "focus", "x": 90, "y": 250, "text": "Evidence", "size": 70, "color": "white" }] },
+    { "id": "focus", "title": "Focus", "narration": { "en": { "say": "Highlight what matters.", "show": "Highlight what matters." } },
+      "draw": [{ "type": "ring", "region": "main", "refs": ["focus"], "color": "coral", "width": 6 }] }
+  ]
+}

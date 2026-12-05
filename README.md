@@ -121,14 +121,14 @@ Tutorial techniques are flexible references. The pilot is a learning example, an
 ./tools/setup.ps1 -WithResearch   # Scrapling, yt-dlp and a local Chromium browser
 ```
 
-All **18 project skills** are bundled under [`.agents/skills/`](.agents/skills), including Open 3D, HyperFrames, Learn, Last30Days, Scrapling and the saved animation/editing references. See the [skill catalogue and setup commands](docs/SKILLS.md) for each skill's purpose, provenance and prerequisites. Skill instructions do not automatically install every optional provider integration or grant access to authenticated/paid sources. Personal learning archives and reference PDFs remain outside the distribution.
+All **28 project skill folders** are bundled under [`.agents/skills/`](.agents/skills), including Open 3D, HyperFrames, Learn, Last30Days, Scrapling, optional motion tools and saved animation/editing references. See the [skill catalogue](docs/SKILLS.md) and [motion setup/status](docs/MOTION_TOOLS.md). The optional runtime adds Remotion inserts, browser capture and whiteboards with local Kokoro narration. [Paint MV and Anything2explainer](docs/OPTIONAL_ENGINES.md) can be installed privately with separate upstream terms; their downloaded engines are excluded from Git. Skill instructions do not install paid integrations. Personal learning archives and reference PDFs remain outside the distribution.
 
 YouTube integration is separate. Each user connects their own account and verifies the intended channel. Cloning, setup and local rendering do not authenticate, upload or publish. See [publishing setup](docs/PUBLISHING.md).
 
 ## Repository layout
 
 ```text
-.agents/skills/          All 18 project skills, source scripts and licence notices
+.agents/skills/          All 28 project skill folders and licence notices
 docs/                   Setup, pilot rebuild and publishing documentation
 projects/lake-nyos/      Example script, sources, storyboard, scene and feedback
 projects/studio-test/    Optional HTML composition smoke test

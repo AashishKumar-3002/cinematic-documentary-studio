@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Studio browser capture check</title>
+<style>
+body {margin:0; width:1920px; height:1080px; overflow:hidden; background:#09131e; color:#f3eee2; font:64px sans-serif}
+#subject {position:absolute; left:440px; top:400px; padding:60px; border:6px solid #efb44e; border-radius:50%}
+</style>
+<div id="subject">Follow the evidence</div>
+<script src="node_modules/gsap/dist/gsap.min.js"></script>
+<script>
+// Studio-authored, deterministic capture fixture. No CDN or external media.
+const tl=gsap.timeline({paused:true}).from('#subject',{duration:0.5,x:-80,opacity:0,ease:'power2.out'});
+window.OPENER={tl, DURATION:0.5, ready:true, seek:t=>tl.time(t)};
+</script>
+</html>

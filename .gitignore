@@ -48,6 +48,9 @@ projects/**/STATUS.md
 # All skill source folders are shared; runtime data and downloads remain ignored.
 **/.thumbnails/
 **/.waveform-cache/
+projects/**/build/
+# Optional motion previews and exported frames are generated, not source.
+**/.motion-cache/
 projects/**/CLAUDE.md
 projects/**/AGENTS.md
 projects/**/transcript.json
