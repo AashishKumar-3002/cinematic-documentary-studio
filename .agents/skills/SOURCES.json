@@ -242,7 +242,19 @@
       "skill": "content-studio",
       "source": "Original studio workflow router",
       "license": "MIT for original studio contributions",
-      "skill_sha256": "2b987344203ff180bd042b8f372c18012c322f77a5815e1a4b916ea73e51a792"
+      "skill_sha256": "a16325e43f14e8561a5923b23abdc02d19b0470e5c382bc3ad710a94fb76d3d2"
+    },
+    {
+      "skill": "find-skills",
+      "source": "https://github.com/vercel-labs/skills/tree/2e23a462e251c5a93cb136196e6b01be07e3e748/skills/find-skills",
+      "license": "MIT",
+      "skill_sha256": "c00eeea0e13e74fe4a9d84ba0a8542205a1b736d65f13134fe1a6647eb14976f"
+    },
+    {
+      "skill": "studio-self-improvement",
+      "source": "Original studio workflow guidance",
+      "license": "MIT for original studio contributions",
+      "skill_sha256": "d5f97b06c8034c976b7f50cc64b6fd441d1d8bd63d6b9957e64bfda9f5008432"
     }
   ],
   "notes": "Sources describe provenance; original reference PDFs, transcripts and films are not bundled."

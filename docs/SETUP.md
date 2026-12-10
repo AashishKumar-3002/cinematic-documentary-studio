@@ -33,7 +33,7 @@ The first installs npm dependencies using `package-lock.json`. The second instal
 
 ## What is included in Git
 
-Source code, project scripts/storyboards, image-source manifests, licence notices, all 35 project skill folders, the licensed cinematic engine, and a small documentation preview are included. The [optional motion runtime](MOTION_TOOLS.md) has its own setup, restrictions and verification record. Virtual environments, model weights, executables, caches, downloaded transcripts, reference PDFs, original downloaded photographs, narration and rendered films are excluded.
+Source code, project scripts/storyboards, image-source manifests, licence notices, all 37 project skill folders, the licensed cinematic engine, and a small documentation preview are included. The [optional motion runtime](MOTION_TOOLS.md) has its own setup, restrictions and verification record. Virtual environments, model weights, executables, caches, downloaded transcripts, reference PDFs, original downloaded photographs, narration and rendered films are excluded.
 
 The [skill catalogue](SKILLS.md) lists all bundled skills and their optional dependencies. This repository's core example uses cinematic-film; other skills are available for supporting workflows. Last30Days uses its own Python 3.12+ research environment so the core studio can remain on Python 3.11.
 

@@ -2,11 +2,13 @@
 
 Choose by outcome in [START_HERE.md](../hub/START_HERE.md) or use [agent installation](AGENTS_SETUP.md). Machine-readable packs and stages live in [catalog.json](../hub/catalog.json).
 
-All **35** project skill folders are included under [`.agents/skills/`](../.agents/skills), with source licences and project integration notes. The core film workflow remains cinematic-film. Optional motion skills include source-only templates; external demo media and the restricted paint engine are not bundled. See [motion setup and status](MOTION_TOOLS.md).
+All **37** project skill folders are included under [`.agents/skills/`](../.agents/skills), with source licences and project integration notes. The core film workflow remains cinematic-film. Optional motion skills include source-only templates; external demo media and the restricted paint engine are not bundled. See [motion setup and status](MOTION_TOOLS.md).
 
 | Skill folder | Purpose | Source / terms |
 | --- | --- | --- |
 | `content-studio` | Start/resume projects and connect stage handoffs to specialist skills | Original studio router; see hub/START_HERE.md |
+| `find-skills` | Discover external skills for capability gaps and compare their adoption | vercel-labs/skills / MIT; Skills CLI needs Node.js and network access |
+| `studio-self-improvement` | Turn feedback and verified issues into tested changes to studio guidance or tools | Original studio workflow guidance |
 | `cinematic-film` | Narrated camera-based films, graphics, maps, sound and captions | Moh4696/cinematic-skill / MIT |
 | `alpha-cutout` | Chroma-keyed transparent animation | Moh4696/open-3d-skills / MIT |
 | `cursor-rig` | Illustrated character cursor-follow interactions | Moh4696/open-3d-skills / MIT |

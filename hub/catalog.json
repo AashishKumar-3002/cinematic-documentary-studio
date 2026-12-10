@@ -29,6 +29,10 @@
       "path": ".agents/skills/cinematic-film/SKILL.md",
       "type": "primary-engine"
     },
+    "content-studio": {
+      "path": ".agents/skills/content-studio/SKILL.md",
+      "type": "entrypoint"
+    },
     "cursor-rig": {
       "path": ".agents/skills/cursor-rig/SKILL.md",
       "type": "supporting"
@@ -43,6 +47,10 @@
     },
     "exploded-view": {
       "path": ".agents/skills/exploded-view/SKILL.md",
+      "type": "supporting"
+    },
+    "find-skills": {
+      "path": ".agents/skills/find-skills/SKILL.md",
       "type": "supporting"
     },
     "format-opportunity-research": {
@@ -125,6 +133,10 @@
       "path": ".agents/skills/site-check/SKILL.md",
       "type": "supporting"
     },
+    "studio-self-improvement": {
+      "path": ".agents/skills/studio-self-improvement/SKILL.md",
+      "type": "supporting"
+    },
     "threejs-scene": {
       "path": ".agents/skills/threejs-scene/SKILL.md",
       "type": "supporting"
@@ -136,10 +148,6 @@
     "youtube-management": {
       "path": ".agents/skills/youtube-management/SKILL.md",
       "type": "supporting"
-    },
-    "content-studio": {
-      "path": ".agents/skills/content-studio/SKILL.md",
-      "type": "entrypoint"
     }
   },
   "packs": {
@@ -151,7 +159,9 @@
         "audience-led-video-storytelling",
         "evidence-first-hooks",
         "narration-led-editorial-graphics",
-        "youtube-management"
+        "youtube-management",
+        "find-skills",
+        "studio-self-improvement"
       ]
     },
     "research": {
@@ -160,7 +170,8 @@
         "learn",
         "last30days",
         "scrapling-official",
-        "format-opportunity-research"
+        "format-opportunity-research",
+        "find-skills"
       ]
     },
     "html": {
@@ -292,7 +303,8 @@
       "purpose": "Use real response data to improve the next project",
       "skills": [
         "youtube-management",
-        "format-opportunity-research"
+        "format-opportunity-research",
+        "studio-self-improvement"
       ],
       "artifacts": [
         "metrics.csv"
