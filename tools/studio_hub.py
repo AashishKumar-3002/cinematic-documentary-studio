@@ -9,10 +9,15 @@ import re
 import shutil
 import sys
 
+from tools import production_engine
+
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = {'claude': '.claude/skills', 'cursor': '.cursor/skills',
           'copilot': '.github/skills', 'codex': '.agents/skills',
           'generic': '.agent-skills'}
+INTENTS = ('create', 'repurpose', 'revise', 'review', 'research', 'package', 'resume')
+FORMATS = ('short-form', 'long-form')
+VIDEO_KINDS = ('documentary', 'explainer')
 
 
 def catalog(root=ROOT):
@@ -29,6 +34,23 @@ def selection(data, pack):
 
 def digest(value):
     return hashlib.sha256(value).hexdigest()
+
+
+def route(intent, video_format=None, kind=None):
+    """Resolve workflow from the intent extracted by the conversational agent."""
+    decision = {'intent': intent, 'format': video_format, 'workflow': None}
+    if intent not in ('create', 'repurpose'):
+        return {**decision, 'next': 'select-skill'}
+    if video_format is None:
+        return {**decision, 'next': 'clarify-format',
+                'question': 'Do you want a short-form or long-form video?'}
+    if intent == 'repurpose':
+        workflow = 'repurpose'
+    elif video_format == 'short-form':
+        workflow = 'short'
+    else:
+        workflow = kind or 'documentary'
+    return {**decision, 'workflow': workflow, 'next': 'select-skill'}
 
 
 def install(root, destination, pack, dry_run=False):
@@ -92,7 +114,8 @@ def new_project(root, slug, workflow, title):
     shutil.copytree(root / 'templates/content-project', destination)
     manifest = {'schema_version': 1, 'id': slug, 'title': title or slug,
                 'workflow': workflow, 'stage': 'brief', 'profile': profile,
-                'reviews': [], 'outputs': [], 'next_action': 'Complete brief.md and choose the central question.'}
+                'reviews': [], 'editorial_gates': {}, 'feedback': [], 'outputs': [],
+                'next_action': 'Complete brief.md and choose the central question.'}
     (destination / 'project.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     return destination
 
@@ -112,6 +135,7 @@ def status(root, slug):
                        'artifacts': [{'path': p, 'exists': (folder / p).is_file()}
                                      for p in catalog(root)['stages'][stage]['artifacts']]})
     return {'id': slug, 'stage': manifest['stage'], 'next_action': manifest['next_action'],
+            'editorial_gates': production_engine.gate_status(folder, manifest),
             'note': 'Existence is not approval. Reviews are human/agent records, not automatic quality proof.',
             'stages': stages}
 
@@ -123,11 +147,25 @@ def main(argv=None):
     ls.add_argument('--json', action='store_true')
     plan = subs.add_parser('plan', help='Show stage handoffs and skills for a workflow')
     plan.add_argument('workflow', choices=list(catalog()['workflows']))
+    routing = subs.add_parser('route', help='Resolve a workflow from agent-interpreted intent')
+    routing.add_argument('--intent', required=True, choices=INTENTS)
+    routing.add_argument('--format', choices=FORMATS)
+    routing.add_argument('--kind', choices=VIDEO_KINDS, help='Type of new video')
     new = subs.add_parser('new', help='Create an editable content-project scaffold')
     new.add_argument('slug'); new.add_argument('--workflow', default='documentary', choices=list(catalog()['workflows']))
     new.add_argument('--title', default='')
     state = subs.add_parser('status', help='Read project state and artifact existence; does not approve')
     state.add_argument('slug')
+    subs.add_parser('queue', help='Show candidate slate and project sign-off status')
+    bench = subs.add_parser('benchmark', help='Summarize a local comparable-video snapshot CSV')
+    bench.add_argument('csv', type=Path)
+    gate = subs.add_parser('gate', help='Submit an artifact or record an explicit user decision')
+    gate.add_argument('slug')
+    gate.add_argument('gate', choices=production_engine.GATES)
+    gate.add_argument('action', choices=('submit', 'approve', 'revise'))
+    gate.add_argument('--version', required=True)
+    gate.add_argument('--artifact', action='append', default=[])
+    gate.add_argument('--note', default='')
     inst = subs.add_parser('install', help='Install project-local agent bridges; no packages or accounts')
     inst.add_argument('--agent', choices=list(AGENTS), default='codex')
     inst.add_argument('--pack', default='core', choices=list(catalog()['packs']) + ['all'])
@@ -150,10 +188,20 @@ def main(argv=None):
                 stage = data['stages'][name]
                 print(f'{name}: {stage["purpose"]}\n  Skills: {", ".join(stage["skills"])}\n'
                       f'  Handoff: {", ".join(stage["artifacts"])}\n  Review: {stage["review"]}')
+        elif args.command == 'route':
+            print(json.dumps(route(args.intent, args.format, args.kind), indent=2))
         elif args.command == 'new':
             print(new_project(ROOT, args.slug, args.workflow, args.title))
         elif args.command == 'status':
             print(json.dumps(status(ROOT, args.slug), indent=2))
+        elif args.command == 'queue':
+            print(json.dumps(production_engine.queue(ROOT), indent=2))
+        elif args.command == 'benchmark':
+            print(json.dumps(production_engine.benchmark(args.csv), indent=2))
+        elif args.command == 'gate':
+            entry = production_engine.record_gate(ROOT, args.slug, args.gate, args.action,
+                                                  args.version, args.artifact, args.note)
+            print(json.dumps(entry, indent=2))
         elif args.command == 'install':
             target = args.target or ROOT / AGENTS[args.agent]
             print(json.dumps({'dry_run': args.dry_run, 'target': str(target.resolve()),

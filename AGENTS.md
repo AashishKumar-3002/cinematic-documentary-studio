@@ -1,6 +1,7 @@
 # Studio guidance
 
 - Start content projects with `.agents/skills/content-studio/SKILL.md` and `hub/START_HERE.md`; `hub/catalog.json` maps workflows, stage handoffs and optional skill packs. Keep project state and review records in `project.json`.
+- Route every studio request, including narrow edits and review requests, through the skill selection procedure in `.agents/skills/content-studio/SKILL.md`. Infer the deliverable, choose and read the lead skill, identify any supporting skills or tools needed to meet the quality bar, and execute the work. Users can ask in plain language.
 
 - The primary production workflow is `.agents/skills/cinematic-film/SKILL.md`. HyperFrames and the other bundled skills support it when appropriate.
 - All 37 project skill folders are under `.agents/skills/`; `docs/SKILLS.md` describes their prerequisites and sources. Optional motion integrations are documented in `docs/MOTION_TOOLS.md` and pinned in `tools/motion-sources.json`.

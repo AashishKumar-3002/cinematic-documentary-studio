@@ -16,4 +16,13 @@ Use `python studio.py list` for packs and `python studio.py plan documentary` fo
 | Cut / inspect existing media | FFmpeg launcher | capture and repurpose workflow | [Reel tools](REEL_LEARNING.md) |
 | Package release or inspect actual response | youtube-management | accurate captions, metadata, dated metrics | [Publishing](PUBLISHING.md) |
 
+## Routing examples
+
+| Request | Lead and useful support | What to verify |
+| --- | --- | --- |
+| “Make the opening of this documentary more engaging.” | Lead with `evidence-first-hooks`. Use `audience-led-video-storytelling` if the audience promise or payoff needs work. If the cut changes, use `narration-led-editorial-graphics` to check affected cues. | Read the revised opening aloud. Check the claims against their sources and the promise against the actual payoff. Inspect the affected cut if rendered. |
+| “Make a 25-second animated explanation of this mechanism.” | Lead with `cinematic-film`. Use `narration-led-editorial-graphics` for timed diagram reveals. Add a specialist renderer if the mechanism calls for a capability such as a spatial exploded view. | Check the mechanism, portrait readability, speech-to-visual timing, sound balance and exported duration. |
+| “Extract a vertical short from this finished interview.” | Lead with the [repurpose workflow](../workflows/repurpose.md) and the [FFmpeg launcher](REEL_LEARNING.md) for edit and inspection. Use `audience-led-video-storytelling` if the clip needs a new opening or bridge. | Confirm source context and reuse rights. Check reframing, caption legibility, cut boundaries and the standalone payoff. |
+| “Prepare this finished video for YouTube.” | Lead with `youtube-management`. Use storytelling guidance if the title or thumbnail promise needs revision. | Check media, captions, credits and metadata against the delivered video. Follow the user's authorization for account actions. |
+
 Choose the smallest toolset that explains the idea. Skill instructions are not installed runtime dependencies. Optional engines retain their terms; a successful local test is not a commercial-use licence. No unified CLI renderer for every engine is claimed.

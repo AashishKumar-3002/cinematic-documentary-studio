@@ -11,9 +11,15 @@ This is a content-production workspace and skill hub. Its purpose is to turn an 
 | A specific animation need | Select a pack using `python studio.py list`; see the [capability map](../docs/CAPABILITIES.md) |
 | The Lake Nyos example | Follow [PILOT.md](../docs/PILOT.md); it predates the hub project manifest and is not auto-migrated |
 
-Say to your agent: **“Use content-studio. Start an English animated documentary about [topic]. Research the central question, propose a factual story, and report each milestone. Use free local tools.”**
+Describe what you want in plain language, for example **“Turn these notes into a video about [topic].”** The agent identifies the current deliverable. If the video length is undecided and affects the work, it asks about short-form or long-form before choosing a production workflow.
+
+The agent can resolve its interpretation with `python studio.py route --intent create`. An undecided format returns a question. With `--format short-form`, the command selects the short workflow. With `--format long-form --kind explainer`, it selects the explainer workflow. A narrow request such as `--intent review` proceeds to skill selection for the existing artifact.
 
 ## One pipeline, explicit handoffs
+
+For a complete video, follow the [production engine](../workflows/production-engine.md). Run `python studio.py queue` to see candidates and the script, final-cut, and release sign-offs for active projects.
+
+Describe the outcome in plain language. The studio guide chooses the skill that owns the job and adds specialist help for specific gaps. It checks the finished artifact against the request. See [routing examples](../docs/CAPABILITIES.md#routing-examples) for edits, explainers, repurposing, and release preparation.
 
 ```mermaid
 flowchart LR

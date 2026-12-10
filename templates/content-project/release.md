@@ -5,6 +5,8 @@ Title and thumbnail promise:
 Description and chapter timestamps:
 Caption path and language:
 Credits and media rights:
+Relevant tags, audience/disclosure settings, and playlist:
+Destination, visibility, proposed publish time and timezone:
 Technical checks (canvas, duration, sound, frame joins):
 Editorial review and unresolved issues:
 

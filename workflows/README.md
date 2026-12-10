@@ -1,5 +1,7 @@
 # Choose an outcome
 
+Use the [production engine](production-engine.md) for the full opportunity-to-learning workflow. The guides below adapt it to the requested format.
+
 | Workflow | Best fit | Guide |
 | --- | --- | --- |
 | documentary | An evidence-backed question with narrative development | [Documentary](documentary.md) |

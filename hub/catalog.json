@@ -252,9 +252,10 @@
       ],
       "artifacts": [
         "script.md",
-        "questions.csv"
+        "questions.csv",
+        "editorial-review.md"
       ],
-      "review": "Read-aloud script works; central questions resolve; review facts before production."
+      "review": "Run a separate editorial pass and obtain user script sign-off before production."
     },
     "narration": {
       "purpose": "Review a representative voice passage, then record and align",
@@ -268,15 +269,16 @@
       "review": "Expressive narration reviewed; actual word timing checked; follow selected engine audio contract."
     },
     "visuals": {
-      "purpose": "Plan and build timed picture and sound",
+      "purpose": "Direct picture, voice and sound before recording, then refine cues against the performance",
       "skills": [
         "cinematic-film",
         "narration-led-editorial-graphics"
       ],
       "artifacts": [
-        "beats.csv"
+        "beats.csv",
+        "direction.csv"
       ],
-      "review": "Spoken anchors, evidence, visual actions and sound connect; use selected engine native files."
+      "review": "Cover the running time with picture, narration and sound direction, then update precise cues to actual timing."
     },
     "review": {
       "purpose": "Inspect the actual draft and track version-specific corrections",
@@ -287,7 +289,7 @@
       "artifacts": [
         "review.csv"
       ],
-      "review": "Review actual render, legibility, joins, sound, sources and captions; record unresolved issues."
+      "review": "Watch the export, inspect cue frames, record feedback and obtain final cut sign-off."
     },
     "release": {
       "purpose": "Prepare an accurate delivery and publishing package",
@@ -297,7 +299,7 @@
       "artifacts": [
         "release.md"
       ],
-      "review": "Final media, captions, credits and metadata reviewed; uploading needs explicit authorization."
+      "review": "Obtain approval for the specific package and explicit authorization before scheduling or publishing."
     },
     "learn": {
       "purpose": "Use real response data to improve the next project",
@@ -319,8 +321,8 @@
         "brief",
         "research",
         "story",
-        "narration",
         "visuals",
+        "narration",
         "review",
         "release",
         "learn"
@@ -333,8 +335,8 @@
         "brief",
         "research",
         "story",
-        "narration",
         "visuals",
+        "narration",
         "review",
         "release",
         "learn"
@@ -347,8 +349,8 @@
         "brief",
         "research",
         "story",
-        "narration",
         "visuals",
+        "narration",
         "review",
         "release",
         "learn"
@@ -356,13 +358,13 @@
       "pack": "core"
     },
     "repurpose": {
-      "purpose": "Adapt a rights-cleared existing piece into a self-contained short",
+      "purpose": "Adapt rights-cleared existing material into a self-contained video",
       "stages": [
         "brief",
         "research",
         "story",
-        "narration",
         "visuals",
+        "narration",
         "review",
         "release",
         "learn"
