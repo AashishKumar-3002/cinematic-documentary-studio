@@ -13,6 +13,13 @@
       "skill_sha256": "d76636ffe4a1d1cb243c3083c907fe40bdf2d4c13c14c2cabeb0d06d472dc1f1"
     },
     {
+      "skill": "assess-format-demand",
+      "source": "https://x.com/victorgu0/status/2117693795076854052",
+      "license": "MIT for original studio contributions; source media not redistributed",
+      "reviewed": "2026-12-11",
+      "skill_sha256": "c6f2d507ae3e1125b6b02b5eb4f074eb60c226f073110d408cfbffc6d274621b"
+    },
+    {
       "skill": "atmospheric-scene-direction",
       "source": "studio-authored guidance or implementation",
       "license": "MIT for original studio contributions",

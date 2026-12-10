@@ -73,7 +73,7 @@ Claim and asset IDs carry evidence and rights into scripts, beats and credits. A
 | `3d` | Procedural scenes, exploded views and supporting assets |
 | `optional-engines` | Private Lemo/Anything2explainer adapters with separate terms |
 
-Use `python studio.py install --agent claude --pack research` to add a pack, or `--pack all` for every bridge. See the [capability map](docs/CAPABILITIES.md), [37-skill catalogue](docs/SKILLS.md), and [research/roadmap](docs/HUB_RESEARCH.md).
+Use `python studio.py install --agent claude --pack research` to add a pack, or `--pack all` for every bridge. See the [capability map](docs/CAPABILITIES.md), [38-skill catalogue](docs/SKILLS.md), and [research/roadmap](docs/HUB_RESEARCH.md).
 
 Optional tools are not all required. Local installation does not grant commercial or redistribution rights. Private engines retain upstream restrictions. Paid calls and publishing require separate authorization.
 

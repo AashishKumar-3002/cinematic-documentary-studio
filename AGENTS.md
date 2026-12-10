@@ -4,7 +4,7 @@
 - Route every studio request, including narrow edits and review requests, through the skill selection procedure in `.agents/skills/content-studio/SKILL.md`. Infer the deliverable, choose and read the lead skill, identify any supporting skills or tools needed to meet the quality bar, and execute the work. Users can ask in plain language.
 
 - The primary production workflow is `.agents/skills/cinematic-film/SKILL.md`. HyperFrames and the other bundled skills support it when appropriate.
-- All 37 project skill folders are under `.agents/skills/`; `docs/SKILLS.md` describes their prerequisites and sources. Optional motion integrations are documented in `docs/MOTION_TOOLS.md` and pinned in `tools/motion-sources.json`.
+- All 38 project skill folders are under `.agents/skills/`; `docs/SKILLS.md` describes their prerequisites and sources. Optional motion integrations are documented in `docs/MOTION_TOOLS.md` and pinned in `tools/motion-sources.json`.
 - Check bundled skills first. If a specialized task has a capability gap, use `.agents/skills/find-skills/SKILL.md` to look for relevant, widely used options. Treat installs and stars as adoption signals and review the source, licence, dependencies and permissions before any authorized project-local installation. Keep npm caches in `.cache/npm`. Continue with available tools when practical.
 - Use `.agents/skills/studio-self-improvement/SKILL.md` to turn explicit feedback or verified recurring issues into a scoped, testable improvement.
 - Lemo-Opuscar, PixelFX, librosa audio analysis and React Three Rapier are optional supporting tools. Use `docs/CREATIVE_TOOLS.md` and the project-local `tools/creative` launchers; keep library checkouts and dependencies out of Git.

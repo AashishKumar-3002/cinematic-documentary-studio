@@ -2,7 +2,7 @@
 
 Choose by outcome in [START_HERE.md](../hub/START_HERE.md) or use [agent installation](AGENTS_SETUP.md). Machine-readable packs and stages live in [catalog.json](../hub/catalog.json).
 
-All **37** project skill folders are included under [`.agents/skills/`](../.agents/skills), with source licences and project integration notes. The core film workflow remains cinematic-film. Optional motion skills include source-only templates; external demo media and the restricted paint engine are not bundled. See [motion setup and status](MOTION_TOOLS.md).
+All **38** project skill folders are included under [`.agents/skills/`](../.agents/skills), with source licences and project integration notes. The core film workflow remains cinematic-film. Optional motion skills include source-only templates; external demo media and the restricted paint engine are not bundled. See [motion setup and status](MOTION_TOOLS.md).
 
 | Skill folder | Purpose | Source / terms |
 | --- | --- | --- |
@@ -24,6 +24,7 @@ All **37** project skill folders are included under [`.agents/skills/`](../.agen
 | `scrapling-official` | HTTP/browser source extraction | D4Vinci/Scrapling / supplied BSD-3-Clause notice |
 | `learn` | Read public video, audio and GitHub sources into learning bundles | Studio implementation; owner-supplied workflow credited |
 | `audience-led-video-storytelling` | Connect audience demand, script curiosity, payoff, sharing and publishing context | Original synthesis; seven approved reel references credited in skill |
+| `assess-format-demand` | Assess audience demand and competing answers before choosing a pilot | Studio adaptation of Victor Gu, credited in skill |
 | `format-opportunity-research` | Research repeatable formats and test small-account outlier signals | Original synthesis; approved reel references credited in skill |
 | `evidence-first-hooks` | Write factual openings with contrast, stakes and contextual proof | Original synthesis; approved reel reference credited in skill |
 | `narration-led-editorial-graphics` | Synchronise explanatory reveals, highlights and sound with speech | Original synthesis; approved reel references and user feedback credited |

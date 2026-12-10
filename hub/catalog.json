@@ -53,6 +53,10 @@
       "path": ".agents/skills/find-skills/SKILL.md",
       "type": "supporting"
     },
+    "assess-format-demand": {
+      "path": ".agents/skills/assess-format-demand/SKILL.md",
+      "type": "supporting"
+    },
     "format-opportunity-research": {
       "path": ".agents/skills/format-opportunity-research/SKILL.md",
       "type": "supporting"
@@ -171,6 +175,7 @@
         "last30days",
         "scrapling-official",
         "format-opportunity-research",
+        "assess-format-demand",
         "find-skills"
       ]
     },
@@ -234,6 +239,7 @@
       "purpose": "Connect claims and media to evidence and rights",
       "skills": [
         "format-opportunity-research",
+        "assess-format-demand",
         "learn",
         "scrapling-official"
       ],
@@ -306,6 +312,7 @@
       "skills": [
         "youtube-management",
         "format-opportunity-research",
+        "assess-format-demand",
         "studio-self-improvement"
       ],
       "artifacts": [

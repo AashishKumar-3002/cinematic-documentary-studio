@@ -10,6 +10,8 @@ Use format-opportunity-research to define the audience and comparison cohort. In
 
 Copy [the comparables header](../templates/video-comparables.csv) into an ignored research file. Run `python studio.py benchmark research/video-comparables.csv` for sample size, upload-age range, mean and median views, and median views per day. Same-day uploads are excluded from the per-day rate. State the sampling window and inclusion criteria alongside the result.
 
+Use assess-format-demand to decide whether an underserved viewer question warrants a pilot, a hold or a pass.
+
 Keep ranked pitches in `research/studio-slate.csv` using [the slate header](../templates/studio-slate.csv). For each pitch, record why now, what viewers already get, the gap, the evidence and visual feasibility. Use statuses such as candidate, researching, ready, or held. Link it to a project slug once selected. `python studio.py queue` shows the slate alongside active projects and their sign-offs.
 
 ## 2. Research and check what we can show
