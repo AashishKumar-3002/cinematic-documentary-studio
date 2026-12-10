@@ -209,6 +209,40 @@
       "revision": "439b98af08b04400f8fd8a8dd19cd773c0c96532",
       "license": "MIT for adapter; upstream mixed terms retained in private library",
       "skill_sha256": "a333aedbb7cbc7d13a8ffff166f800be2edd9c10d2825c503837f37c66b16144"
+    },
+    {
+      "skill": "format-opportunity-research",
+      "source": "Studio-authored synthesis from approved Instagram references; credited URLs in SKILL.md",
+      "license": "MIT for original studio contributions; source media not redistributed",
+      "reviewed": "2026-12-06",
+      "skill_sha256": "b8074310fc503c3933c9b48d7f9cee85c3d731cbc659db12aadc09839757131d"
+    },
+    {
+      "skill": "evidence-first-hooks",
+      "source": "Studio-authored synthesis from approved Instagram references; credited URLs in SKILL.md",
+      "license": "MIT for original studio contributions; source media not redistributed",
+      "reviewed": "2026-12-06",
+      "skill_sha256": "70b717874ee320b68973c12961db0643eec0cb0a1aa93f7347e07dd42ef3871f"
+    },
+    {
+      "skill": "narration-led-editorial-graphics",
+      "source": "Studio-authored synthesis from approved Instagram references; credited URLs in SKILL.md",
+      "license": "MIT for original studio contributions; source media not redistributed",
+      "reviewed": "2026-12-06",
+      "skill_sha256": "a309276704558b1c40e406f4dfce484969775b53f31bbc2ca5c6e6fec89237c2"
+    },
+    {
+      "skill": "audience-led-video-storytelling",
+      "source": "Studio-authored synthesis from seven approved Instagram references; credited URLs in SKILL.md",
+      "license": "MIT for original studio contributions; source media not redistributed",
+      "reviewed": "2026-12-11",
+      "skill_sha256": "2ce0159968268fa5b8e458027fb019ae4fa26b0ed364b93c0197cf9e72abcda9"
+    },
+    {
+      "skill": "content-studio",
+      "source": "Original studio workflow router",
+      "license": "MIT for original studio contributions",
+      "skill_sha256": "2b987344203ff180bd042b8f372c18012c322f77a5815e1a4b916ea73e51a792"
     }
   ],
   "notes": "Sources describe provenance; original reference PDFs, transcripts and films are not bundled."

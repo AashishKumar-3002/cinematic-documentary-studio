@@ -61,3 +61,9 @@ projects/lake-nyos/hyperframes.json
 projects/lake-nyos/meta.json
 projects/lake-nyos/package.json
 projects/lake-nyos/film/sfx_cues.json
+
+# Machine-local agent bridge installations.
+.claude/skills/
+.cursor/skills/
+.github/skills/
+.agent-skills/

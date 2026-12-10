@@ -1,5 +1,7 @@
 # Contributing
 
+For hub changes, update `hub/catalog.json` and the skill source hashes together. Every canonical skill belongs in a pack. Keep templates as handoff contracts rather than claiming a universal renderer schema. Validate installer collision handling and project resume behaviour. See [the architecture and roadmap](docs/HUB_RESEARCH.md).
+
 Contributions that improve documentary storytelling, local production, rendering reliability or setup portability are welcome.
 
 1. Open an issue describing the concrete problem or proposed improvement.

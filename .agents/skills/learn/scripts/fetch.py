@@ -1,6 +1,6 @@
 """Read public media and GitHub source into project-local learning bundles."""
 from __future__ import annotations
-import argparse, hashlib, html, importlib.util, ipaddress, json, os, re, socket, subprocess, sys, tempfile
+import argparse, hashlib, html, importlib.util, ipaddress, json, os, re, shutil, socket, subprocess, sys, tempfile
 import urllib.parse, urllib.request, xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0,str(ROOT/'tools'))
 from studio_runtime import find_tool
+from learn_media import contact_sheet
 os.environ['HF_HOME'] = str(ROOT/'.cache/huggingface')
 os.environ['PIP_CACHE_DIR'] = str(ROOT/'.cache/pip')
 TMP = ROOT/'.cache/tmp'
@@ -86,7 +87,7 @@ def github(url,out,max_files):
     (folder/'repository.md').write_text('\n'.join(chunks),encoding='utf-8')
     return folder,{'title':owner+'/'+repo,'source':url,'how':'GitHub source read only','commit':commit,'files':selected,'eligible_files':len(docs),'truncated_tree':tree.get('truncated',False),'scope':'Selected text files only; repository code was not executed'}
 
-def media(source,out,model,frames):
+def media(source,out,model,frames,keep_media=False):
     local=Path(source).is_file(); info={}; rows=None; language=None
     with tempfile.TemporaryDirectory(dir=TMP) as td:
         work=Path(td); audio=None
@@ -126,24 +127,24 @@ def media(source,out,model,frames):
         folder=folder_for(out,title,source)
         (folder/'transcript.json').write_text(json.dumps(rows,indent=2,ensure_ascii=False),encoding='utf-8')
         (folder/'transcript.md').write_text(f'# {title}\n\nSource: {source}\nWords from: {how}\n\n'+'\n'.join(f"[{stamp(r['start'])}] {r['text']}" for r in rows)+'\n',encoding='utf-8')
-        frame_files=[]
+        frame_files=[]; retained=None
         if frames:
             video=audio if local and audio.suffix.lower() in ('.mp4','.webm','.mov','.mkv') else None
             if video is None and not local:
                 yt('--no-playlist','--max-filesize','1G','-f','bestvideo[height<=720]/best[height<=720]/best','-o',str(work/'video.%(ext)s'),'--',source)
                 video=next(work.glob('video.*'),None)
             if video is not None:
-                duration=float(info.get('duration') or rows[-1]['end'])
-                from PIL import Image,ImageDraw
-                sheet=Image.new('RGB',(640*min(3,frames),390*((frames+2)//3)), '#101b20')
+                duration=float(run([find_tool('ffprobe'),'-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',video]).strip())
+                info['duration']=duration
                 for i in range(frames):
                     t=duration*(i+.5)/frames; f=folder/f'frame-{i:02d}-{int(t)}s.jpg'
                     run([find_tool('ffmpeg'),'-y','-v','error','-ss',t,'-i',video,'-frames:v','1','-vf','scale=640:-1',f])
-                    with Image.open(f) as im: sheet.paste(im,(i%3*640,i//3*390+28))
-                    ImageDraw.Draw(sheet).text((i%3*640+10,i//3*390+7),stamp(t),fill='white')
                     frame_files.append({'file':f.name,'seconds':t})
-                sheet.save(folder/'contact-sheet.jpg')
-        return folder,{'title':title,'source':source,'how':how,'language':language,'channel':info.get('uploader'),'duration':info.get('duration'),'frames':frame_files,'visual_limit':'Sampled frames only' if frame_files else 'No screen content inspected'}
+                contact_sheet(folder,frame_files)
+                if keep_media:
+                    retained=folder/('reference'+video.suffix)
+                    shutil.copyfile(video,retained)
+        return folder,{'title':title,'source':source,'how':how,'language':language,'channel':info.get('uploader'),'duration':info.get('duration'),'frames':frame_files,'retained_media':str(retained) if retained else None,'visual_limit':'Sampled frames only' if frame_files else 'No screen content inspected'}
 
 def expand(source,latest):
     u=urllib.parse.urlsplit(source)
@@ -165,6 +166,7 @@ def main():
     p.add_argument('sources',nargs='+'); p.add_argument('--out',type=Path,default=ROOT/'learned')
     p.add_argument('--model',default='tiny.en'); p.add_argument('--latest',type=int)
     p.add_argument('--frames',type=int,default=0); p.add_argument('--max-files',type=int,default=20)
+    p.add_argument('--keep-media',action='store_true',help='Retain the review video alongside frames in the ignored learning bundle (requires --frames).')
     a=p.parse_args()
     if not 0<=a.frames<=20 or not 1<=a.max_files<=50 or (a.latest is not None and not 1<=a.latest<=20): p.error('Limits: frames 0..20, files 1..50, latest 1..20')
     done=[]; failed=[]
@@ -174,7 +176,7 @@ def main():
         for item in items:
             try:
                 host=urllib.parse.urlsplit(item).hostname
-                folder,meta=github(item,a.out,a.max_files) if host in ('github.com','www.github.com') else media(item,a.out,a.model,a.frames)
+                folder,meta=github(item,a.out,a.max_files) if host in ('github.com','www.github.com') else media(item,a.out,a.model,a.frames,a.keep_media)
                 meta['retrieved_at']=datetime.now(timezone.utc).isoformat()
                 (folder/'source.json').write_text(json.dumps(meta,indent=2,ensure_ascii=False),encoding='utf-8')
                 done.append({'folder':str(folder),**meta}); print(f'OK: {folder}',flush=True)

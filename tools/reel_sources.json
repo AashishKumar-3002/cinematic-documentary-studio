@@ -1,0 +1,10 @@
+{
+  "reviewed": "2026-12-06",
+  "sources": {
+    "ffmpeg-skill": {"repo": "kajisho5/ffmpeg-skill", "revision": "7d7c17b031631308c8a0aaefbd5b3e3211b62930", "license": "MIT", "status": "local-editor-runtime"},
+    "open-higgsfield-skills": {"repo": "mojomast/open-higgsfield-skills", "revision": "5a1a2d492540d349a2d84d413e4b71f88aa94519", "status": "reference-only; ComfyUI/models not installed; mixed model terms and substantial GPU requirements"},
+    "ghost-editor": {"repo": "kurbaitaev/ghost-editor", "revision": "68584c7f4eb73690bb9f5b63c4039149222f16fc", "status": "reference-only; Windows community port not validated here"},
+    "claude-shorts": {"repo": "AgriciDaniel/claude-shorts", "revision": "a369fad9d84287edbb8fa3ab515f268e770f683b", "status": "reference-only; upstream Windows route uses WSL; overlaps installed transcription/Remotion tools"},
+    "OpenMontage": {"repo": "OpenMontageInc/OpenMontage", "revision": "ba0f204eabf9e9e7ecbc7ad2f14a0c4988e39745", "license": "AGPL-3.0", "status": "reference-only; standalone system not bundled into the MIT studio"}
+  }
+}

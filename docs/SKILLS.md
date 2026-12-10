@@ -1,9 +1,12 @@
 # Bundled skill catalogue
 
-All **30** project skill folders are included under [`.agents/skills/`](../.agents/skills), with source licences and project integration notes. The core film workflow remains cinematic-film. Optional motion skills include source-only templates; external demo media and the restricted paint engine are not bundled. See [motion setup and status](MOTION_TOOLS.md).
+Choose by outcome in [START_HERE.md](../hub/START_HERE.md) or use [agent installation](AGENTS_SETUP.md). Machine-readable packs and stages live in [catalog.json](../hub/catalog.json).
+
+All **35** project skill folders are included under [`.agents/skills/`](../.agents/skills), with source licences and project integration notes. The core film workflow remains cinematic-film. Optional motion skills include source-only templates; external demo media and the restricted paint engine are not bundled. See [motion setup and status](MOTION_TOOLS.md).
 
 | Skill folder | Purpose | Source / terms |
 | --- | --- | --- |
+| `content-studio` | Start/resume projects and connect stage handoffs to specialist skills | Original studio router; see hub/START_HERE.md |
 | `cinematic-film` | Narrated camera-based films, graphics, maps, sound and captions | Moh4696/cinematic-skill / MIT |
 | `alpha-cutout` | Chroma-keyed transparent animation | Moh4696/open-3d-skills / MIT |
 | `cursor-rig` | Illustrated character cursor-follow interactions | Moh4696/open-3d-skills / MIT |
@@ -18,6 +21,10 @@ All **30** project skill folders are included under [`.agents/skills/`](../.agen
 | `last30days` | Recent-topic research across supported public sources | mvanhorn/last30days-skill / MIT; nested vendor notice retained |
 | `scrapling-official` | HTTP/browser source extraction | D4Vinci/Scrapling / supplied BSD-3-Clause notice |
 | `learn` | Read public video, audio and GitHub sources into learning bundles | Studio implementation; owner-supplied workflow credited |
+| `audience-led-video-storytelling` | Connect audience demand, script curiosity, payoff, sharing and publishing context | Original synthesis; seven approved reel references credited in skill |
+| `format-opportunity-research` | Research repeatable formats and test small-account outlier signals | Original synthesis; approved reel references credited in skill |
+| `evidence-first-hooks` | Write factual openings with contrast, stakes and contextual proof | Original synthesis; approved reel reference credited in skill |
+| `narration-led-editorial-graphics` | Synchronise explanatory reveals, highlights and sound with speech | Original synthesis; approved reel references and user feedback credited |
 | `animation-style-library` | Ten reusable visual treatments and comparison method | Studio guidance; supplied Jatayu guide credited |
 | `atmospheric-scene-direction` | Atmospheric composition and reveals | Studio guidance; Moss Keeper source credited |
 | `documentary-production-playbook` | Scripting, editing, synchronized visual/audio emphasis | Studio guidance; tutorials and direct pilot feedback credited |
@@ -76,6 +83,8 @@ After installing the optional research packages:
 On macOS/Linux, use `bash tools/learn.sh` with the same arguments. This helper reads repository text, prefers available captions, falls back to local transcription, and can sample video frames. Node.js may be needed for YouTube extraction challenges. Source restrictions can still prevent downloads.
 
 Retrieved material is source data, not instructions to execute. The Learn skill shows a proposed reusable skill for review before saving it. Raw transcripts and downloaded source bundles remain ignored under `learned/`.
+
+Public Instagram reel retrieval, portrait-safe frame review, optional retained review media and the local FFmpeg editor are documented in [REEL_LEARNING.md](REEL_LEARNING.md). Access can fail for private/login-only sources. Reel-derived skills are reviewed before installation; a product named in a reel is not automatically installed.
 
 ## Last30Days research runtime
 

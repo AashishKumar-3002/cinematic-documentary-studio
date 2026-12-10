@@ -1,0 +1,361 @@
+{
+  "schema_version": 1,
+  "skills": {
+    "alpha-cutout": {
+      "path": ".agents/skills/alpha-cutout/SKILL.md",
+      "type": "supporting"
+    },
+    "animation-style-library": {
+      "path": ".agents/skills/animation-style-library/SKILL.md",
+      "type": "supporting"
+    },
+    "anything2explainer": {
+      "path": ".agents/skills/anything2explainer/SKILL.md",
+      "type": "supporting"
+    },
+    "atmospheric-scene-direction": {
+      "path": ".agents/skills/atmospheric-scene-direction/SKILL.md",
+      "type": "supporting"
+    },
+    "audience-led-video-storytelling": {
+      "path": ".agents/skills/audience-led-video-storytelling/SKILL.md",
+      "type": "supporting"
+    },
+    "bang-motion": {
+      "path": ".agents/skills/bang-motion/SKILL.md",
+      "type": "supporting"
+    },
+    "cinematic-film": {
+      "path": ".agents/skills/cinematic-film/SKILL.md",
+      "type": "primary-engine"
+    },
+    "cursor-rig": {
+      "path": ".agents/skills/cursor-rig/SKILL.md",
+      "type": "supporting"
+    },
+    "documentary-production-playbook": {
+      "path": ".agents/skills/documentary-production-playbook/SKILL.md",
+      "type": "supporting"
+    },
+    "evidence-first-hooks": {
+      "path": ".agents/skills/evidence-first-hooks/SKILL.md",
+      "type": "supporting"
+    },
+    "exploded-view": {
+      "path": ".agents/skills/exploded-view/SKILL.md",
+      "type": "supporting"
+    },
+    "format-opportunity-research": {
+      "path": ".agents/skills/format-opportunity-research/SKILL.md",
+      "type": "supporting"
+    },
+    "frame-capture": {
+      "path": ".agents/skills/frame-capture/SKILL.md",
+      "type": "supporting"
+    },
+    "handdrawn-explainer": {
+      "path": ".agents/skills/handdrawn-explainer/SKILL.md",
+      "type": "supporting"
+    },
+    "hyperframes": {
+      "path": ".agents/skills/hyperframes/SKILL.md",
+      "type": "supporting"
+    },
+    "hyperframes-cli": {
+      "path": ".agents/skills/hyperframes-cli/SKILL.md",
+      "type": "supporting"
+    },
+    "last30days": {
+      "path": ".agents/skills/last30days/SKILL.md",
+      "type": "supporting"
+    },
+    "learn": {
+      "path": ".agents/skills/learn/SKILL.md",
+      "type": "supporting"
+    },
+    "lemo-opuscar": {
+      "path": ".agents/skills/lemo-opuscar/SKILL.md",
+      "type": "supporting"
+    },
+    "make-the-film": {
+      "path": ".agents/skills/make-the-film/SKILL.md",
+      "type": "supporting"
+    },
+    "motion-assets": {
+      "path": ".agents/skills/motion-assets/SKILL.md",
+      "type": "supporting"
+    },
+    "narration-led-editorial-graphics": {
+      "path": ".agents/skills/narration-led-editorial-graphics/SKILL.md",
+      "type": "supporting"
+    },
+    "paint-mv": {
+      "path": ".agents/skills/paint-mv/SKILL.md",
+      "type": "supporting"
+    },
+    "paint-mv-animate": {
+      "path": ".agents/skills/paint-mv-animate/SKILL.md",
+      "type": "supporting"
+    },
+    "paint-mv-render": {
+      "path": ".agents/skills/paint-mv-render/SKILL.md",
+      "type": "supporting"
+    },
+    "paint-mv-storyboard": {
+      "path": ".agents/skills/paint-mv-storyboard/SKILL.md",
+      "type": "supporting"
+    },
+    "pixelfx": {
+      "path": ".agents/skills/pixelfx/SKILL.md",
+      "type": "supporting"
+    },
+    "remotion-motion-graphics": {
+      "path": ".agents/skills/remotion-motion-graphics/SKILL.md",
+      "type": "supporting"
+    },
+    "scrapling-official": {
+      "path": ".agents/skills/scrapling-official/SKILL.md",
+      "type": "supporting"
+    },
+    "scroll-film": {
+      "path": ".agents/skills/scroll-film/SKILL.md",
+      "type": "supporting"
+    },
+    "site-check": {
+      "path": ".agents/skills/site-check/SKILL.md",
+      "type": "supporting"
+    },
+    "threejs-scene": {
+      "path": ".agents/skills/threejs-scene/SKILL.md",
+      "type": "supporting"
+    },
+    "video-shotcraft": {
+      "path": ".agents/skills/video-shotcraft/SKILL.md",
+      "type": "supporting"
+    },
+    "youtube-management": {
+      "path": ".agents/skills/youtube-management/SKILL.md",
+      "type": "supporting"
+    },
+    "content-studio": {
+      "path": ".agents/skills/content-studio/SKILL.md",
+      "type": "entrypoint"
+    }
+  },
+  "packs": {
+    "core": {
+      "purpose": "Research, write, narrate and animate an evidence-based documentary",
+      "skills": [
+        "cinematic-film",
+        "documentary-production-playbook",
+        "audience-led-video-storytelling",
+        "evidence-first-hooks",
+        "narration-led-editorial-graphics",
+        "youtube-management"
+      ]
+    },
+    "research": {
+      "purpose": "Learn from sources and investigate topics",
+      "skills": [
+        "learn",
+        "last30days",
+        "scrapling-official",
+        "format-opportunity-research"
+      ]
+    },
+    "html": {
+      "purpose": "HTML animation, browser capture and Remotion inserts",
+      "skills": [
+        "hyperframes",
+        "hyperframes-cli",
+        "bang-motion",
+        "frame-capture",
+        "site-check",
+        "remotion-motion-graphics",
+        "video-shotcraft",
+        "make-the-film"
+      ]
+    },
+    "illustration": {
+      "purpose": "Illustrated, whiteboard, pixel and painted treatments",
+      "skills": [
+        "animation-style-library",
+        "atmospheric-scene-direction",
+        "handdrawn-explainer",
+        "pixelfx",
+        "paint-mv",
+        "paint-mv-storyboard",
+        "paint-mv-animate",
+        "paint-mv-render"
+      ]
+    },
+    "3d": {
+      "purpose": "Procedural 3D scenes and interactive explanatory assets",
+      "skills": [
+        "threejs-scene",
+        "exploded-view",
+        "cursor-rig",
+        "alpha-cutout",
+        "motion-assets",
+        "scroll-film"
+      ]
+    },
+    "optional-engines": {
+      "purpose": "Separately licensed private engine adapters",
+      "skills": [
+        "lemo-opuscar",
+        "anything2explainer"
+      ]
+    }
+  },
+  "stages": {
+    "brief": {
+      "purpose": "Define audience, question, promise and production constraints",
+      "skills": [
+        "audience-led-video-storytelling"
+      ],
+      "artifacts": [
+        "brief.md"
+      ],
+      "review": "Clear audience, deliverable, budget and central question."
+    },
+    "research": {
+      "purpose": "Connect claims and media to evidence and rights",
+      "skills": [
+        "format-opportunity-research",
+        "learn",
+        "scrapling-official"
+      ],
+      "artifacts": [
+        "claims.csv",
+        "assets.csv"
+      ],
+      "review": "Important factual claims have sources and uncertainty; media rights recorded."
+    },
+    "story": {
+      "purpose": "Turn evidence into an engaging script and payoff",
+      "skills": [
+        "audience-led-video-storytelling",
+        "evidence-first-hooks",
+        "documentary-production-playbook"
+      ],
+      "artifacts": [
+        "script.md",
+        "questions.csv"
+      ],
+      "review": "Read-aloud script works; central questions resolve; review facts before production."
+    },
+    "narration": {
+      "purpose": "Review a representative voice passage, then record and align",
+      "skills": [
+        "cinematic-film",
+        "documentary-production-playbook"
+      ],
+      "artifacts": [
+        "timing.json"
+      ],
+      "review": "Expressive narration reviewed; actual word timing checked; follow selected engine audio contract."
+    },
+    "visuals": {
+      "purpose": "Plan and build timed picture and sound",
+      "skills": [
+        "cinematic-film",
+        "narration-led-editorial-graphics"
+      ],
+      "artifacts": [
+        "beats.csv"
+      ],
+      "review": "Spoken anchors, evidence, visual actions and sound connect; use selected engine native files."
+    },
+    "review": {
+      "purpose": "Inspect the actual draft and track version-specific corrections",
+      "skills": [
+        "documentary-production-playbook",
+        "cinematic-film"
+      ],
+      "artifacts": [
+        "review.csv"
+      ],
+      "review": "Review actual render, legibility, joins, sound, sources and captions; record unresolved issues."
+    },
+    "release": {
+      "purpose": "Prepare an accurate delivery and publishing package",
+      "skills": [
+        "youtube-management"
+      ],
+      "artifacts": [
+        "release.md"
+      ],
+      "review": "Final media, captions, credits and metadata reviewed; uploading needs explicit authorization."
+    },
+    "learn": {
+      "purpose": "Use real response data to improve the next project",
+      "skills": [
+        "youtube-management",
+        "format-opportunity-research"
+      ],
+      "artifacts": [
+        "metrics.csv"
+      ],
+      "review": "Record dates and traffic context; separate observations from hypotheses; no invented metrics."
+    }
+  },
+  "workflows": {
+    "documentary": {
+      "purpose": "Research-to-release animated documentary; native cinematic-film primary",
+      "stages": [
+        "brief",
+        "research",
+        "story",
+        "narration",
+        "visuals",
+        "review",
+        "release",
+        "learn"
+      ],
+      "pack": "core"
+    },
+    "explainer": {
+      "purpose": "Explain a mechanism through original diagrams and narration",
+      "stages": [
+        "brief",
+        "research",
+        "story",
+        "narration",
+        "visuals",
+        "review",
+        "release",
+        "learn"
+      ],
+      "pack": "core"
+    },
+    "short": {
+      "purpose": "One clear promise and payoff in a standalone short",
+      "stages": [
+        "brief",
+        "research",
+        "story",
+        "narration",
+        "visuals",
+        "review",
+        "release",
+        "learn"
+      ],
+      "pack": "core"
+    },
+    "repurpose": {
+      "purpose": "Adapt a rights-cleared existing piece into a self-contained short",
+      "stages": [
+        "brief",
+        "research",
+        "story",
+        "narration",
+        "visuals",
+        "review",
+        "release",
+        "learn"
+      ],
+      "pack": "core"
+    }
+  }
+}

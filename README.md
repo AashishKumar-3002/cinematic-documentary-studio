@@ -1,160 +1,113 @@
-# Cinematic Documentary Studio
+﻿# Cinematic Documentary Studio
 
-**Create animated documentaries with code, local narration, and a repeatable production process.**
+**One workspace for content ideas, research, storytelling, narration, animation and release preparation.**
 
-An agent-assisted studio for researching a story, writing its script, recording narration, building timed animation, and preparing a YouTube release package. The core workflow uses Python and Skia through [Cinematic Skill](https://github.com/Moh4696/cinematic-skill), with local Kokoro narration and Faster Whisper alignment. Setup entry points are included for Windows PowerShell, macOS/Linux zsh, and bash. HyperFrames is available as an optional HTML-video workflow.
+A content studio and skill hub for your local coding agent. Build documentaries, explainers, standalone shorts and repurposed videos with connected production stages. Cinematic-film is the primary documentary engine. HTML, whiteboard, painted and 3D tools support it when useful. The production baseline uses free local tools; your coding agent may need its own subscription.
 
-The local production runtime uses free tools and requires no paid generation API. Your chosen AI coding assistant is separate and may require its own subscription.
+## Start here
 
-![Frames from the Lake Nyos pilot: archive imagery, animated physics, evidence uncertainty and controlled degassing](docs/assets/pilot-preview.jpg)
-
-*Lake Nyos pilot — 5 minutes 29 seconds, 1920×1080 at 30 fps. Original scene graphics with credited archival imagery. See [media and software credits](THIRD_PARTY_NOTICES.md).*
-
-## What you can build
-
-| Capability | Included approach |
-| --- | --- |
-| Research and scripting | Claim/source records, scripts, storyboards and timed beat tables |
-| Local narration | Kokoro ONNX; continuous chapter takes with selectable voices and pacing |
-| Narration alignment | Faster Whisper word timestamps, with approximate timing clearly identified |
-| Animated scenes | Python/Skia camera moves, archival photos, maps, diagrams, labels and visual accents |
-| Sound | Synthesized effects and narration-first loudness mixing |
-| Reliable exports | CPU rendering, bounded encoders and resumable four-second sections for the pilot |
-| Release preparation | English SRT captions, chapter timestamps, description, thumbnail designs and source credits |
-| Optional YouTube tools | Account verification, private uploads, metadata, captions and basic analytics |
-
-This is a production toolkit and a worked example. New documentaries need their own research, writing, scene design and editorial review. Source attribution, narration quality and factual accuracy remain part of the work.
-
-## Quick start
-
-Optional [creative tools](docs/CREATIVE_TOOLS.md) add Lemo film styles, PixelFX exports, librosa beat/onset analysis and React Three Rapier physics through isolated project-local runtimes.
-
-**Tested baseline:** Windows, Python 3.11, approximately 16 GB RAM. Rendering uses the CPU; begin with two workers on a new machine. Git is required. Node.js 22.20+ is optional for HyperFrames.
-
-Clone the repository:
+Requires Git and Python 3.11+. The hub CLI has no third-party dependencies.
 
 ```sh
 git clone https://github.com/AashishKumar-3002/cinematic-documentary-studio.git
 cd cinematic-documentary-studio
+python studio.py list
 ```
 
-**Windows / PowerShell:**
+**Connect your agent.** Codex uses the existing `.agents/skills/`. Other local agents can use project-local bridges:
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/setup.ps1
-. ./tools/env.ps1
-./tools/setup.ps1 -CheckOnly
+```sh
+python studio.py install --agent claude --pack core --dry-run
+python studio.py install --agent claude --pack core
+# Also: --agent cursor, --agent copilot, or --target /your/skills/directory
 ```
 
-**macOS or Linux / zsh:**
+Bridges point at this checkout; they are not self-contained cloud-agent uploads. The installer downloads nothing. See [agent setup](docs/AGENTS_SETUP.md).
 
-```zsh
-zsh tools/setup.zsh
-source tools/env.zsh
-zsh tools/setup.zsh --check-only
+**Start a project.**
+
+```sh
+python studio.py new my-story --workflow documentary --title "My documentary"
+python studio.py plan documentary
+python studio.py status my-story
 ```
 
-**macOS or Linux / bash:**
+Tell your agent: **Use content-studio. Work on projects/my-story. Turn the topic into an engaging, evidence-backed animated documentary. Use free local tools and report each milestone.**
 
-```bash
-bash tools/setup.sh
-source tools/env.sh
-bash tools/setup.sh --check-only
-```
+The scaffold is editable source, not an automatic film. The agent researches, writes and authors engine-specific scenes. [Start here](hub/START_HERE.md) explains the handoffs; [workflow guides](workflows/README.md) adapt the process to each outcome.
 
-The Unix scripts require Python 3.11+, FFmpeg and FFprobe already on PATH or under `tools/bin`. They never invoke `sudo`, `apt` or `brew`. See the [platform prerequisites](docs/SETUP.md) before running them. Windows is the fully tested production platform; Unix shell checks and runtime lookup tests have been run on Ubuntu, while a complete macOS/Linux film build is not yet verified.
+**Install only the runtimes you need.**
 
-Setup creates project-local dependencies, verifies and downloads the Kokoro model/voices, and prepares FFmpeg/FFprobe. The two narration files total about 354 MB; additional runtime downloads may be needed. Existing system Python is reused. No global Python or Node packages are installed by the bootstrap.
+| Platform | Core setup | Check |
+| --- | --- | --- |
+| Windows PowerShell | `./tools/setup.ps1` | `./tools/setup.ps1 -CheckOnly` |
+| macOS/Linux bash | `bash tools/setup.sh` | `bash tools/setup.sh --check-only` |
+| macOS/Linux zsh | `zsh tools/setup.zsh` | `zsh tools/setup.zsh --check-only` |
 
-Generate a narration sample:
+Setup keeps packages, models and caches inside the workspace. Narration models total about 354 MB. Unix requires FFmpeg/FFprobe; Windows setup can prepare them. See [runtime prerequisites](docs/SETUP.md). Windows is the tested production baseline; complete Unix film rebuilds and live agent discovery are not yet verified.
 
-```powershell
-python tools/narrate.py "Every extraordinary story begins with a question." --output output/sample.wav
-```
-
-The default narrator is `af_heart`, selected during the pilot review. Models and caches remain inside the project. See [installation details and troubleshooting](docs/SETUP.md).
-
-## Run the example
-
-The [Lake Nyos guide](docs/PILOT.md) covers the complete build, including downloads and review steps. Its main stages are:
-
-```powershell
-. ./tools/env.ps1
-python tools/build_nyos_story.py
-python tools/build_nyos_full_audio.py
-python tools/prepare_nyos_full_assets.py
-```
-
-Then fetch and prepare the credited photographs, review the animation, build the soundtrack and export using the commands in the guide:
-
-```powershell
-python tools/render_nyos_checkpointed.py --workers 2
-python tools/package_nyos_release.py
-python tools/verify_nyos_delivery.py
-```
-
-Generated films go to `projects/lake-nyos/film/out/`; release files go to `projects/lake-nyos/film/release/`. Those files are excluded from Git. A fresh clone regenerates them.
-
-The checkpoint runner resumes unchanged inputs by validating section frame counts. It does not fingerprint scene changes: move old checkpoints aside before rebuilding edited scenes, assets or timings. The pilot verification script contains its original expected frame count; adapt it when changing the film's length.
-
-## Production workflow
+## How the work connects
 
 ```mermaid
 flowchart LR
-    A[Research and sources] --> B[Script and storyboard]
-    B --> C[Narration and timings]
-    C --> D[Scene and sound]
-    D --> E[Frame and draft review]
-    E --> F[Render and release package]
+    A[Brief] --> B[Research and rights]
+    B --> C[Script and payoff]
+    C --> D[Narration and timing]
+    D --> E[Visuals and sound]
+    E --> F[Versioned review]
+    F --> G[Release package]
+    G --> H[Audience learning]
+    H --> A
 ```
 
-[Cinematic-film](.agents/skills/cinematic-film/SKILL.md) is the primary workflow. It is included with its upstream MIT licence and attribution. The [production playbook](.agents/skills/documentary-production-playbook/SKILL.md) carries forward lessons from the pilot:
+Claim and asset IDs carry evidence and rights into scripts, beats and credits. Actual spoken anchors connect narration to visual actions and sound. `project.json` records stage, outputs, reviews and next action so another session can resume. File existence is not approval; stale downstream reviews are currently marked manually.
 
-- Write for curiosity, concrete stakes and a clear payoff; review the delivery as well as the facts.
-- Match spoken points to highlights, circles, arrows, reveals and other explanatory visual actions.
-- Give important moments, writing and transitions purposeful sound while keeping narration clear.
+## Capabilities by purpose
 
-Tutorial techniques are flexible references. The pilot is a learning example, and its feedback informs future films rather than implying measured audience-growth results.
+| Pack | Purpose |
+| --- | --- |
+| `core` | Story, native film, narration, synchronized graphics and release preparation |
+| `research` | Topic research, retrieval and learning from references |
+| `html` | HyperFrames, capture, kinetic type and Remotion inserts |
+| `illustration` | Styles, atmosphere, whiteboard, pixel and painted treatments |
+| `3d` | Procedural scenes, exploded views and supporting assets |
+| `optional-engines` | Private Lemo/Anything2explainer adapters with separate terms |
 
-## Optional tools
+Use `python studio.py install --agent claude --pack research` to add a pack, or `--pack all` for every bridge. See the [capability map](docs/CAPABILITIES.md), [35-skill catalogue](docs/SKILLS.md), and [research/roadmap](docs/HUB_RESEARCH.md).
 
-```powershell
-./tools/setup.ps1 -WithHtml       # HyperFrames, GSAP and Three.js
-./tools/setup.ps1 -WithResearch   # Scrapling, yt-dlp and a local Chromium browser
-```
+Optional tools are not all required. Local installation does not grant commercial or redistribution rights. Private engines retain upstream restrictions. Paid calls and publishing require separate authorization.
 
-All **30 project skill folders** are bundled under [`.agents/skills/`](.agents/skills), including Open 3D, HyperFrames, Learn, Last30Days, Scrapling, optional motion tools and saved animation/editing references. See the [skill catalogue](docs/SKILLS.md) and [motion setup/status](docs/MOTION_TOOLS.md). The optional runtime adds Remotion inserts, browser capture and whiteboards with local Kokoro narration. [Paint MV and Anything2explainer](docs/OPTIONAL_ENGINES.md) can be installed privately with separate upstream terms; their downloaded engines are excluded from Git. Skill instructions do not install paid integrations. Personal learning archives and reference PDFs remain outside the distribution.
+## Production example
 
-YouTube integration is separate. Each user connects their own account and verifies the intended channel. Cloning, setup and local rendering do not authenticate, upload or publish. See [publishing setup](docs/PUBLISHING.md).
+![Frames from the Lake Nyos pilot](docs/assets/pilot-preview.jpg)
 
-## Repository layout
+The reviewed Lake Nyos pilot is 5 minutes 29 seconds, 1920 x 1080 at 30 fps. It demonstrates code-rendered animation, local narration, credited archive imagery and release packaging. Its feedback guides future writing, delivery and synchronized visual/sound emphasis.
+
+Follow [PILOT.md](docs/PILOT.md) to inspect or deliberately rebuild it. It predates the hub manifest; setup does not migrate or recreate it. New stories require original research and scene authoring.
+
+## Repository map
 
 ```text
-.agents/skills/          All 30 project skill folders and licence notices
-docs/                   Setup, pilot rebuild and publishing documentation
-projects/lake-nyos/      Example script, sources, storyboard, scene and feedback
-projects/studio-test/    Optional HTML composition smoke test
-tools/                  Narration, preparation, rendering and publishing helpers
-requirements.txt        Direct dependencies for the native workflow
-requirements-*.txt      Optional packages and original environment snapshots
-package-lock.json       Locked optional HTML-tool dependencies
+studio.py           Hub CLI: list, plan, new, status, install, doctor
+hub/                Start page and routing catalogue
+workflows/          Outcome-focused production guides
+templates/          Editable handoff documents
+.agents/skills/     Canonical skills, resources and licences
+projects/           Project source and production profiles
+tools/              Runtime setup and production adapters
+docs/               Setup, capabilities and research decisions
 ```
 
-Models, virtual environments, binaries, credentials, downloaded transcripts, reference PDFs, render checkpoints and completed media stay local. The source repository includes only a small preview image for documentation.
+Dependencies, models, credentials, downloads, transcripts and generated media remain local and outside Git. Generated agent bridges also stay local. Canonical skill paths remain stable to preserve engine resources.
 
-## Validation and contributions
+## Validation and contribution
 
-```powershell
+```sh
+python studio.py doctor
 python tools/check_repository.py
 python -m unittest discover -s tools/tests -v
 ```
 
-The publication check validates Python/JSON, source file sizes, common credential patterns and excluded paths. The existing YouTube tests use mocked services; they do not prove live account access. The optional GitHub Actions workflow runs these checks after code changes. It does not render or publish anything.
+These checks cover source integrity, hub contracts and installer/project behaviour. They do not judge storytelling quality or prove live host/account access. See [CONTRIBUTING.md](CONTRIBUTING.md). [YouTube integration](docs/PUBLISHING.md) performs external actions only when explicitly invoked and authorized.
 
-The pilot was completed and verified on the original Windows workstation. A full end-to-end rebuild on a separate clean machine has not yet been verified. More platform coverage, expressive narration and richer synchronized visual/sound interaction are areas for future improvement. Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Licence and acknowledgements
-
-Original studio contributions are [MIT licensed](LICENSE). Third-party code, models and media retain their own terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-Special thanks to [Moh4696/cinematic-skill](https://github.com/Moh4696/cinematic-skill), copyright exploraX, for the primary engine; and to the maintainers of Kokoro ONNX, Faster Whisper, Skia Python, FFmpeg, HyperFrames and the other dependencies. Archive sources include USGS, NASA/Goddard SVS and Natural Earth. This project is independently maintained and is not affiliated with those organizations.
+Original contributions are [MIT licensed](LICENSE). Third-party tools, models and media retain their own terms; see [credits and notices](THIRD_PARTY_NOTICES.md). Thanks to [Moh4696/cinematic-skill](https://github.com/Moh4696/cinematic-skill) for the primary engine.
