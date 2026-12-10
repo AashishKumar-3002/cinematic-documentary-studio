@@ -8,7 +8,7 @@ A content studio and skill hub for your local coding agent. Build documentaries,
 
 Requires Git and Python 3.11+. The hub CLI has no third-party dependencies.
 
-For recurring research, the [background topic monitor](docs/MONITORING.md) collects public feed updates into a local inbox. Windows setup can install an expiring Task Scheduler watch.
+For recurring research, the [background topic monitor](docs/MONITORING.md) collects public feed updates into a local inbox. Scheduler setup supports Windows Task Scheduler, Linux systemd user timers and macOS launchd agents.
 
 ```sh
 git clone https://github.com/AashishKumar-3002/cinematic-documentary-studio.git

@@ -5,7 +5,7 @@ Use `python studio.py list` for packs and `python studio.py plan documentary` fo
 | Need | First choice | Optional support | Runtime guide |
 | --- | --- | --- | --- |
 | Choose a story and understand demand | audience-led-video-storytelling, format-opportunity-research | assess-format-demand, Last30Days, Scrapling | [Research](SKILLS.md) |
-| Watch public topic feeds in the background | topic_monitor.py and Windows Task Scheduler | assess-format-demand for editorial review | [Monitoring](MONITORING.md) |
+| Watch public topic feeds in the background | topic_monitor.py and native scheduler setup | assess-format-demand for editorial review | [Monitoring](MONITORING.md) |
 | Learn from a video or repository | Learn | Local transcription and sampled frames | [Reel learning](REEL_LEARNING.md) |
 | Build narrative and opening | audience-led-video-storytelling, evidence-first-hooks | production playbook, question/payoff ledger | [Workflows](../workflows/README.md) |
 | Narrate and animate a documentary | cinematic-film | saved production feedback and editorial graphics | [Core setup](SETUP.md) |
