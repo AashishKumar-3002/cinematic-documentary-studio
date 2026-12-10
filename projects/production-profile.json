@@ -24,6 +24,14 @@
     "encoder_lookahead": 10
   },
   "creative_references": "Optional guidance, adapted per story",
+  "visual_approach": "Choose documentary footage, sourced screenshots, documents, original graphics and animation according to the story. Full animation is optional. Prioritize editorial quality and narration-aligned visuals.",
+  "channel_naming": "Prefer short, familiar words that are easy to remember, spell and type. Channel name remains undecided.",
+  "pilot_selection": {
+    "timing": "Compare the likely attention window with elapsed production time including review and revisions. Give a trend-reactive pitch a release deadline and fallback.",
+    "format": "For launch Shorts, start with something viewers already recognize. Name the repeatable viewer experience. Build the pilot around it. A reported personal search needs a documented person and a usable story.",
+    "evidence": "Inspect actual competing answers across query variants and recent comparable uploads. For Shorts, use channel baselines and viewer questions. Subscriber ratios alone carry little weight. Use direct evidence or a visual based on a credible source. Identify illustrative reconstructions and distinguish them from measurements.",
+    "measurement": "Test a concrete opening in the first two seconds. For the first three uploads, assess only stayed-to-watch and retention through the reveal. Around upload ten, inspect returning-viewer trends across subjects if enough data is available."
+  },
   "updates": "Report each production milestone and status during long exports",
   "packaging": "User delegates thumbnail choice; make a clear, accurate promise and measure actual audience response",
   "production_learning": {

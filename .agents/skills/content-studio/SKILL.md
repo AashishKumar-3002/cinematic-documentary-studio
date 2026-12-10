@@ -32,6 +32,8 @@ Locate the studio root containing `hub/catalog.json` and `studio.py`. Read `hub/
 
 ## Connect the work
 
+For recurring topic research, use the [background monitor](../../../docs/MONITORING.md) to collect public feed leads. Review the local inbox with assess-format-demand before selecting a story. State the watch interval, expiry, source coverage and where results appear.
+
 Carry claim IDs from research into the script and beat table. Carry asset IDs and rights into visual plans and credits. Tie narration anchors to actual word timing, visual emphasis and purposeful sound. Templates are editable handoff documents; adapt them into the selected engine's native schema rather than assuming every renderer reads them.
 
 Keep `project.json` current: stage, next action, output paths and review records with version, artifact, reviewer, date and decision. Record facts separately from hypotheses. A file existing, a successful command or a complete checklist is not editorial approval. If inputs change after review, mark downstream reviews stale and identify the affected outputs; do not claim automated dependency invalidation.

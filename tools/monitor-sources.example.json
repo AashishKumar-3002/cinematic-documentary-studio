@@ -1,0 +1,14 @@
+{
+  "name": "Game Awards opportunity watch",
+  "max_age_days": 3,
+  "sources": [
+    {
+      "name": "Game Awards reporting",
+      "url": "https://news.google.com/rss/search?q=%22The+Game+Awards%22+when%3A3d&hl=en-US&gl=US&ceid=US%3Aen"
+    },
+    {
+      "name": "Game announcements and trailers",
+      "url": "https://news.google.com/rss/search?q=%22The+Game+Awards%22+%28announcement+OR+trailer+OR+winner%29+when%3A1d&hl=en-US&gl=US&ceid=US%3Aen"
+    }
+  ]
+}
