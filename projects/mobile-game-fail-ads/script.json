@@ -1,0 +1,478 @@
+{
+  "title": "Why Mobile Game Ads Lose on Purpose",
+  "takes": [
+    {
+      "take": "opening",
+      "text": "Take the other gate.\n\nTen runners. One gate adds five. The other doubles your team.\n\nYou can see the better move.\n\nThe hand goes left.\n\nFifteen runners march straight into twenty enemies.\n\nDefeat. Try again.\n\nIf that made you want the controls, hold that thought.\n\nWe've built this little example ourselves. But publishers use this kind of failure in real ads. And one of them has published numbers explaining why.\n\nHow does losing a game help sell it?",
+      "lines": [
+        {
+          "id": 1,
+          "text": "Take the other gate.",
+          "spoken": "Take the other gate."
+        },
+        {
+          "id": 2,
+          "text": "Ten runners.",
+          "spoken": "Ten runners."
+        },
+        {
+          "id": 3,
+          "text": "One gate adds five.",
+          "spoken": "One gate adds five."
+        },
+        {
+          "id": 4,
+          "text": "The other doubles your team.",
+          "spoken": "The other doubles your team."
+        },
+        {
+          "id": 5,
+          "text": "You can see the better move.",
+          "spoken": "You can see the better move."
+        },
+        {
+          "id": 6,
+          "text": "The hand goes left.",
+          "spoken": "The hand goes left."
+        },
+        {
+          "id": 7,
+          "text": "Fifteen runners march straight into twenty enemies.",
+          "spoken": "Fifteen runners march straight into twenty enemies."
+        },
+        {
+          "id": 8,
+          "text": "Defeat.",
+          "spoken": "Defeat."
+        },
+        {
+          "id": 9,
+          "text": "Try again.",
+          "spoken": "Try again."
+        },
+        {
+          "id": 10,
+          "text": "If that made you want the controls, hold that thought.",
+          "spoken": "If that made you want the controls, hold that thought."
+        },
+        {
+          "id": 11,
+          "text": "We've built this little example ourselves.",
+          "spoken": "We've built this little example ourselves."
+        },
+        {
+          "id": 12,
+          "text": "But publishers use this kind of failure in real ads.",
+          "spoken": "But publishers use this kind of failure in real ads."
+        },
+        {
+          "id": 13,
+          "text": "And one of them has published numbers explaining why.",
+          "spoken": "And one of them has published numbers explaining why."
+        },
+        {
+          "id": 14,
+          "text": "How does losing a game help sell it?",
+          "spoken": "How does losing a game help sell it?"
+        }
+      ]
+    },
+    {
+      "take": "publisher",
+      "text": "In twenty twenty-three, mobile game publisher MondayOFF described two ads for Wanted Fish.\n\nIn one, the player catches a fish quickly.\n\nIn the other, the player aims, builds anticipation, then misses.\n\nAccording to the company, the unsuccessful version cut the cost of getting an install by sixty percent.\n\nThere is an important limit here. This is the publisher's own account. The article leaves out the spending totals, audience sizes and full testing setup. The examples also differ in presentation.\n\nWe can see what the company chose to publish. We can't independently recreate the result.\n\nBut the comparison gives us a specific incentive to investigate.",
+      "lines": [
+        {
+          "id": 15,
+          "text": "In twenty twenty-three, mobile game publisher MondayOFF described two ads for Wanted Fish.",
+          "spoken": "In twenty twenty-three, mobile game publisher MondayOFF described two ads for Wanted Fish."
+        },
+        {
+          "id": 16,
+          "text": "In one, the player catches a fish quickly.",
+          "spoken": "In one, the player catches a fish quickly."
+        },
+        {
+          "id": 17,
+          "text": "In the other, the player aims, builds anticipation, then misses.",
+          "spoken": "In the other, the player aims, builds anticipation, then misses."
+        },
+        {
+          "id": 18,
+          "text": "According to the company, the unsuccessful version cut the cost of getting an install by sixty percent.",
+          "spoken": "According to the company, the unsuccessful version cut the cost of getting an install by sixty percent."
+        },
+        {
+          "id": 19,
+          "text": "There is an important limit here.",
+          "spoken": "There is an important limit here."
+        },
+        {
+          "id": 20,
+          "text": "This is the publisher's own account.",
+          "spoken": "This is the publisher's own account."
+        },
+        {
+          "id": 21,
+          "text": "The article leaves out the spending totals, audience sizes and full testing setup.",
+          "spoken": "The article leaves out the spending totals, audience sizes and full testing setup."
+        },
+        {
+          "id": 22,
+          "text": "The examples also differ in presentation.",
+          "spoken": "The examples also differ in presentation."
+        },
+        {
+          "id": 23,
+          "text": "We can see what the company chose to publish.",
+          "spoken": "We can see what the company chose to publish."
+        },
+        {
+          "id": 24,
+          "text": "We can't independently recreate the result.",
+          "spoken": "We can't independently recreate the result."
+        },
+        {
+          "id": 25,
+          "text": "But the comparison gives us a specific incentive to investigate.",
+          "spoken": "But the comparison gives us a specific incentive to investigate."
+        }
+      ]
+    },
+    {
+      "take": "economics",
+      "text": "What does a cheaper install actually mean?\n\nImagine spending one hundred dollars on an ad, and getting one hundred installs.\n\nYou've paid a dollar for each one.\n\nNow imagine a second ad. You spend the same amount, and get two hundred installs.\n\nEach install costs fifty cents.\n\nThose are made-up numbers to show the calculation.\n\nMarketers call it cost per install. Ad spending divided by the installs attributed to that campaign.\n\nThe player in the video can lose every round while that number improves.\n\nThen comes the harder question. Do those people stay? Do they generate enough revenue to cover what the publisher spent?\n\nAn install is just the beginning of that calculation.",
+      "lines": [
+        {
+          "id": 26,
+          "text": "What does a cheaper install actually mean?",
+          "spoken": "What does a cheaper install actually mean?"
+        },
+        {
+          "id": 27,
+          "text": "Imagine spending one hundred dollars on an ad, and getting one hundred installs.",
+          "spoken": "Imagine spending one hundred dollars on an ad, and getting one hundred installs."
+        },
+        {
+          "id": 28,
+          "text": "You've paid a dollar for each one.",
+          "spoken": "You've paid a dollar for each one."
+        },
+        {
+          "id": 29,
+          "text": "Now imagine a second ad.",
+          "spoken": "Now imagine a second ad."
+        },
+        {
+          "id": 30,
+          "text": "You spend the same amount, and get two hundred installs.",
+          "spoken": "You spend the same amount, and get two hundred installs."
+        },
+        {
+          "id": 31,
+          "text": "Each install costs fifty cents.",
+          "spoken": "Each install costs fifty cents."
+        },
+        {
+          "id": 32,
+          "text": "Those are made-up numbers to show the calculation.",
+          "spoken": "Those are made-up numbers to show the calculation."
+        },
+        {
+          "id": 33,
+          "text": "Marketers call it cost per install.",
+          "spoken": "Marketers call it cost per install."
+        },
+        {
+          "id": 34,
+          "text": "Ad spending divided by the installs attributed to that campaign.",
+          "spoken": "Ad spending divided by the installs attributed to that campaign."
+        },
+        {
+          "id": 35,
+          "text": "The player in the video can lose every round while that number improves.",
+          "spoken": "The player in the video can lose every round while that number improves."
+        },
+        {
+          "id": 36,
+          "text": "Then comes the harder question.",
+          "spoken": "Then comes the harder question."
+        },
+        {
+          "id": 37,
+          "text": "Do those people stay?",
+          "spoken": "Do those people stay?"
+        },
+        {
+          "id": 38,
+          "text": "Do they generate enough revenue to cover what the publisher spent?",
+          "spoken": "Do they generate enough revenue to cover what the publisher spent?"
+        },
+        {
+          "id": 39,
+          "text": "An install is just the beginning of that calculation.",
+          "spoken": "An install is just the beginning of that calculation."
+        }
+      ]
+    },
+    {
+      "take": "viewer",
+      "text": "Now look at the failed puzzle from the viewer's side.\n\nYou already have a move in mind. You have watched someone waste it. Taking over offers a chance to finish the job.\n\nResearch published in Psychology and Marketing in twenty twenty-six examined competitive traits and enjoyment of another player's failure.\n\nIn two vignette studies, the authors linked those responses with stronger intentions to download a game. Perceived difficulty mattered too.\n\nThe study gives us a possible explanation for some viewers' responses.\n\nIt measured what people said they intended to do. Following those same people through an actual download, a week of play, and a purchase would answer different questions.\n\nThink about the difference between seeing an impossible level and seeing an easy chance thrown away.\n\nThe second offers you a role. The person who could fix it.\n\nSome viewers feel that pull. Others swipe away.",
+      "lines": [
+        {
+          "id": 40,
+          "text": "Now look at the failed puzzle from the viewer's side.",
+          "spoken": "Now look at the failed puzzle from the viewer's side."
+        },
+        {
+          "id": 41,
+          "text": "You already have a move in mind.",
+          "spoken": "You already have a move in mind."
+        },
+        {
+          "id": 42,
+          "text": "You have watched someone waste it.",
+          "spoken": "You have watched someone waste it."
+        },
+        {
+          "id": 43,
+          "text": "Taking over offers a chance to finish the job.",
+          "spoken": "Taking over offers a chance to finish the job."
+        },
+        {
+          "id": 44,
+          "text": "Research published in Psychology and Marketing in twenty twenty-six examined competitive traits and enjoyment of another player's failure.",
+          "spoken": "Research published in Psychology and Marketing in twenty twenty-six examined competitive traits and enjoyment of another player's failure."
+        },
+        {
+          "id": 45,
+          "text": "In two vignette studies, the authors linked those responses with stronger intentions to download a game.",
+          "spoken": "In two vignette studies, the authors linked those responses with stronger intentions to download a game."
+        },
+        {
+          "id": 46,
+          "text": "Perceived difficulty mattered too.",
+          "spoken": "Perceived difficulty mattered too."
+        },
+        {
+          "id": 47,
+          "text": "The study gives us a possible explanation for some viewers' responses.",
+          "spoken": "The study gives us a possible explanation for some viewers' responses."
+        },
+        {
+          "id": 48,
+          "text": "It measured what people said they intended to do.",
+          "spoken": "It measured what people said they intended to do."
+        },
+        {
+          "id": 49,
+          "text": "Following those same people through an actual download, a week of play, and a purchase would answer different questions.",
+          "spoken": "Following those same people through an actual download, a week of play, and a purchase would answer different questions."
+        },
+        {
+          "id": 50,
+          "text": "Think about the difference between seeing an impossible level and seeing an easy chance thrown away.",
+          "spoken": "Think about the difference between seeing an impossible level and seeing an easy chance thrown away."
+        },
+        {
+          "id": 51,
+          "text": "The second offers you a role.",
+          "spoken": "The second offers you a role."
+        },
+        {
+          "id": 52,
+          "text": "The person who could fix it.",
+          "spoken": "The person who could fix it."
+        },
+        {
+          "id": 53,
+          "text": "Some viewers feel that pull.",
+          "spoken": "Some viewers feel that pull."
+        },
+        {
+          "id": 54,
+          "text": "Others swipe away.",
+          "spoken": "Others swipe away."
+        }
+      ]
+    },
+    {
+      "take": "ruling",
+      "text": "Now there's another question people often bundle into this one.\n\nWhy does the game you download look different from the ad?\n\nShowing a losing player and showing unrepresentative gameplay are two separate choices. An ad can show genuine gameplay badly. It can also promise an experience the app barely delivers.\n\nThat distinction became the center of a real advertising ruling.\n\nIn twenty twenty, the UK's Advertising Standards Authority examined Facebook ads for Homescapes and Gardenscapes.\n\nThe ads showed pin puzzles. Playrix said those mini-games existed inside its games.\n\nThe regulator still found the ads misleading. Players had to get through substantial gameplay of a different kind to reach the advertised experience.\n\nIt told the company those ads must stop appearing in that form.\n\nSo the existence of a puzzle somewhere in an app leaves a bigger question. Is the ad giving people an accurate picture of what they'll spend their time playing?",
+      "lines": [
+        {
+          "id": 55,
+          "text": "Now there's another question people often bundle into this one.",
+          "spoken": "Now there's another question people often bundle into this one."
+        },
+        {
+          "id": 56,
+          "text": "Why does the game you download look different from the ad?",
+          "spoken": "Why does the game you download look different from the ad?"
+        },
+        {
+          "id": 57,
+          "text": "Showing a losing player and showing unrepresentative gameplay are two separate choices.",
+          "spoken": "Showing a losing player and showing unrepresentative gameplay are two separate choices."
+        },
+        {
+          "id": 58,
+          "text": "An ad can show genuine gameplay badly.",
+          "spoken": "An ad can show genuine gameplay badly."
+        },
+        {
+          "id": 59,
+          "text": "It can also promise an experience the app barely delivers.",
+          "spoken": "It can also promise an experience the app barely delivers."
+        },
+        {
+          "id": 60,
+          "text": "That distinction became the center of a real advertising ruling.",
+          "spoken": "That distinction became the center of a real advertising ruling."
+        },
+        {
+          "id": 61,
+          "text": "In twenty twenty, the UK's Advertising Standards Authority examined Facebook ads for Homescapes and Gardenscapes.",
+          "spoken": "In twenty twenty, the UK's Advertising Standards Authority examined Facebook ads for Homescapes and Gardenscapes."
+        },
+        {
+          "id": 62,
+          "text": "The ads showed pin puzzles.",
+          "spoken": "The ads showed pin puzzles."
+        },
+        {
+          "id": 63,
+          "text": "Playrix said those mini-games existed inside its games.",
+          "spoken": "Playrix said those mini-games existed inside its games."
+        },
+        {
+          "id": 64,
+          "text": "The regulator still found the ads misleading.",
+          "spoken": "The regulator still found the ads misleading."
+        },
+        {
+          "id": 65,
+          "text": "Players had to get through substantial gameplay of a different kind to reach the advertised experience.",
+          "spoken": "Players had to get through substantial gameplay of a different kind to reach the advertised experience."
+        },
+        {
+          "id": 66,
+          "text": "It told the company those ads must stop appearing in that form.",
+          "spoken": "It told the company those ads must stop appearing in that form."
+        },
+        {
+          "id": 67,
+          "text": "So the existence of a puzzle somewhere in an app leaves a bigger question.",
+          "spoken": "So the existence of a puzzle somewhere in an app leaves a bigger question."
+        },
+        {
+          "id": 68,
+          "text": "Is the ad giving people an accurate picture of what they'll spend their time playing?",
+          "spoken": "Is the ad giving people an accurate picture of what they'll spend their time playing?"
+        }
+      ]
+    },
+    {
+      "take": "business",
+      "text": "Even from the advertiser's side, getting someone through the door is only part of the job.\n\nMistplay, a company in mobile gaming marketing, describes the risk. A campaign can bring in players cheaply, then disappoint them so quickly that it fails to earn back its ad spending.\n\nThat's why the number of downloads alone leaves so much out.\n\nA losing demonstration may attract attention. A promising cost per install may justify another test. Whether the players return helps determine what happens next.",
+      "lines": [
+        {
+          "id": 69,
+          "text": "Even from the advertiser's side, getting someone through the door is only part of the job.",
+          "spoken": "Even from the advertiser's side, getting someone through the door is only part of the job."
+        },
+        {
+          "id": 70,
+          "text": "Mistplay, a company in mobile gaming marketing, describes the risk.",
+          "spoken": "Mistplay, a company in mobile gaming marketing, describes the risk."
+        },
+        {
+          "id": 71,
+          "text": "A campaign can bring in players cheaply, then disappoint them so quickly that it fails to earn back its ad spending.",
+          "spoken": "A campaign can bring in players cheaply, then disappoint them so quickly that it fails to earn back its ad spending."
+        },
+        {
+          "id": 72,
+          "text": "That's why the number of downloads alone leaves so much out.",
+          "spoken": "That's why the number of downloads alone leaves so much out."
+        },
+        {
+          "id": 73,
+          "text": "A losing demonstration may attract attention.",
+          "spoken": "A losing demonstration may attract attention."
+        },
+        {
+          "id": 74,
+          "text": "A promising cost per install may justify another test.",
+          "spoken": "A promising cost per install may justify another test."
+        },
+        {
+          "id": 75,
+          "text": "Whether the players return helps determine what happens next.",
+          "spoken": "Whether the players return helps determine what happens next."
+        }
+      ]
+    },
+    {
+      "take": "payoff",
+      "text": "Now come back to our two gates.\n\nTen runners. Add five, or double them.\n\nThis time, we take the doubling gate.\n\nTwenty runners reach twenty enemies.\n\nThe failure we showed you was scripted. The urge to correct it, if you felt one, was yours.\n\nThat is the bet behind these ads.\n\nAn obvious mistake gives you something to fix. The download button offers a chance to try.\n\nOnce you recognize that invitation, you can decide whether you actually want the game.",
+      "lines": [
+        {
+          "id": 76,
+          "text": "Now come back to our two gates.",
+          "spoken": "Now come back to our two gates."
+        },
+        {
+          "id": 77,
+          "text": "Ten runners.",
+          "spoken": "Ten runners."
+        },
+        {
+          "id": 78,
+          "text": "Add five, or double them.",
+          "spoken": "Add five, or double them."
+        },
+        {
+          "id": 79,
+          "text": "This time, we take the doubling gate.",
+          "spoken": "This time, we take the doubling gate."
+        },
+        {
+          "id": 80,
+          "text": "Twenty runners reach twenty enemies.",
+          "spoken": "Twenty runners reach twenty enemies."
+        },
+        {
+          "id": 81,
+          "text": "The failure we showed you was scripted.",
+          "spoken": "The failure we showed you was scripted."
+        },
+        {
+          "id": 82,
+          "text": "The urge to correct it, if you felt one, was yours.",
+          "spoken": "The urge to correct it, if you felt one, was yours."
+        },
+        {
+          "id": 83,
+          "text": "That is the bet behind these ads.",
+          "spoken": "That is the bet behind these ads."
+        },
+        {
+          "id": 84,
+          "text": "An obvious mistake gives you something to fix.",
+          "spoken": "An obvious mistake gives you something to fix."
+        },
+        {
+          "id": 85,
+          "text": "The download button offers a chance to try.",
+          "spoken": "The download button offers a chance to try."
+        },
+        {
+          "id": 86,
+          "text": "Once you recognize that invitation, you can decide whether you actually want the game.",
+          "spoken": "Once you recognize that invitation, you can decide whether you actually want the game."
+        }
+      ]
+    }
+  ],
+  "approved_narration_sha256": "939ff616fb42cffcc88e6cb0bf98373312c1e1ac1ac2ed44c67e013f1d4f9d4e"
+}

@@ -1,0 +1,206 @@
+{
+  "schema_version": 1,
+  "id": "mobile-game-fail-ads",
+  "title": "Why Mobile Game Ads Lose on Purpose",
+  "workflow": "documentary",
+  "stage": "review",
+  "profile": {
+    "audience": "global",
+    "narration_language": "English",
+    "tools_budget": "free local tools; no paid API without authorization",
+    "primary_workflow": ".agents/skills/cinematic-film/SKILL.md",
+    "supporting_workflow": "HyperFrames when useful",
+    "voice": {
+      "engine": "Kokoro ONNX",
+      "name": "af_heart",
+      "language": "en-us",
+      "speed": 0.9,
+      "continuous": true,
+      "sentence_pause": 0.42,
+      "clause_pause": 0.13,
+      "generation_unit": "one complete chapter per call",
+      "user_feedback": "A Daniel too fast; B Michael okayish; C Heart good; C opening approved"
+    },
+    "render": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "workers": 6,
+      "encoder_threads": 2,
+      "encoder_lookahead": 10
+    },
+    "creative_references": "Optional guidance, adapted per story",
+    "visual_approach": "Choose documentary footage, sourced screenshots, documents, original graphics and animation according to the story. Full animation is optional. Prioritize editorial quality and narration-aligned visuals.",
+    "channel_naming": "Prefer short, familiar words that are easy to remember, spell and type. Channel name remains undecided.",
+    "pilot_selection": {
+      "timing": "Compare the likely attention window with elapsed production time including review and revisions. Give a trend-reactive pitch a release deadline and fallback.",
+      "format": "For launch Shorts, start with something viewers already recognize. Name the repeatable viewer experience. Build the pilot around it. A reported personal search needs a documented person and a usable story.",
+      "evidence": "Inspect actual competing answers across query variants and recent comparable uploads. For Shorts, use channel baselines and viewer questions. Subscriber ratios alone carry little weight. Use direct evidence or a visual based on a credible source. Identify illustrative reconstructions and distinguish them from measurements.",
+      "measurement": "Test a concrete opening in the first two seconds. For the first three uploads, assess only stayed-to-watch and retention through the reveal. Around upload ten, inspect returning-viewer trends across subjects if enough data is available."
+    },
+    "updates": "Report each production milestone and status during long exports",
+    "packaging": "User delegates thumbnail choice; make a clear, accurate promise and measure actual audience response",
+    "production_learning": {
+      "reference": ".agents/skills/documentary-production-playbook/SKILL.md#user-feedback-to-carry-into-future-documentaries",
+      "priorities": [
+        "Stronger engagement through scripting, pacing and expressive narration",
+        "Spoken-word visual interaction: highlights, circles, arrows, reveals and other explanatory emphasis",
+        "Purposeful effects and synchronized sound for scene changes, writing and important moments"
+      ],
+      "scope": "Apply from the next documentary; do not regenerate the Lake Nyos pilot for this feedback"
+    }
+  },
+  "reviews": [
+    {
+      "stage": "script",
+      "artifact": "script.md",
+      "version": "v2",
+      "reviewer": "studio-agent",
+      "date": "2026-12-11",
+      "decision": "ready-for-user-review",
+      "limitations": "Text review only. Audio delivery and exact runtime await production."
+    },
+    {
+      "stage": "visuals",
+      "artifact": "out/opening-workprint-v2.mp4",
+      "version": "v2",
+      "reviewer": "studio-agent",
+      "date": "2026-12-12",
+      "decision": "technical-and-sampled-visual-checks-passed",
+      "limitations": "User voice-performance review pending; five full-film anchors remain interpolated."
+    },
+    {
+      "stage": "workprint",
+      "artifact": "revision3/out/revised-sample-v3.mp4",
+      "version": "v3",
+      "reviewer": "studio-agent",
+      "date": "2026-12-12",
+      "decision": "technical-and-sampled-visual-checks-passed",
+      "limitations": "Perceived voice emotion and new visual style await user feedback. Source reuse review remains pending before publication."
+    }
+  ],
+  "editorial_gates": {
+    "script": [
+      {
+        "version": "v2",
+        "artifacts": {
+          "script.md": "de6010a6461e3e19cfec2f05decd9e9f419ba2544637b2c2771009916270ef7a",
+          "narration-v2.txt": "c0d5d458a659b98d7e6e5be67d8819125649b27c9879b5c81a430d913538d55a",
+          "claims.csv": "0c1caf39c6ec9c7e36475d02d76f6c06f366513c247dc54bede97a297da85132",
+          "assets.csv": "c448bfe657b09f4e3e5680d8b9dac295cba10155d7e79c4939fe8201033f3375",
+          "research.md": "d34145ede25d8691a59cbf593366af7b1a68d30beb7e89e9fd1b78162cff2651",
+          "sources.md": "466bb6378e35480141946e9454c416b89bc79f7932d346d91cd6a5e647fef434",
+          "questions.csv": "7a012f171a5d84f6f288facaae3f3ed353504fa8bcce0affc16b9770e648f49c",
+          "editorial-review.md": "a7e4fe16801e0b8e2dae30c22dca78e8a0a3e691ce85a24908f0e20d6bbe38c1"
+        },
+        "state": "awaiting-signoff",
+        "note": "",
+        "recorded_at": "2026-12-10T23:36:56+00:00"
+      },
+      {
+        "version": "v2",
+        "artifacts": {
+          "script.md": "de6010a6461e3e19cfec2f05decd9e9f419ba2544637b2c2771009916270ef7a",
+          "narration-v2.txt": "c0d5d458a659b98d7e6e5be67d8819125649b27c9879b5c81a430d913538d55a",
+          "claims.csv": "0c1caf39c6ec9c7e36475d02d76f6c06f366513c247dc54bede97a297da85132",
+          "assets.csv": "c448bfe657b09f4e3e5680d8b9dac295cba10155d7e79c4939fe8201033f3375",
+          "research.md": "d34145ede25d8691a59cbf593366af7b1a68d30beb7e89e9fd1b78162cff2651",
+          "sources.md": "466bb6378e35480141946e9454c416b89bc79f7932d346d91cd6a5e647fef434",
+          "questions.csv": "7a012f171a5d84f6f288facaae3f3ed353504fa8bcce0affc16b9770e648f49c",
+          "editorial-review.md": "a7e4fe16801e0b8e2dae30c22dca78e8a0a3e691ce85a24908f0e20d6bbe38c1"
+        },
+        "state": "approved",
+        "note": "",
+        "recorded_at": "2026-12-11T19:23:04+00:00",
+        "decision_note": "User approved script v2 on December 12, 2026."
+      },
+      {
+        "version": "v3",
+        "artifacts": {
+          "script-v3.md": "8ffaf07ed3b24cc59390031820c9ba303f9018b675ca8e4f9bac9e5152e8529c",
+          "narration-v3.txt": "3fd8e3d3d9e85b59484a5a93021dee0e9c6890f712818c2b80db3c8cf123a955",
+          "claims.csv": "0c1caf39c6ec9c7e36475d02d76f6c06f366513c247dc54bede97a297da85132",
+          "assets-v3.csv": "30866a4333f3e0964f4030ef050d6f17bec9a5bed71415f378de94eac7509509",
+          "revision3/review.md": "4e7fa1e2690ef31879b8176f6caf0900370d69e1f59568e0d12f7b033a0fa012"
+        },
+        "state": "awaiting-signoff",
+        "note": "",
+        "recorded_at": "2026-12-11T22:04:10+00:00"
+      }
+    ]
+  },
+  "feedback": [
+    {
+      "gate": "script",
+      "version": "v2",
+      "decision": "approved",
+      "note": "User approved script v2 on December 12, 2026.",
+      "recorded_at": "2026-12-11T19:23:04+00:00"
+    },
+    {
+      "date": "2026-12-12",
+      "reviewed_artifact": "out/opening-workprint-v2.mp4",
+      "feedback": [
+        "Narration generally good but sometimes bland",
+        "Animation feels AI-like",
+        "Pacing and script acceptable but can improve"
+      ],
+      "revision": "Source-led sample, reaction-to-evidence delivery and tighter opening",
+      "status": "revised-sample-delivered-for-review"
+    }
+  ],
+  "outputs": [
+    "brief.md",
+    "research.md",
+    "sources.md",
+    "claims.csv",
+    "assets.csv",
+    "questions.csv",
+    "script.md",
+    "narration-v1.txt",
+    "narration-v2.txt",
+    "editorial-review.md",
+    "direction.csv",
+    "beats.csv",
+    "shot-plan.tsv",
+    "production-treatment.md",
+    "production-review.md",
+    "credits.md",
+    "script.json",
+    "audio/narration.m4a",
+    "audio/timing.json",
+    "out/narration-draft.srt",
+    "out/opening-workprint-v2.mp4",
+    "script-v3.md",
+    "narration-v3.txt",
+    "assets-v3.csv",
+    "revision3/sample-script.md",
+    "revision3/review.md",
+    "revision3/out/documentary-revision-v3.mp4",
+    "revision3/out/revised-sample-v3.mp4"
+  ],
+  "next_action": "User compares the revised 46-second documentary sample and script v3, then gives feedback or signs off on the revision.",
+  "skill_selection": {
+    "lead": "cinematic-film",
+    "support": [
+      "assess-format-demand",
+      "audience-led-video-storytelling",
+      "evidence-first-hooks",
+      "documentary-production-playbook",
+      "narration-led-editorial-graphics"
+    ],
+    "verification": "Primary-source check, source limitations, original visual feasibility and separate editorial desk review."
+  },
+  "workprint_review": {
+    "state": "awaiting-user-feedback",
+    "version": "v3",
+    "artifact": "revision3/out/revised-sample-v3.mp4",
+    "seconds": 46.033333,
+    "scope": "Source-led opening, publisher comparison and qualification with a revised voice take."
+  },
+  "production_dependencies": {
+    "direction.csv": "v2 plan requires changes if script v3 is accepted",
+    "audio/narration.m4a": "v2 draft retained for comparison; v3 full voice pending",
+    "revision3/audio/narration.m4a": "v3 opening draft available"
+  }
+}

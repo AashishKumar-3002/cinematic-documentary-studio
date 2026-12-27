@@ -1,0 +1,6 @@
+question_id,opened_at,question,answer,payoff_at,claim_ids,status
+Q01,Section 1,Why deliberately lose in an advertisement?,The failure can invite correction and publishers report improved acquisition performance.,Sections 2 and 7,C002 C003 C009,answered-in-script
+Q02,Section 2,What does a cheaper install mean?,Ad spending divided by attributed installs; fictional arithmetic demonstrates it.,Section 3,C005 C006,answered-in-script
+Q03,Section 4,Does this affect everyone?,Studies concern intentions and individual responses vary.,Section 4,C008 C009,answered-with-limits
+Q04,Section 5,Does including a mini-game make an ad representative?,The 2020 ASA ruling rejected that defense in these ads.,Section 5,C011 C012,answered-specific-case
+Q05,Section 6,Do downloads prove it is profitable?,"Retention, revenue and costs are still required.",Section 6,C007 C013,answered-in-script

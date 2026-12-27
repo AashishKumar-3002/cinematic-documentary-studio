@@ -1,0 +1,87 @@
+line	anchor	picture	action	sound	purpose
+1	gate	Original runner game already in progress	Tilt toward the branching track as a pointer approaches	Add a dry directional click	Make the opening refer to a visible choice
+2	Ten	Ten cyan runners on the track	Illuminate the ten figures and show the team count	Ten soft footfalls in a short roll	Establish the starting quantity
+3	five	Left gate marked +5	Trace the left branch and briefly show 10 + 5	Light tick	Explain the first choice
+4	doubles	Right gate marked x2	Trace the right branch and show 10 x 2 = 20	Rising two-note cue	Make the better move obvious
+5	better	Both gates remain visible	Hold the choice without moving the camera	Thin ambient game tone	Give the viewer time to decide
+6	left	A ring pointer takes the +5 branch	Animate the ring and team toward the left	One deliberate tap	Make the wrong move unmistakable
+7	Fifteen	Team count becomes fifteen while enemy count is twenty	Add five figures then show the mismatch	Footsteps stop	Explain the failure with quantities
+8	Defeat	Defeat overlay over the original game	Drop a narrow coral defeat stamp	Short descending game tone	Pay off the bad choice
+9	again	Restart arrow on the game	Let the restart ring pulse once	Soft reset click	Establish repetition
+10	controls	The game freezes beneath the pointer	Pull back to reveal the original demonstration frame	Drop the game bed	Move from reaction to investigation
+11	ourselves	Original demonstration label	Reveal the attribution beside the frozen game	Quiet pencil tick	Separate illustration from captured evidence
+12	publishers	Game prototype sits beside a documentary source panel	Replace the game controls with a source reference	Restrained transition	Bridge to the real-world evidence
+13	numbers	MondayOFF article citation	Bring the publication date and reported measurement forward	Low pulse	Promise a specific result
+14	losing	Original game and source panel together	Keep the losing move on screen as the question lands	Brief silence	Frame the documentary question
+15	MondayOFF	Publisher article paraphrase with dated source credit	Highlight publisher name and year in sequence	Paper slide	Identify the accountable source
+16	catches	Original fishing schematic based on example E	Animate one clean catch with clear illustrative label	Water click	Explain the successful creative
+17	misses	Original fishing schematic based on example F	Hold aim then let the line miss	Line flick then silence	Make the contrasting demonstration understandable
+18	sixty	Indexed relative-cost chart with baseline 100 and result 40	Reveal forty at the number with publisher-reported label	Single muted impact	Communicate sixty percent lower CPI accurately
+19	limit	Chart holds with its source footer	Dim the figure slightly as a caveat enters	Remove pulse	Signal the evidence boundary
+20	account	Publisher-reported qualifier beside chart	Underline the qualifier	Draw sound	Keep attribution visible
+21	totals	Three labelled unknowns under the source	Reveal spending totals, audience sizes and test setup as unknown	Ticks spaced to the voice	Show which evidence is missing
+22	presentation	Two original ad schematics side by side	Mark differences in pacing and composition	Soft split cue	Avoid implying a one-variable controlled test
+23	publish	Original source reference panel	Keep the date and URL label readable	No accent	Anchor the statement in the published account
+24	independently	Unavailable raw-data panel	Leave the raw-data field explicitly unavailable	Short silence	Avoid presenting the result as our experiment
+25	incentive	Chart reduces to acquisition-cost label	Draw an arrow toward the economics board	Light transition	Move from reported observation to business motive
+26	cheaper	A single app-install icon next to an empty price field	Open the cost calculation	Soft click	Ask what the metric means
+27	hundred	Fictional ledger A with spend and installs	Count spend to 100 dollars and installs to 100	Two counter ticks	Establish numerator and denominator
+28	dollar	One install with a one-dollar tag	Divide the two values and isolate the result	Clean pluck	Explain the unit cost
+29	second	Fictional ledger B enters beside A	Keep the spend row aligned across both	Slide	Make the comparison fair within the illustration
+30	two	Spend stays 100 while installs become 200	Update only the install count	Two light ticks	Focus attention on the changed denominator
+31	fifty	Cost per install becomes fifty cents	Drop the result to 0.50 dollars	Lower pluck	Complete the arithmetic
+32	made-up	Fictional example label under both ledgers	Illuminate the label while keeping the figures	Quiet tick	Prevent confusion with actual publisher spending
+33	install	Cost per install label beside the result	Type the term once	Type click	Name the concept after demonstrating it
+34	divided	Spend divided by attributed installs	Show the division bar and numerator/denominator highlights	Draw cue	Make the definition memorable
+35	lose	Losing game appears beside falling relative acquisition cost	Show gameplay loss and improving cost simultaneously	Game fail tone subdued	Explain why bad play can coexist with a useful ad
+36	harder	Acquisition board widens to a funnel	Introduce the downstream stages	Low transition	Open the business-limit question
+37	stay	Retention stage of a conceptual funnel	Highlight return visits without invented numeric rates	Single tick	Separate installs from continued use
+38	revenue	Revenue and campaign spend fields	Bring both values into the frame	Two ticks	Explain what a profitability assessment still needs
+39	beginning	Install icon becomes the first stage	Hold the rest of the funnel in view	No accent	Resolve the metric's limitation
+40	viewer's	Original gate game viewed from outside a screen	Move the pointer to the viewer side	Soft perspective shift	Change from advertiser to audience
+41	move	Right gate is visible without a pointer	Trace a faint possible route	Quiet anticipation note	Recall the viewer's proposed solution
+42	waste	Left route replays in miniature	Interrupt the better route with the wrong pointer	One wrong-note tap	Show the avoidable mistake
+43	Taking	Pointer changes from playback ring to neutral hand icon	Offer controls without presenting an actual download link	Brief upward cue	Illustrate the invitation to intervene
+44	Research	Research title, authors and year in a citation panel	Reveal the publication title and source footer	Paper slide	Introduce the specific study
+45	intentions	Two study panels with download-intention label	Emphasize intentions and keep the study format visible	Pencil underline	Preserve the measured outcome
+46	difficulty	Moderate and extreme fictional challenges	Change the obstacle scale while retaining comparison labels	Two quiet notes	Show the response depends on context
+47	possible	Qualified interpretation beside the study	Highlight possible	No accent	Retain uncertainty
+48	said	Questionnaire response beside an app icon	Keep the measured response in the questionnaire	Quiet tick	Separate self-report from behavior
+49	actual	Unmeasured download, week of play and purchase stages	Reveal the three later stages as outside this measurement	Three restrained ticks	Show what the study leaves unresolved
+50	impossible	Impossible challenge and easy-but-missed challenge	Switch focus between the two examples	Brief contrast cue	Explain why an obvious mistake offers a role
+51	role	Empty player position beside the game	Bring a neutral cursor into the position	Soft click	Make the viewer's possible role concrete
+52	fix	The better route is traced cleanly	Hold the corrected path	Small resolved note	Close the invitation explanation
+53	Some	Conceptual group of viewers	Let one subset engage without percentages	No accent	Avoid a universal response claim
+54	swipe	Another viewer dismisses the screen	Move the dismissed screen aside	Soft swipe	Acknowledge the alternate response
+55	question	Game footage and app icon occupy separate spaces	Draw a link between promise and delivered experience	Transition tick	Introduce the related question
+56	different	Original illustrative pin puzzle switches to match-three	Use clearly labelled generic gameplay drawings	Match swap cue	Make the mismatch recognizable
+57	separate	Two columns for failed play and unrepresentative gameplay	Reveal each choice independently	Two clicks	Explain the distinction precisely
+58	genuine	Original runner game fails again	Keep the genuine-gameplay illustration label visible	Short game fail tone	Show that failure itself can be honestly depicted
+59	barely	Brief pin puzzle appears within a much longer conceptual timeline	Zoom out from the tiny excerpt	Soft pull-back cue	Show how a small part can misrepresent a whole
+60	ruling	ASA primary-source citation panel	Replace the illustration with the dated regulator record	Paper slide	Introduce documentary evidence
+61	twenty	2020 date and names of the two games	Highlight date and game names on their spoken words	Two ticks	Keep the case historical and specific
+62	pin	Generic pin-puzzle schematic	Reveal two pins and a simple path	Metallic click	Explain the advertised mechanic
+63	said	Advertiser response paraphrase	Present the existence-of-mini-games argument with attribution	No accent	Represent the advertiser's response fairly
+64	misleading	Regulator assessment paraphrase	Underline the adverse finding	Muted impact	Reveal the decision
+65	substantial	Conceptual timeline of other gameplay before mini-game	Extend the other-gameplay segment without a numeric scale	Draw cue	Explain the reasoning
+66	form	Action section paraphrase from ruling	Hold the precise requirement with source date	Quiet paper tap	Limit the conclusion to these ads
+67	somewhere	Mini-game appears within a broader app outline	Pull back to the overall experience	Soft transition	Bridge from case to viewer question
+68	time	Ad promise and actual-experience panels	Invite comparison without new factual examples	Silence	Resolve the representation question
+69	door	Acquisition funnel returns	Move an install icon through its first stage	Soft click	Return to the business logic
+70	Mistplay	Industry analysis citation panel	Show source and commercial-stakeholder label	No accent	Attribute the next interpretation
+71	disappoint	Conceptual users leave before revenue stage	Reduce the remaining icons without a claimed percentage	Quiet descending cue	Show why cheap acquisition can disappoint
+72	alone	Download count stays while the downstream panel fades	Expose the missing retention and revenue information	No accent	Explain why downloads are insufficient
+73	attention	Game ad attracts a single viewer icon	Connect game to attention stage	One tick	Review the first step
+74	test	CPI comparison appears beside a new test branch	Highlight the tentative next test	Draw cue	Keep optimization as a hypothesis
+75	return	Return-visit arrow reaches the game	Complete the conceptual funnel with costs still in view	Resolved low note	Show the later condition
+76	gates	Original game returns in the same composition	Reset the opening scene	Recognizable game cue	Prepare the promised callback
+77	Ten	Ten cyan runners reset	Count the figures once	Short footstep roll	Restore the starting state
+78	double	Both gates remain visible	Highlight their values at the spoken options	Two notes	Rebuild the original choice
+79	doubling	Pointer selects the x2 gate	Move the runners to the right branch	Confident click	Deliver the corrected move
+80	Twenty	Twenty cyan runners face twenty enemies	Clear the obstacle under the defined fictional rule	Brief success tone	Pay off the opening game
+81	scripted	Original demonstration credit returns	Freeze the reconstructed game	No accent	Preserve the illustration disclosure
+82	urge	Neutral viewer-side pointer	Leave space for the conditional phrasing	Silence	Reflect without asserting a reaction
+83	bet	Game and install invitation connect	Trace the single link	Low closing pulse	Resolve the central question
+84	mistake	Wrong route and right route are both visible	Underline the avoidable choice	Quiet pencil	Restate the mechanism visually
+85	chance	Generic download button remains neutral	Keep it inert, with no functioning link	No accent	Show the invitation without endorsement
+86	decide	Pointer pauses before the inert button	Pull back and hold the viewer's choice	Fade to silence	End with agency and closure

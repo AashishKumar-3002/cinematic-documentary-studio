@@ -8,7 +8,7 @@
     "engine": "Kokoro ONNX",
     "name": "af_heart",
     "language": "en-us",
-    "speed": 0.90,
+    "speed": 0.9,
     "continuous": true,
     "sentence_pause": 0.42,
     "clause_pause": 0.13,
@@ -41,6 +41,12 @@
       "Spoken-word visual interaction: highlights, circles, arrows, reveals and other explanatory emphasis",
       "Purposeful effects and synchronized sound for scene changes, writing and important moments"
     ],
-    "scope": "Apply from the next documentary; do not regenerate the Lake Nyos pilot for this feedback"
+    "scope": "Apply from the next documentary; do not regenerate the Lake Nyos pilot for this feedback",
+    "workprint_review_preferences": {
+      "narration": "The user finds Heart broadly suitable but some passages bland. Review meaningful changes of intention, pauses and emphasis in an actual sample.",
+      "visuals": "The user found the runner and fish schematic animation AI-like. Prefer observed source material where useful, with selective explanatory motion and specific documentary compositions.",
+      "writing": "The user accepts the premise and overall pace but wants tighter wording and stronger story progression.",
+      "verification": "Compare a short revised sample with the previous workprint. User feedback is the test of perceived improvement."
+    }
   }
 }

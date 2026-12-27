@@ -1,0 +1,36 @@
+{
+ "duration": 72.895,
+ "cues": [
+  {
+   "type": "tick",
+   "t": 3.4,
+   "gain": 0.16
+  },
+  {
+   "type": "pop",
+   "t": 4.68,
+   "gain": 0.2
+  },
+  {
+   "type": "tick",
+   "t": 8.2,
+   "gain": 0.3
+  },
+  {
+   "type": "impact",
+   "t": 12.46,
+   "gain": 0.2
+  },
+  {
+   "type": "slide",
+   "t": 24.76,
+   "gain": 0.18
+  },
+  {
+   "type": "impact",
+   "t": 48.09,
+   "gain": 0.24
+  }
+ ],
+ "room_tone": []
+}

@@ -1,0 +1,22 @@
+{
+ "duration": 46.02995833333333,
+ "cues": [
+  {
+   "type": "tick",
+   "t": 1.1,
+   "gain": 0.12
+  },
+  {
+   "type": "slide",
+   "t": 9.33,
+   "gain": 0.12
+  },
+  {
+   "type": "pencil",
+   "t": 21.91,
+   "gain": 0.18,
+   "dur": 0.7
+  }
+ ],
+ "room_tone": []
+}

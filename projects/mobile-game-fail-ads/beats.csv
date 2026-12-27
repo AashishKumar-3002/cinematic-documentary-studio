@@ -1,0 +1,87 @@
+beat_id,spoken_anchor,claim_ids,asset_ids,visual_action,sound_role,source_timecode,actual_start,actual_end
+1,gate,C001 C002 C009,A001 A003,Tilt toward the branching track as a pointer approaches,Add a dry directional click,Original scene or cited asset,0.22,0.84
+2,Ten,C001 C002 C009,A001 A003,Illuminate the ten figures and show the team count,Ten soft footfalls in a short roll,Original scene or cited asset,1.34,1.96
+3,five,C001 C002 C009,A001 A003,Trace the left branch and briefly show 10 + 5,Light tick,Original scene or cited asset,2.5,3.72
+4,doubles,C001 C002 C009,A001 A003,Trace the right branch and show 10 x 2 = 20,Rising two-note cue,Original scene or cited asset,4.38,5.38
+5,better,C001 C002 C009,A001 A003,Hold the choice without moving the camera,Thin ambient game tone,Original scene or cited asset,5.96,7.08
+6,left,C001 C002 C009,A001 A003,Animate the ring and team toward the left,One deliberate tap,Original scene or cited asset,7.66,8.56
+7,Fifteen,C001 C002 C009,A001 A003,Add five figures then show the mismatch,Footsteps stop,Original scene or cited asset,9.26,11.84
+8,Defeat,C001 C002 C009,A001 A003,Drop a narrow coral defeat stamp,Short descending game tone,Original scene or cited asset,12.46,12.74
+9,again,C001 C002 C009,A001 A003,Let the restart ring pulse once,Soft reset click,Original scene or cited asset,13.32,14.0
+10,controls,C001 C002 C009,A001 A003,Pull back to reveal the original demonstration frame,Drop the game bed,Original scene or cited asset,14.52,16.9
+11,ourselves,C001 C002 C009,A001 A003,Reveal the attribution beside the frozen game,Quiet pencil tick,Original scene or cited asset,17.42,19.3
+12,publishers,C001 C002 C009,A001 A003,Replace the game controls with a source reference,Restrained transition,Original scene or cited asset,19.94,23.1
+13,numbers,C001 C002 C009,A001 A003,Bring the publication date and reported measurement forward,Low pulse,Original scene or cited asset,23.54,26.32
+14,losing,C001 C002 C009,A001 A003,Keep the losing move on screen as the question lands,Brief silence,Original scene or cited asset,26.32,28.88
+15,MondayOFF,C002 C003 C004,A003 A004,Highlight publisher name and year in sequence,Paper slide,Original scene or cited asset,30.09,35.55
+16,catches,C002 C003 C004,A003 A004,Animate one clean catch with clear illustrative label,Water click,Original scene or cited asset,36.09,38.41
+17,misses,C002 C003 C004,A003 A004,Hold aim then let the line miss,Line flick then silence,Original scene or cited asset,38.99,42.75
+18,sixty,C002 C003 C004,A003 A004,Reveal forty at the number with publisher-reported label,Single muted impact,Original scene or cited asset,43.55,49.09
+19,limit,C002 C003 C004,A003 A004,Dim the figure slightly as a caveat enters,Remove pulse,Original scene or cited asset,49.09,50.83
+20,account,C002 C003 C004,A003 A004,Underline the qualifier,Draw sound,Original scene or cited asset,51.33,52.99
+21,totals,C002 C003 C004,A003 A004,"Reveal spending totals, audience sizes and test setup as unknown",Ticks spaced to the voice,Original scene or cited asset,53.59,58.45
+22,presentation,C002 C003 C004,A003 A004,Mark differences in pacing and composition,Soft split cue,Original scene or cited asset,58.79,61.39
+23,publish,C002 C003 C004,A003 A004,Keep the date and URL label readable,No accent,Original scene or cited asset,62.01,64.21
+24,independently,C002 C003 C004,A003 A004,Leave the raw-data field explicitly unavailable,Short silence,Original scene or cited asset,64.77,67.21
+25,incentive,C002 C003 C004,A003 A004,Draw an arrow toward the economics board,Light transition,Original scene or cited asset,67.69,71.45
+26,cheaper,C005 C006 C007,A005 A008,Open the cost calculation,Soft click,Original scene or cited asset,72.895,74.815
+27,hundred,C005 C006 C007,A005 A008,Count spend to 100 dollars and installs to 100,Two counter ticks,Original scene or cited asset,75.355,79.215
+28,dollar,C005 C006 C007,A005 A008,Divide the two values and isolate the result,Clean pluck,Original scene or cited asset,79.555,81.015
+29,second,C005 C006 C007,A005 A008,Keep the spend row aligned across both,Slide,Original scene or cited asset,81.515,82.855
+30,two,C005 C006 C007,A005 A008,Update only the install count,Two light ticks,Original scene or cited asset,83.435,86.235
+31,fifty,C005 C006 C007,A005 A008,Drop the result to 0.50 dollars,Lower pluck,Original scene or cited asset,86.615,88.835
+32,made-up,C005 C006 C007,A005 A008,Illuminate the label while keeping the figures,Quiet tick,Original scene or cited asset,88.835,91.295
+33,install,C005 C006 C007,A005 A008,Type the term once,Type click,Original scene or cited asset,91.955,93.715
+34,divided,C005 C006 C007,A005 A008,Show the division bar and numerator/denominator highlights,Draw cue,Original scene or cited asset,94.335,97.395
+35,lose,C005 C006 C007,A005 A008,Show gameplay loss and improving cost simultaneously,Game fail tone subdued,Original scene or cited asset,97.915,101.255
+36,harder,C005 C006 C007,A005 A008,Introduce the downstream stages,Low transition,Original scene or cited asset,101.755,103.215
+37,stay,C005 C006 C007,A005 A008,Highlight return visits without invented numeric rates,Single tick,Original scene or cited asset,103.915,104.915
+38,revenue,C005 C006 C007,A005 A008,Bring both values into the frame,Two ticks,Original scene or cited asset,105.475,108.595
+39,beginning,C005 C006 C007,A005 A008,Hold the rest of the funnel in view,No accent,Original scene or cited asset,108.595,111.995
+40,viewer's,C008 C009,A001 A006,Move the pointer to the viewer side,Soft perspective shift,Original scene or cited asset,113.404,115.584
+41,move,C008 C009,A001 A006,Trace a faint possible route,Quiet anticipation note,Original scene or cited asset,116.124,117.324
+42,waste,C008 C009,A001 A006,Interrupt the better route with the wrong pointer,One wrong-note tap,Original scene or cited asset,117.924,119.424
+43,Taking,C008 C009,A001 A006,Offer controls without presenting an actual download link,Brief upward cue,Original scene or cited asset,119.924,122.164
+44,Research,C008 C009,A001 A006,Reveal the publication title and source footer,Paper slide,Original scene or cited asset,122.924,130.664
+45,intentions,C008 C009,A001 A006,Emphasize intentions and keep the study format visible,Pencil underline,Original scene or cited asset,131.184,136.864
+46,difficulty,C008 C009,A001 A006,Change the obstacle scale while retaining comparison labels,Two quiet notes,Original scene or cited asset,137.544,139.244
+47,possible,C008 C009,A001 A006,Highlight possible,No accent,Original scene or cited asset,139.804,143.364
+48,said,C008 C009,A001 A006,Keep the measured response in the questionnaire,Quiet tick,Original scene or cited asset,143.964,146.284
+49,actual,C008 C009,A001 A006,Reveal the three later stages as outside this measurement,Three restrained ticks,Original scene or cited asset,146.864,152.904
+50,impossible,C008 C009,A001 A006,Switch focus between the two examples,Brief contrast cue,Original scene or cited asset,153.524,158.264
+51,role,C008 C009,A001 A006,Bring a neutral cursor into the position,Soft click,Original scene or cited asset,158.864,160.564
+52,fix,C008 C009,A001 A006,Hold the corrected path,Small resolved note,Original scene or cited asset,161.104,162.384
+53,Some,C008 C009,A001 A006,Let one subset engage without percentages,No accent,Original scene or cited asset,162.804,164.084
+54,swipe,C008 C009,A001 A006,Move the dismissed screen aside,Soft swipe,Original scene or cited asset,164.664,165.744
+55,question,C010 C011 C012,A007,Draw a link between promise and delivered experience,Transition tick,Original scene or cited asset,167.129,170.269
+56,different,C010 C011 C012,A007,Use clearly labelled generic gameplay drawings,Match swap cue,Original scene or cited asset,170.909,173.329
+57,separate,C010 C011 C012,A007,Reveal each choice independently,Two clicks,Original scene or cited asset,173.929,178.909
+58,genuine,C010 C011 C012,A007,Keep the genuine-gameplay illustration label visible,Short game fail tone,Original scene or cited asset,179.689,181.989
+59,barely,C010 C011 C012,A007,Zoom out from the tiny excerpt,Soft pull-back cue,Original scene or cited asset,182.589,185.669
+60,ruling,C010 C011 C012,A007,Replace the illustration with the dated regulator record,Paper slide,Original scene or cited asset,186.369,189.709
+61,twenty,C010 C011 C012,A007,Highlight date and game names on their spoken words,Two ticks,Original scene or cited asset,190.269,197.169
+62,pin,C010 C011 C012,A007,Reveal two pins and a simple path,Metallic click,Original scene or cited asset,197.629,199.029
+63,said,C010 C011 C012,A007,Present the existence-of-mini-games argument with attribution,No accent,Original scene or cited asset,199.029,202.589
+64,misleading,C010 C011 C012,A007,Underline the adverse finding,Muted impact,Original scene or cited asset,203.109,205.189
+65,substantial,C010 C011 C012,A007,Extend the other-gameplay segment without a numeric scale,Draw cue,Original scene or cited asset,205.949,211.429
+66,form,C010 C011 C012,A007,Hold the precise requirement with source date,Quiet paper tap,Original scene or cited asset,212.149,215.829
+67,somewhere,C010 C011 C012,A007,Pull back to the overall experience,Soft transition,Original scene or cited asset,216.369,220.009
+68,time,C010 C011 C012,A007,Invite comparison without new factual examples,Silence,Original scene or cited asset,220.009,225.109
+69,door,C007 C013,A008,Move an install icon through its first stage,Soft click,Original scene or cited asset,226.504,230.764
+70,Mistplay,C007 C013,A008,Show source and commercial-stakeholder label,No accent,Original scene or cited asset,230.764,235.544
+71,disappoint,C007 C013,A008,Reduce the remaining icons without a claimed percentage,Quiet descending cue,Original scene or cited asset,236.044,242.104
+72,alone,C007 C013,A008,Expose the missing retention and revenue information,No accent,Original scene or cited asset,242.644,245.744
+73,attention,C007 C013,A008,Connect game to attention stage,One tick,Original scene or cited asset,246.364,248.904
+74,test,C007 C013,A008,Highlight the tentative next test,Draw cue,Original scene or cited asset,249.604,253.364
+75,return,C007 C013,A008,Complete the conceptual funnel with costs still in view,Resolved low note,Original scene or cited asset,253.844,257.064
+76,gates,C001 C009 C014,A001,Reset the opening scene,Recognizable game cue,Original scene or cited asset,258.434,259.674
+77,Ten,C001 C009 C014,A001,Count the figures once,Short footstep roll,Original scene or cited asset,260.294,260.894
+78,double,C001 C009 C014,A001,Highlight their values at the spoken options,Two notes,Original scene or cited asset,261.554,262.994
+79,doubling,C001 C009 C014,A001,Move the runners to the right branch,Confident click,Original scene or cited asset,263.534,265.174
+80,Twenty,C001 C009 C014,A001,Clear the obstacle under the defined fictional rule,Brief success tone,Original scene or cited asset,265.774,267.394
+81,scripted,C001 C009 C014,A001,Freeze the reconstructed game,No accent,Original scene or cited asset,268.034,269.854
+82,urge,C001 C009 C014,A001,Leave space for the conditional phrasing,Silence,Original scene or cited asset,270.274,272.834
+83,bet,C001 C009 C014,A001,Trace the single link,Low closing pulse,Original scene or cited asset,273.414,274.954
+84,mistake,C001 C009 C014,A001,Underline the avoidable choice,Quiet pencil,Original scene or cited asset,275.574,277.914
+85,chance,C001 C009 C014,A001,"Keep it inert, with no functioning link",No accent,Original scene or cited asset,278.654,281.154
+86,decide,C001 C009 C014,A001,Pull back and hold the viewer's choice,Fade to silence,Original scene or cited asset,281.154,286.574
