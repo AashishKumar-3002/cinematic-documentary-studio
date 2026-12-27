@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rushes · Studio</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/sequence.js"></script>
+<script defer src="/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to workspace</a>
+<aside>
+<a class="brand" href="#home"><svg aria-hidden="true" viewBox="0 0 36 32"><path d="M0 28 10 4H17L7 28ZM10 28 20 4H27L17 28ZM20 28 30 4H36L26 28Z"/></svg>Rushes</a>
+<button id="menu" aria-expanded="false" aria-controls="navigation">Menu</button>
+<nav id="navigation" aria-label="Workspace">
+<a href="#home"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3 21 10V21H15V14H9V21H3Z"/></svg>Create</a>
+<a href="#studios"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4H11V12H3ZM15 4H21V9H15ZM3 16H11V20H3ZM15 13H21V20H15Z"/></svg>All studios</a>
+<a href="#sequence"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 6H16V18H2ZM6 15 10 10 14 15M20 6V18"/></svg>Image sequence</a>
+<small>Workspace</small>
+<a href="#projects"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5H9L12 8H22V20H2ZM2 11H22"/></svg>Projects</a>
+<a href="#review"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4H21V18H3ZM9 8 15 11 9 14ZM8 21H16"/></svg>Cut review</a>
+<a href="#usage"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12H7L10 4 14 20 17 12H22"/></svg>Activity</a>
+<small>Resources</small>
+<a href="#craft"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4V20M9 4V20M14 5 20 20"/></svg>Library</a>
+<a href="#skills"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7H10M14 7H21M3 17H6M10 17H21M10 4H14V10H10ZM6 14H10V20H6Z"/></svg>Skills & tools</a>
+</nav>
+</aside>
+<main id="main" tabindex="-1">
+<header><h1 tabindex="-1" id="title">Create</h1><button disabled id="new"><span aria-hidden="true">+</span> New brief</button></header>
+<div id="view"><p role="status">Loading local projects…</p></div>
+</main>
+<template id="start">
+  <div class="bench">
+    <section id="monitor"></section>
+    <section id="queue">
+      <div class="row"><h2>Projects</h2><a href="#projects">View all</a></div>
+      <div id="recent"></div>
+      <div id="assignment"></div>
+    </section>
+  </div>
+</template>
+<dialog id="panel" aria-labelledby="panelTitle"><button class="close" aria-label="Close">×</button><section id="content"></section></dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>

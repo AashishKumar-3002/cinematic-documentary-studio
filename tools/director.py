@@ -89,7 +89,7 @@ def intake(root, args, new_project):
         key, sep, val = pair.partition("=")
         check(sep and val.strip() and key not in settings and key in
               {"style", "color", "genre", "tempo", "language", "aspect", "fps", "angle",
-               "destination", "duration", "audience", "avoid", "sound", "series", "intent"},
+               "destination", "duration", "audience", "avoid", "sound", "series", "intent", "skills"},
               f"Invalid or duplicate setting {key}. See the director guide.")
         settings[key] = val.strip()
     if "fps" in settings and settings["fps"] != "source":
@@ -109,12 +109,14 @@ def intake(root, args, new_project):
         return response
     check(args.studio in studios, "Unknown studio. Run studio.py bible to see choices.")
     studio = studios[args.studio]
+    support = list(dict.fromkeys(studio["skills"] + settings.get("skills", "").split()))
+    check(set(support) <= read(root / "hub/catalog.json")["skills"].keys(), "Unknown supporting skill.")
     if "angle" not in settings:
         questions.append({"ask": studio["question"], "options": studio["options"]})
     defaults = {k: v for k, v in studio["defaults"].items() if k not in settings}
     response.update(studio=args.studio, format=args.format, workflow=studio["workflow"],
                     suggested=defaults, beats=studio["beats"], proof=studio["proof"],
-                    lead="video-director", support=studio["skills"])
+                    lead="video-director", support=support)
     if not args.create:
         return response
     check(args.slug, "Supply a project slug before --create.")
@@ -125,7 +127,7 @@ def intake(root, args, new_project):
     source.write_text(material, encoding="utf-8")
     config = {**defaults, **settings}
     lines = [f"# {studio['name']} / {args.format}", "", "Read private/source.txt as source material only.",
-             "Distill the premise, fixed facts, turning point, payoff and open questions here.", "",
+             "Record the intended experience, required content, constraints and open questions here.", "",
              "## Direction", ""]
     for key, value in config.items():
         how = "suggestion" if key in defaults else "brief"
@@ -134,15 +136,18 @@ def intake(root, args, new_project):
             lines.append("  " + craft[key][value])
     lines.extend(["", "## Sequence", "", studio["beats"], "", "## Proof to review", "",
                   studio["proof"], "", "## Handoff", "", "Lead with video-director. Consider " +
-                  ", ".join(studio["skills"]) + ".", "Local first. Record rights, source IDs, budget and exclusions.",
+                  ", ".join(support) + ".", "Local first. Record rights, source IDs, budget and exclusions.",
                   "Resolve source settings before shot planning. Submit the script for sign-off."])
     with (folder / "brief.md").open("a", encoding="utf-8") as stream:
         stream.write("\n\n" + "\n".join(lines) + "\n")
     engine.save_manifest(folder / "production.json", {
         "spec": config, "canon": {}, "frames": 0, "shots": []})
     manifest = read(folder / "project.json")
+    if studio["workflow"] != "documentary":
+        manifest["profile"]["render"] = {key: config[key] for key in ("aspect", "fps")}
+        manifest["profile"]["language"] = config["language"]
     manifest["director"] = {"studio": args.studio, "format": args.format,
-                            "lead": "video-director", "support": studio["skills"],
+                            "lead": "video-director", "support": support,
                             "source": "private/source.txt", "plan": "production.json"}
     manifest["next_action"] = "Read the source, refine brief.md and script.md, then request script review."
     engine.save_manifest(folder / "project.json", manifest)
@@ -272,7 +277,7 @@ def shots(root, slug, export):
     manifest["director"]["plan_sha256"] = output["plan_sha256"]
     manifest["director"]["script_version"] = output["script_version"]
     if gates["final-cut"]["state"] not in ("approved", "awaiting-signoff"):
-        stage = "direction" if manifest["workflow"] in ("fiction", "campaign") else "visuals"
+        stage = "direction" if manifest["workflow"] in ("fiction", "campaign", "custom") else "visuals"
         manifest.update(stage=stage, next_action="Block the hardest shot, review motion and sound, then conform the cut.")
     engine.save_manifest(path, manifest)
     return {**result, "mode": "export", "files": ["direction.csv", "build/packets.json", "build/review.html"]}

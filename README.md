@@ -4,11 +4,19 @@
 
 A content studio and skill hub for your local coding agent. Develop films, anime, short dramas, ads, documentaries, explainers and edits. Cinematic-film is the primary documentary engine. The local planning tools are free. Your agent and optional generation services may have separate costs.
 
+## Open the local dashboard
+
+Run `python studio.py dashboard` with Python 3.11 or newer and open [Studio](http://127.0.0.1:8765/). Use `--port 8766` to choose another port. Stop the server with Ctrl+C.
+
+Choose a studio or combine skills in Custom production. Creating a project saves your source under its private folder and prepares the brief for your agent. Register project-relative MP4 or WebM paths in the project's `outputs` list to review local cuts. Select a cut, pause on a moment and add a timed note. Notes stay in `project.json` and travel with the agent handoff. Usage counts come from project manifests. Image sequence exports stills as a silent WebM in a compatible browser.
+
+See the [product inventory](PRODUCT.md), [interface specification](DESIGN.md) and [UX audit](docs/UX_AUDIT.md).
+
 ## Start with a story
 
 Tell your agent what happens, paste a chapter or attach a script. For example, “A woman hears her late father on the intercom. Make it a short animated drama. Help me choose the look.” The director offers choices that change the experience, then handles the technical planning and specialist handoffs.
 
-Run `python studio.py bible --html` and open the printed path for the offline **Director’s desk**. Explore 15 studios, search camera, lighting and performance techniques, or step through an eight-second example. The [Universal Video Generation Bible](docs/DIRECTOR.md) explains the creative interview, production files and cut review. Generation and rendering use separate tools selected for each project.
+Run `python studio.py bible --html` and open the printed path for the offline **Director’s desk**. Explore studio recipes, search camera, lighting and performance techniques, or step through an eight-second example. The [Universal Video Generation Bible](docs/DIRECTOR.md) explains the creative interview, production files and cut review. Generation and rendering use separate tools selected for each project.
 
 ## Start here
 

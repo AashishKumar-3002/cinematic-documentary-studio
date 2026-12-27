@@ -461,6 +461,19 @@
         "learn"
       ],
       "pack": "director"
+    },
+    "custom": {
+      "purpose": "Design a video from a free-form objective and selected skills",
+      "stages": [
+        "brief",
+        "development",
+        "screenplay",
+        "direction",
+        "review",
+        "release",
+        "learn"
+      ],
+      "pack": "director"
     }
   }
 }

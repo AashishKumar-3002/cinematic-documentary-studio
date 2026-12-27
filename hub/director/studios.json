@@ -374,5 +374,180 @@
     ],
     "beats": "Clear silhouette > anticipation > action > consequence > settle",
     "proof": "Review a greybox at speed, then test deformations and contacts. Reject sliding feet and rigid faces."
+  },
+  "custom": {
+    "name": "Custom production",
+    "workflow": "custom",
+    "skills": [
+      "video-shotcraft",
+      "cinetic-studio"
+    ],
+    "defaults": {
+      "style": "mixed-media",
+      "genre": "montage",
+      "color": "neutral",
+      "tempo": "measured",
+      "aspect": "16:9",
+      "fps": "30",
+      "language": "English"
+    },
+    "question": "What should the viewer experience?",
+    "options": [
+      "See something happen",
+      "Learn something",
+      "Feel something"
+    ],
+    "beats": "Intent > structure > key moment > outcome",
+    "proof": "Prove the hardest visual or audio beat before scaling."
+  },
+  "training": {
+    "name": "Training & screen recordings",
+    "workflow": "custom",
+    "skills": [
+      "cursor-rig",
+      "hyperframes"
+    ],
+    "defaults": {
+      "style": "mixed-media",
+      "genre": "montage",
+      "color": "neutral",
+      "tempo": "measured",
+      "aspect": "16:9",
+      "fps": "30",
+      "language": "English"
+    },
+    "question": "What will the learner do?",
+    "options": [
+      "Follow a process",
+      "Practise a decision",
+      "Troubleshoot a failure"
+    ],
+    "beats": "Task > demonstration > common mistake > independent check",
+    "proof": "Repeat the task from the video alone and check UI labels at delivery size."
+  },
+  "podcast": {
+    "name": "Interviews & podcasts",
+    "workflow": "custom",
+    "skills": [
+      "cinetic-studio",
+      "video-shotcraft"
+    ],
+    "defaults": {
+      "style": "source",
+      "genre": "montage",
+      "color": "neutral",
+      "tempo": "measured",
+      "aspect": "16:9",
+      "fps": "30",
+      "language": "English"
+    },
+    "question": "What drives the conversation?",
+    "options": [
+      "A personal story",
+      "A debate",
+      "A practical insight"
+    ],
+    "beats": "Strong exchange > context > follow-up > resolution",
+    "proof": "Preserve speaker meaning and synchronize all angles with isolated dialogue."
+  },
+  "event": {
+    "name": "Events & highlights",
+    "workflow": "custom",
+    "skills": [
+      "cinetic-studio",
+      "atmospheric-scene-direction"
+    ],
+    "defaults": {
+      "style": "source",
+      "genre": "montage",
+      "color": "neutral",
+      "tempo": "measured",
+      "aspect": "16:9",
+      "fps": "30",
+      "language": "English"
+    },
+    "question": "Which thread connects the footage?",
+    "options": [
+      "People",
+      "A milestone",
+      "The atmosphere"
+    ],
+    "beats": "Arrival > build > peak > farewell",
+    "proof": "Confirm participant rights and match time, color and audio across cameras."
+  },
+  "motion": {
+    "name": "Motion design & titles",
+    "workflow": "custom",
+    "skills": [
+      "hyperframes",
+      "remotion-motion-graphics"
+    ],
+    "defaults": {
+      "style": "mixed-media",
+      "genre": "montage",
+      "color": "neutral",
+      "tempo": "measured",
+      "aspect": "16:9",
+      "fps": "30",
+      "language": "English"
+    },
+    "question": "What should command attention?",
+    "options": [
+      "Type",
+      "Brand mark",
+      "Data"
+    ],
+    "beats": "Establish hierarchy > transform > resolve > hold",
+    "proof": "Check exact spelling, legibility and safe margins on every output."
+  },
+  "gameplay": {
+    "name": "Gameplay & commentary",
+    "workflow": "custom",
+    "skills": [
+      "video-shotcraft",
+      "narration-led-editorial-graphics"
+    ],
+    "defaults": {
+      "style": "source",
+      "genre": "montage",
+      "color": "neutral",
+      "tempo": "measured",
+      "aspect": "16:9",
+      "fps": "30",
+      "language": "English"
+    },
+    "question": "What makes this moment worth following?",
+    "options": [
+      "Skill",
+      "Surprise",
+      "A strategy"
+    ],
+    "beats": "Goal > stakes > decisive play > replay",
+    "proof": "Preserve HUD information, action timing and the original outcome."
+  },
+  "loop": {
+    "name": "Loops & installations",
+    "workflow": "custom",
+    "skills": [
+      "threejs-scene",
+      "hyperframes"
+    ],
+    "defaults": {
+      "style": "mixed-media",
+      "genre": "montage",
+      "color": "neutral",
+      "tempo": "measured",
+      "aspect": "16:9",
+      "fps": "30",
+      "language": "English"
+    },
+    "question": "Where will this play?",
+    "options": [
+      "A display wall",
+      "A seamless background",
+      "A stage"
+    ],
+    "beats": "Initial state > variation > return to phase",
+    "proof": "Compare the seam for light, movement, sound and dropped frames."
   }
 }

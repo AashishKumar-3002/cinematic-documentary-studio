@@ -4,6 +4,7 @@ This is a content-production workspace and skill hub. Its purpose is to turn an 
 
 | Your starting point | Next step |
 | --- | --- |
+| Local dashboard | Run `python studio.py dashboard` and open [Studio](http://127.0.0.1:8765/). Choose Custom production for an unlisted format and combine supporting skills. |
 | First-time setup | [Agent installation](../docs/AGENTS_SETUP.md), then [runtime setup](../docs/SETUP.md) only for tools you need |
 | Idea, chapter, script or reference | Use [Video director](../.agents/skills/video-director/SKILL.md) and the [Universal Video Generation Bible](../docs/DIRECTOR.md). Run `python studio.py bible --html` for the optional offline desk. |
 | An existing project | Read its `project.json`; `python studio.py status my-story` shows recorded state and artifact existence |

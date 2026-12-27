@@ -2,7 +2,9 @@
 
 Start in chat with a chapter, a rough prompt, a script or a reference. The agent reads the material, recommends a direction, explains the choices in ordinary language and connects the production skills. Try “A woman answers her dead father's intercom call. I want a short animated drama. Stay with her and keep the visitor unseen. Choose the look.” A useful follow-up would be whether the caller sounds familiar or slightly wrong. Lens choice can stay with the director.
 
-## Three ways in
+## Ways in
+
+- **Workspace dashboard** — Run `python studio.py dashboard`. The local workspace includes project creation, skill selection, review status, recorded usage, runtime discovery and a browser image sequence exporter. The custom workflow accepts additional skills through repeated selections or one CLI argument such as `--set "skills=hyperframes threejs-scene"`.
 
 - **Conversation** — [Content studio](../.agents/skills/content-studio/SKILL.md) routes creative work to [Video director](../.agents/skills/video-director/SKILL.md). Open the repo in your agent. Other agent installations can refresh their local bridges with `python studio.py install --agent claude --pack director` using their agent name. The agent handles reading, interpretation, scriptwriting, specialist selection and shot design.
 - **Offline desk** — Run `python studio.py bible --html`, then open the printed path. Pick a studio or leave it to the agent. The form prepares an editable request to copy into chat. The sample link opens a three-shot review without a project. Form contents stay in memory and disappear on reload. Rebuild after updating the library.

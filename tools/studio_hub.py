@@ -17,7 +17,7 @@ AGENTS = {'claude': '.claude/skills', 'cursor': '.cursor/skills',
           'generic': '.agent-skills'}
 INTENTS = ('create', 'repurpose', 'revise', 'review', 'research', 'package', 'resume')
 FORMATS = ('short-form', 'long-form')
-VIDEO_KINDS = ('documentary', 'explainer', 'fiction', 'campaign')
+VIDEO_KINDS = ('documentary', 'explainer', 'fiction', 'campaign', 'custom')
 
 
 def catalog(root=ROOT):
@@ -46,7 +46,7 @@ def route(intent, video_format=None, kind=None):
                 'question': 'Do you want a short-form or long-form video?'}
     if intent == 'repurpose':
         workflow = 'repurpose'
-    elif kind in ('fiction', 'campaign'):
+    elif kind in ('fiction', 'campaign', 'custom'):
         workflow = kind
     elif video_format == 'short-form':
         workflow = 'short'
@@ -114,10 +114,24 @@ def new_project(root, slug, workflow, title):
         raise ValueError('Project must remain under projects/.')
     profile = json.loads((root / 'projects/production-profile.json').read_text(encoding='utf-8'))
     shutil.copytree(root / 'templates/content-project', destination)
+    if workflow != 'documentary':
+        profile = {'tools_budget': profile['tools_budget'], 'primary_workflow': workflow, 'voice': {}}
+        (destination / 'brief.md').write_text(
+            '# Creative brief\n\n- Viewer and intended response\n- Required beats or deliverables\n'
+            '- Source material, credits and restrictions\n- Sound, dialogue or silence\n'
+            '- Destination, duration and canvas\n- Acceptance criteria\n', encoding='utf-8')
+        (destination / 'editorial-review.md').write_text(
+            '# Editorial review\n\n- Version and objective\n- Fidelity to the brief\n'
+            '- Timing and clarity\n- Asset availability, rights and feasibility\n'
+            '- Revisions before sign-off\n', encoding='utf-8')
+        (destination / 'script.md').write_text(
+            '# Script or edit outline\n\n## Intent and constraints\n\n'
+            '## Sequence\n\n| Beat | Picture or source | Dialogue, text or sound | Timing |\n'
+            '| --- | --- | --- | --- |\n\n## Ending or loop point\n', encoding='utf-8')
     manifest = {'schema_version': 1, 'id': slug, 'title': title or slug,
                 'workflow': workflow, 'stage': 'brief', 'profile': profile,
                 'reviews': [], 'editorial_gates': {}, 'feedback': [], 'outputs': [],
-                'next_action': 'Complete brief.md and choose the central question.'}
+                'next_action': 'Complete brief.md and confirm the intended outcome.'}
     (destination / 'project.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     return destination
 
@@ -147,6 +161,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest='command', required=True)
     director.register(subs, FORMATS)
+    dashboard = subs.add_parser('dashboard', help='Run the local studio dashboard')
+    dashboard.add_argument('--port', type=int, default=8765)
     ls = subs.add_parser('list', help='List skill packs and content workflows')
     ls.add_argument('--json', action='store_true')
     plan = subs.add_parser('plan', help='Show stage handoffs and skills for a workflow')
@@ -179,7 +195,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         data = catalog()
-        if args.command == 'bible':
+        if args.command == 'dashboard':
+            from tools.dashboard import serve
+            serve(ROOT, args.port, new_project)
+        elif args.command == 'bible':
             value = director.lookup(ROOT, args.query, args.html)
             print(value if args.html else json.dumps(value, indent=2))
         elif args.command == 'direct':

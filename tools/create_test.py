@@ -4,7 +4,7 @@ root = Path(__file__).resolve().parents[1]
 p = root/'projects/studio-test'
 (p/'assets').mkdir(exist_ok=True)
 shutil.copy2(root/'node_modules/gsap/dist/gsap.min.js',p/'assets/gsap.min.js')
-(p/'DESIGN.md').write_text((root/'DESIGN.md').read_text(),encoding='utf-8')
+shutil.copy2(root/'docs/DOCUMENTARY_DESIGN.md',p/'DESIGN.md')
 (p/'index.html').write_text('''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Studio test</title>
 <script src="assets/gsap.min.js"></script><style>
