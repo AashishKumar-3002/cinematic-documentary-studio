@@ -1,34 +1,28 @@
 ﻿# Cinematic Documentary Studio
 
-**From a plain-English chapter to a directed, reviewed video.**
+Rushes is the local creative workspace in this repository. Bring a chapter, script or idea, choose a studio, and prepare a production brief for your coding agent. Review the resulting cuts and keep timecoded feedback with the project. The browser also includes an image-sequence editor that exports silent WebM video.
 
-A content studio and skill hub for your local coding agent. Develop films, anime, short dramas, ads, documentaries, explainers and edits. Cinematic-film is the primary documentary engine. The local planning tools are free. Your agent and optional generation services may have separate costs.
+## Launch Rushes
 
-## Open the local dashboard
-
-Run `python studio.py dashboard` with Python 3.11 or newer and open [Studio](http://127.0.0.1:8765/). Use `--port 8766` to choose another port. Stop the server with Ctrl+C.
-
-Choose a studio or combine skills in Custom production. Creating a project saves your source under its private folder and prepares the brief for your agent. Register project-relative MP4 or WebM paths in the project's `outputs` list to review local cuts. Select a cut, pause on a moment and add a timed note. Notes stay in `project.json` and travel with the agent handoff. Usage counts come from project manifests. Image sequence exports stills as a silent WebM in a compatible browser.
-
-See the [product inventory](PRODUCT.md), [interface specification](DESIGN.md) and [UX audit](docs/UX_AUDIT.md).
-
-## Start with a story
-
-Tell your agent what happens, paste a chapter or attach a script. For example, “A woman hears her late father on the intercom. Make it a short animated drama. Help me choose the look.” The director offers choices that change the experience, then handles the technical planning and specialist handoffs.
-
-Run `python studio.py bible --html` and open the printed path for the offline **Director’s desk**. Explore studio recipes, search camera, lighting and performance techniques, or step through an eight-second example. The [Universal Video Generation Bible](docs/DIRECTOR.md) explains the creative interview, production files and cut review. Generation and rendering use separate tools selected for each project.
-
-## Start here
-
-Requires Git and Python 3.11+. The hub CLI has no third-party dependencies.
-
-For recurring research, the [background topic monitor](docs/MONITORING.md) collects public feed updates into a local inbox. Scheduler setup supports Windows Task Scheduler, Linux systemd user timers and macOS launchd agents.
+Install Git and Python 3.11 or newer, then run these commands. On macOS or Linux, use `python3` if that is how your interpreter is installed.
 
 ```sh
 git clone https://github.com/AashishKumar-3002/cinematic-documentary-studio.git
 cd cinematic-documentary-studio
-python studio.py list
+python studio.py dashboard
 ```
+
+Open [Rushes on localhost](http://127.0.0.1:8765/). The dashboard uses the Python standard library. To use another port, run `python studio.py dashboard --port 8766`. Press Ctrl+C in the terminal to stop it.
+
+| I want to | Start here |
+| --- | --- |
+| Turn a story into a video | In **Create**, choose a studio, paste the story, then create a project and copy its instructions into your agent. |
+| Make a video from still images | In **Image sequence**, try the sample photos or import your own. Arrange frames, preview the crop and timing, then export. |
+| Resume production or review footage | Open **Projects** for files and the next task. Open **Cut review** to choose a version and leave a timed note. Register project-relative video paths in the manifest's `outputs` list. |
+| Find a look, technique or specialist | Browse **Library** or **Skills & tools**. Add a selection directly to your brief. |
+| Work entirely in my agent | Follow the [agent quickstart](docs/AGENTS_SETUP.md) and [studio workflow guide](hub/START_HERE.md). |
+
+## Work from the CLI
 
 **Connect your agent.** Codex uses the existing `.agents/skills/`. Other local agents can use project-local bridges:
 
@@ -82,6 +76,7 @@ Claim and asset IDs carry evidence and rights into scripts, beats and credits. A
 
 | Pack | Purpose |
 | --- | --- |
+| `director` | Creative intake, studio selection, shot planning and continuity |
 | `core` | Story, native film, narration, synchronized graphics and release preparation |
 | `research` | Topic research, retrieval and learning from references |
 | `html` | HyperFrames, capture, kinetic type and Remotion inserts |
@@ -103,16 +98,16 @@ Follow [PILOT.md](docs/PILOT.md) to inspect or deliberately rebuild it. It preda
 
 ## Repository map
 
-```text
-studio.py           Hub CLI: list, plan, new, status, install, doctor
-hub/                Start page and routing catalogue
-workflows/          Outcome-focused production guides
-templates/          Editable handoff documents
-.agents/skills/     Canonical skills, resources and licences
-projects/           Project source and production profiles
-tools/              Runtime setup and production adapters
-docs/               Setup, capabilities and research decisions
-```
+| Location | What belongs here |
+| --- | --- |
+| [studio.py](studio.py) | Public CLI entry point. Run `python studio.py --help` to see every command. |
+| [hub/dashboard/](hub/dashboard/) and [tools/dashboard.py](tools/dashboard.py) | Rushes frontend and local HTTP API |
+| [hub/director/](hub/director/) and [hub/catalog.json](hub/catalog.json) | Studio recipes, craft vocabulary, workflows and skill packs |
+| [.agents/skills/](.agents/skills/) | Canonical agent instructions, resources and licences |
+| [workflows/](workflows/) and [templates/](templates/) | Production stages and editable handoff documents |
+| [projects/](projects/) | Project source, production profiles, manifests and review records |
+| [tools/](tools/) | Runtime setup, production adapters and validation |
+| [Documentation index](docs/README.md) | Setup, production guides, integrations and product design |
 
 Dependencies, models, credentials, downloads, transcripts and generated media remain local and outside Git. Generated agent bridges also stay local. Canonical skill paths remain stable to preserve engine resources.
 
