@@ -138,6 +138,9 @@ def intake(root, args, new_project):
                   studio["proof"], "", "## Handoff", "", "Lead with video-director. Consider " +
                   ", ".join(support) + ".", "Local first. Record rights, source IDs, budget and exclusions.",
                   "Resolve source settings before shot planning. Submit the script for sign-off."])
+    if (root / ".cache/video-tools/enabled").exists():
+        lines.append("For 3D, narration, motion or edit work, read docs/LOCAL_VIDEO.md and run "
+                     "python tools/video_local.py status before selecting the renderer.")
     with (folder / "brief.md").open("a", encoding="utf-8") as stream:
         stream.write("\n\n" + "\n".join(lines) + "\n")
     engine.save_manifest(folder / "production.json", {

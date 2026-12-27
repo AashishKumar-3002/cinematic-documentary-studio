@@ -1,0 +1,54 @@
+{
+  "3d-animator-lite": {
+    "url": "https://github.com/codesiddhant/3d-animator-lite",
+    "commit": "c52a31839e733f06da6d4c24b84145ac9e1ed3f3"
+  },
+  "agnes-video-generator": {
+    "url": "https://github.com/lcy362/agnes-video-generator",
+    "commit": "f8d0b6d2f4e18f894e91437151de44e2af1e0d10"
+  },
+  "agnes-video-generator-skills": {
+    "url": "https://github.com/lcy362/agnes-video-generator-skills",
+    "commit": "0cee5d07aee0fa49bc53c4e3cfc07de7af510fe9"
+  },
+  "astra-3d-studio": {
+    "url": "https://github.com/0xCodez/astra-3d-studio",
+    "commit": "1d816abe0d856c2ac40818a4912c6ee3f1b3d5f7"
+  },
+  "auto-editor": {
+    "url": "https://github.com/wyattblue/auto-editor",
+    "commit": "75ff882685f3697f9ab89b7ecc4b035d811c3075"
+  },
+  "cpp-3d-styles": {
+    "url": "https://github.com/petergpt/cpp-3d-styles",
+    "commit": "21d98c164488e72c8a36d21b4824247d39ea9118"
+  },
+  "Hunyuan3D-2": {
+    "url": "https://github.com/Tencent-Hunyuan/Hunyuan3D-2",
+    "commit": "f8db63096c8282cb27354314d896feba5ba6ff8a"
+  },
+  "map-anything": {
+    "url": "https://github.com/facebookresearch/map-anything",
+    "commit": "b9e220cd778b8559e8a868a553bc6890e684ae94"
+  },
+  "mcp-for-blender": {
+    "url": "https://github.com/ahujasid/mcp-for-blender",
+    "commit": "ed60f22a78d1a30e57178622092dcb6bda0fa9e6"
+  },
+  "piper": {
+    "url": "https://github.com/rhasspy/piper",
+    "commit": "73c04d81d5590ecc46e522de3601ce7fb29fc2be"
+  },
+  "remotion": {
+    "url": "https://github.com/remotion-dev/remotion",
+    "commit": "0af97f6829df0c7291a9381e55fc94fee4737ad1"
+  },
+  "skills": {
+    "url": "https://github.com/remotion-dev/skills",
+    "commit": "2d814248b8204fd4ee081ec67a8d334f020a3b88"
+  },
+  "UniRig": {
+    "url": "https://github.com/VAST-AI-Research/UniRig",
+    "commit": "6793c6640ff01c8fb389f3993434124bb43d2933"
+  }
+}

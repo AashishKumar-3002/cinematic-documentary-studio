@@ -22,6 +22,10 @@ Open [Rushes on localhost](http://127.0.0.1:8765/). The dashboard uses the Pytho
 | Find a look, technique or specialist | Browse **Library** or **Skills & tools**. Add a selection directly to your brief. |
 | Work entirely in my agent | Follow the [agent quickstart](docs/AGENTS_SETUP.md) and [studio workflow guide](hub/START_HERE.md). |
 
+## Optional local 3D and video tools
+
+Run `python tools/video_local.py status` to inspect this computer. To install the optional pack in the checkout, run `python tools/video_local.py bootstrap` after core setup. This downloads third-party repositories, packages and a voice, then renders a short Blender test and provisions model environments. Budget several GB for downloads and additional space for model weights. [Hardware choices, model limits and shot commands](docs/LOCAL_VIDEO.md)
+
 ## Work from the CLI
 
 **Connect your agent.** Codex uses the existing `.agents/skills/`. Other local agents can use project-local bridges:

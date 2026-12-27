@@ -15,3 +15,4 @@
 - Keep dependencies, caches, models and downloaded research inside this workspace and outside Git. Preserve source licences and media attribution.
 - The existing Lake Nyos film is a reviewed learning example. Do not recreate it merely because the feedback or a style skill is loaded.
 - Publishing helpers perform real external actions when explicitly invoked. A repository clone or skill load does not authorize uploads, scheduling or messages.
+- For reconstruction, rigging, procedural 3D, local motion, Piper or automated editing, read [local video routing](docs/LOCAL_VIDEO.md). Probe the current machine with `python tools/video_local.py status`. When local tools are enabled, use a tested local route for the job and register the output in its project. On a new machine follow the provisioning recipe and verify a representative export.

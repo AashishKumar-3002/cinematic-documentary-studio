@@ -7,7 +7,7 @@ To launch Rushes, follow the [repository quickstart](../README.md#launch-rushes)
 | Connect an agent and prepare a machine | [Agent setup](AGENTS_SETUP.md) · [Runtime setup](SETUP.md) |
 | Plan a production | [Video direction and offline Director’s desk](DIRECTOR.md) · [Workflow handoffs](../workflows/README.md) |
 | Find the right skill or tool | [Capabilities by purpose](CAPABILITIES.md) · [Skill catalogue and sources](SKILLS.md) |
-| Build animation, motion or effects | [Motion tools](MOTION_TOOLS.md) · [Creative tools](CREATIVE_TOOLS.md) · [Optional engines](OPTIONAL_ENGINES.md) · [Verified configurations](MOTION_VERIFICATION.md) |
+| Build animation, motion or effects | [3D and local video setup](LOCAL_VIDEO.md) ? [Motion tools](MOTION_TOOLS.md) · [Creative tools](CREATIVE_TOOLS.md) · [Optional engines](OPTIONAL_ENGINES.md) · [Verified configurations](MOTION_VERIFICATION.md) |
 | Research and learn from references | [Topic monitoring](MONITORING.md) · [Reel learning](REEL_LEARNING.md) |
 | Prepare a YouTube release | [Publishing and account setup](PUBLISHING.md) |
 | Inspect the Lake Nyos production | [Pilot and rebuild guide](PILOT.md) · [Documentary visual direction](DOCUMENTARY_DESIGN.md) |

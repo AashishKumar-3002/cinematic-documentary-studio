@@ -73,6 +73,17 @@ def inventory(root):
         env = ".audio-venv" if package == "librosa" else ".venv"
         locations = (root / env / "Lib", *(root / env / "lib").glob("python*"))
         record(name, purpose, any((path / "site-packages" / package).is_dir() for path in locations))
+    optional = root / ".cache/video-tools"
+    if (optional / "enabled").exists():
+        for name, purpose, evidence in (
+            ("Astra 3D Studio", "Direct and preview coded scenes", "astra-3d-studio/dist/index.html"),
+            ("3D Animator Lite", "Render procedural Three.js shots", "3d-animator-lite/skills/3d-animator-lite/node_modules/three/package.json"),
+            ("Poly Haven HDRI", "Light scenes with a downloaded studio environment", "assets/studio_small_09-1k.hdr"),
+            ("Piper voice", "Narrate locally using the Lessac model", "voices/en_US-lessac-medium.onnx"),
+            ("MapAnything weights", "Reconstruct stationary scenes from multiple views", "weights/facebook/map-anything-apache/model.safetensors"),
+            ("Hunyuan3D mini weights", "Generate a shape from a cutout on compatible hardware", "weights/tencent/Hunyuan3D-2mini/hunyuan3d-dit-v2-mini/model.fp16.safetensors"),
+        ):
+            record(name, purpose, (optional / evidence).is_file())
     return tools
 
 
