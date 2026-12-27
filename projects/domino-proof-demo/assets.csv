@@ -1,0 +1,2 @@
+asset_id,description,source_url,creator,license,permission_or_terms,credit,local_path,claim_ids,illustration_or_evidence
+A001,Original generated chessboard and domino,,Studio,Original,Studio render,Studio,render_demo.py,C001 C002 C003,diagram of the proof

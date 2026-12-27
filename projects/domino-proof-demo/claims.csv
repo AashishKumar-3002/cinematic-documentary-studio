@@ -1,0 +1,4 @@
+claim_id,claim,source_url,source_title,locator,date_checked,status,uncertainty,script_location
+C001,Opposite corners on the 8x8 board are light.,,Direct parity proof,"row+column for (0,0) and (7,7)",2026-12-11,derived,,script opening
+C002,A domino covers one of each color.,,Direct parity proof,An orthogonal step changes parity by one.,2026-12-11,derived,,domino reveal
+C003,At least two dark squares remain uncovered.,,Direct count,Thirty light cells limit coverage to thirty pairs.,2026-12-11,derived,,payoff

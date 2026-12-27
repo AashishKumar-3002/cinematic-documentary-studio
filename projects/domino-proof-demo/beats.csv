@@ -1,0 +1,6 @@
+beat_id,spoken_anchor,claim_ids,asset_ids,visual_action,sound_role,source_timecode,actual_start,actual_end
+B001,opposite corners,C001,A001,Remove diagonal corners,low click,,0.54,
+B002,turn a domino,C002,A001,Place domino across adjacent squares,placement tick,,10.74,
+B003,one light,C002,A001,Rotate domino and show one of each,rotation accent,,13.54,
+B004,thirty two dark,C003,A001,Reveal unequal color counts,low accent,,18.22,
+B005,left over,C003,A001,Show the two-square difference,payoff accent,,21.54,

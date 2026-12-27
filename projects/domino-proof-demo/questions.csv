@@ -1,0 +1,2 @@
+question_id,opened_at,question,answer,payoff_at,claim_ids,status
+Q001,Opening,Can 31 dominoes cover the cut board?,"No, each domino requires one cell of each color.",Payoff,C001 C002 C003,resolved

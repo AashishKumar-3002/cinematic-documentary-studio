@@ -1,0 +1,9 @@
+Cut two opposite corners off a chessboard. Sixty-two squares left. Thirty-one dominoes should fit. Right?
+
+Look at the colors. Both missing corners are light.
+
+Turn a domino any way you like. It still covers one light square and one dark square.
+
+But this board has thirty light squares and thirty-two dark ones.
+
+Two dark squares will always be left over. The numbers fit. The colors don't.
