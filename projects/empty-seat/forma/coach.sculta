@@ -1,0 +1,9 @@
+# Bus interior proxy. Sculta uses meters, with Z up.
+window_top = box(4.5, 0.12, 0.28) | move(0, 0, 2.83) | mat("upper trim", color=(0.07, 0.12, 0.17))
+window_bottom = box(4.5, 0.12, 1.28) | move(0, 0, 0.62) | mat("lower trim", color=(0.08, 0.13, 0.19))
+pillar_left = box(0.25, 0.12, 1.55) | move(-1.98, 0, 1.98) | mat("left frame", color=(0.05, 0.09, 0.14))
+pillar_right = box(0.25, 0.12, 1.55) | move(1.98, 0, 1.98) | mat("right frame", color=(0.05, 0.09, 0.14))
+floor = box(4.5, 3, 0.1) | move(0, -1.45, -0.08) | mat("floor", color=(0.06, 0.08, 0.10))
+seat_pad = box(0.88, 0.68, 0.12) | move(1.14, -0.58, 0.65) | mat("seat fabric", color=(0.09, 0.25, 0.32))
+seat_back = box(0.12, 0.68, 0.82) | move(1.54, -0.58, 1.06) | mat("seat back", color=(0.11, 0.29, 0.34))
+seat_stand = box(0.12, 0.42, 0.62) | move(1.14, -0.58, 0.32) | mat("seat stand", color=(0.05, 0.10, 0.14))

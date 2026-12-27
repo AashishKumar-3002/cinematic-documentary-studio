@@ -9,6 +9,8 @@ Locate the studio root containing `hub/catalog.json` and `studio.py`. Read `hub/
 
 ## Understand intent first
 
+- For a new video from plain language, a chapter, script or visual reference, read [video-director](../video-director/SKILL.md) before choosing a workflow. Use its studio recipe and `studio.py direct` for creative intake and project creation. This takes priority over generic length routing and `new` below. Keep narrow edits and existing projects on their current handoffs.
+
 - Interpret the latest request in context. Identify what the user wants done now and what they expect back. Distinguish creating a video, adapting existing material, revising, reviewing, researching, packaging, and resuming. Preserve explicit constraints and use prior preferences only when they apply to this job.
 - For a new or repurposed video, derive short-form or long-form from the stated format, duration, intended use, or confirmed project brief. Keep length, aspect ratio, and destination independent. If the choice is still open and materially changes the deliverable, ask “Do you want a short-form or long-form video?” Reuse an answer already given. When the user delegates the choice, pick a suitable format and state the assumption.
 - Ask about other missing information only if it blocks the work or materially changes the result. Continue independent work while waiting, such as inspecting source material. Keep project creation and format-dependent production pending until the choice is resolved. Research, edits, and reviews can often proceed without a new format decision.

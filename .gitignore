@@ -50,6 +50,7 @@ projects/**/STATUS.md
 **/.thumbnails/
 **/.waveform-cache/
 projects/**/build/
+projects/**/private/
 # Optional motion previews and exported frames are generated, not source.
 **/.motion-cache/
 projects/**/CLAUDE.md

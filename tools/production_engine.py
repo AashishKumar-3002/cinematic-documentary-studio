@@ -114,6 +114,17 @@ def record_gate(root, slug, gate, action, version, artifacts, note):
         earlier = GATES[:GATES.index(gate)]
         if any(statuses[item]['state'] != 'approved' for item in earlier):
             raise ValueError('Earlier sign-offs must be current before submission.')
+        if 'director' in manifest:
+            if gate == 'script':
+                artifacts = [*artifacts, 'brief.md', 'script.md']
+            elif gate == 'final-cut':
+                info = manifest['director']
+                snapshot = fingerprint(folder, ['production.json', 'direction.csv'])
+                if (info.get('script_version') != statuses['script']['version']
+                        or info.get('plan_sha256') != snapshot['production.json']
+                        or info.get('direction_sha256') != snapshot['direction.csv']):
+                    raise ValueError('Run shots --export for the current plan and approved script first.')
+                artifacts = [*artifacts, *snapshot]
         for later in GATES[GATES.index(gate) + 1:]:
             later_entries = history.get(later, [])
             if later_entries and later_entries[-1]['state'] != 'stale':

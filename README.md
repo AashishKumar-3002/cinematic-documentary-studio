@@ -1,8 +1,14 @@
 ﻿# Cinematic Documentary Studio
 
-**One workspace for content ideas, research, storytelling, narration, animation and release preparation.**
+**From a plain-English chapter to a directed, reviewed video.**
 
-A content studio and skill hub for your local coding agent. Build documentaries, explainers, standalone shorts and repurposed videos with connected production stages. Cinematic-film is the primary documentary engine. HTML, whiteboard, painted and 3D tools support it when useful. The production baseline uses free local tools; your coding agent may need its own subscription.
+A content studio and skill hub for your local coding agent. Develop films, anime, short dramas, ads, documentaries, explainers and edits. Cinematic-film is the primary documentary engine. The local planning tools are free. Your agent and optional generation services may have separate costs.
+
+## Start with a story
+
+Tell your agent what happens, paste a chapter or attach a script. For example, “A woman hears her late father on the intercom. Make it a short animated drama. Help me choose the look.” The director offers choices that change the experience, then handles the technical planning and specialist handoffs.
+
+Run `python studio.py bible --html` and open the printed path for the offline **Director’s desk**. Explore 15 studios, search camera, lighting and performance techniques, or step through an eight-second example. The [Universal Video Generation Bible](docs/DIRECTOR.md) explains the creative interview, production files and cut review. Generation and rendering use separate tools selected for each project.
 
 ## Start here
 
@@ -75,7 +81,7 @@ Claim and asset IDs carry evidence and rights into scripts, beats and credits. A
 | `3d` | Procedural scenes, exploded views and supporting assets |
 | `optional-engines` | Private Lemo/Anything2explainer adapters with separate terms |
 
-Use `python studio.py install --agent claude --pack research` to add a pack, or `--pack all` for every bridge. See the [capability map](docs/CAPABILITIES.md), [38-skill catalogue](docs/SKILLS.md), and [research/roadmap](docs/HUB_RESEARCH.md).
+Use `python studio.py install --agent claude --pack research` to add a pack, or `--pack all` for every bridge. See the [capability map](docs/CAPABILITIES.md), [skill catalogue](docs/SKILLS.md), and [research/roadmap](docs/HUB_RESEARCH.md).
 
 Optional tools are not all required. Local installation does not grant commercial or redistribution rights. Private engines retain upstream restrictions. Paid calls and publishing require separate authorization.
 

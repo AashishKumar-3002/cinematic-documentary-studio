@@ -1,0 +1,4 @@
+asset_id,description,source_url,creator,license,permission_or_terms,credit,local_path,claim_ids,illustration_or_evidence
+BUS,Night bus set,,Studio,Original,Procedural proxy in render_setup.py,,render_setup.py,,Fiction
+PASSENGER,Recurring passenger,,Studio,Original,Character design and rig planned,,,,Fiction
+FIGURE,Window figure,,Studio,Original,Procedural proxy in render_setup.py,,render_setup.py,,Fiction

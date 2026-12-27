@@ -2,10 +2,11 @@
 
 Choose by outcome in [START_HERE.md](../hub/START_HERE.md) or use [agent installation](AGENTS_SETUP.md). Machine-readable packs and stages live in [catalog.json](../hub/catalog.json).
 
-All **38** project skill folders are included under [`.agents/skills/`](../.agents/skills), with source licences and project integration notes. The core film workflow remains cinematic-film. Optional motion skills include source-only templates; external demo media and the restricted paint engine are not bundled. See [motion setup and status](MOTION_TOOLS.md).
+All project skill folders are included under [`.agents/skills/`](../.agents/skills), with source licences and project integration notes. The core film workflow remains cinematic-film. Optional motion skills include source-only templates; external demo media and the restricted paint engine are not bundled. See [motion setup and status](MOTION_TOOLS.md).
 
 | Skill folder | Purpose | Source / terms |
 | --- | --- | --- |
+| `video-director` | Interpret a chapter, direct a studio and check shot continuity | Original director workflow, Python 3.11+, see [director guide](DIRECTOR.md) |
 | `content-studio` | Start/resume projects and connect stage handoffs to specialist skills | Original studio router; see hub/START_HERE.md |
 | `find-skills` | Discover external skills for capability gaps and compare their adoption | vercel-labs/skills / MIT; Skills CLI needs Node.js and network access |
 | `studio-self-improvement` | Turn feedback and verified issues into tested changes to studio guidance or tools | Original studio workflow guidance |
@@ -33,6 +34,7 @@ All **38** project skill folders are included under [`.agents/skills/`](../.agen
 | `documentary-production-playbook` | Scripting, editing, synchronized visual/audio emphasis | Studio guidance; tutorials and direct pilot feedback credited |
 | `youtube-management` | Publishing packages and deliberate YouTube operations | Studio helpers using official Google APIs |
 | `make-the-film` | Short-film workprints, picture/sound iteration and delivery checks | JamesDimachkie/make-the-film / Apache-2.0 |
+| `cinetic-studio` | Motion design, kinetic type, transitions and pacing review | Leonxlnx/cinetic / MIT. [Studio setup](../.agents/skills/cinetic-studio/STUDIO.md) |
 | `video-shotcraft` | Shot recipes, calibrated Remotion demos, sound and camera references | Vincentwei1021/video-shotcraft / Apache-2.0; media omitted |
 | `bang-motion` | Browser motion graphics, kinetic type and animated explainers | bangtutorial/bang-motion / MIT; optional AE/cloud routes dormant |
 | `remotion-motion-graphics` | Remotion design patterns, captions, compositing and local SFX recipes | haidrrrry/claude-remotion-skill / MIT |

@@ -32,6 +32,13 @@
       "skill_sha256": "671407707a6788bb0d62adc2f49875fee6e984ce66141336729c916882d159c5"
     },
     {
+      "skill": "cinetic-studio",
+      "source": "https://github.com/Leonxlnx/cinetic",
+      "revision": "3f7836b6b7b49f09c4b9768d8930b1ca8004164b",
+      "license": "MIT for skill files; linked recordings have separate terms",
+      "skill_sha256": "193d51a99b7a6280a4ce6695721899c8d95f281d51abad68ebaa4fbb5a311868"
+    },
+    {
       "skill": "cursor-rig",
       "source": "https://github.com/Moh4696/open-3d-skills",
       "license": "MIT",
@@ -249,7 +256,7 @@
       "skill": "content-studio",
       "source": "Original studio workflow router",
       "license": "MIT for original studio contributions",
-      "skill_sha256": "1b13e6e9b0faf88f4244eeee6d0c6f41160d9df88efdabdd62d27c1f5d14d4a0"
+      "skill_sha256": "b696a646a4732e9750882ec98425cab780d51cb627779f6b16d3351ad935e4b4"
     },
     {
       "skill": "find-skills",
@@ -262,6 +269,12 @@
       "source": "Original studio workflow guidance",
       "license": "MIT for original studio contributions",
       "skill_sha256": "d5f97b06c8034c976b7f50cc64b6fd441d1d8bd63d6b9957e64bfda9f5008432"
+    },
+    {
+      "skill": "video-director",
+      "source": "Original studio guidance. Reference notes in docs/DIRECTOR.md",
+      "license": "MIT for original studio contributions",
+      "skill_sha256": "a4c05754c1c2c793041f41cf22a9f97f3e0149552fc12b7c206412eb148118d5"
     }
   ],
   "notes": "Sources describe provenance; original reference PDFs, transcripts and films are not bundled."

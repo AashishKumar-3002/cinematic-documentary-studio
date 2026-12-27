@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Director’s desk · Cinematic Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111413;color:#f2efe6;font:16px/1.45 system-ui}
+main{max-width:1240px;margin:auto;padding:28px 4% 70px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header,.label,summary{color:#c3d2b5;font:600 12px monospace;letter-spacing:1.5px;text-transform:uppercase}
+header{padding-bottom:20px;border-bottom:1px solid #394139}h1{font:normal clamp(38px,6vw,68px)/1 Georgia;margin:34px 0 12px}
+a{color:#dbf397}
+h2{font:normal 30px Georgia;margin:8px 0 15px}p{color:#c6ccc2;margin:7px 0 17px}
+.grid{display:grid;grid-template-columns:1.35fr 1fr;gap:35px;margin:28px 0}
+label{display:block;font-size:14px;color:#b9c2b5}input,textarea,select,button{font:inherit;color:inherit;background:#202522;border:1px solid #424b44;padding:11px;border-radius:7px;max-width:100%}
+input,textarea,select{display:block;width:100%;margin:6px 0 12px;color:#f2efe6}
+textarea{resize:vertical;min-height:118px}button,summary{cursor:pointer}button:hover{border-color:#deeea0}
+button[aria-pressed=true],#copy{background:#dbf397;color:#121711;border-color:#dbf397}
+#choices{display:grid;gap:7px;margin-bottom:16px}#choices button{text-align:left;font-size:15px}
+.card{padding:24px;background:#1a201d;border:1px solid #343d37;border-radius:12px;align-self:start}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+#notes{border-left:2px solid #d5a773;padding-left:14px;font-size:14px}
+#brief{font:14px/1.55 monospace;background:#101411;min-height:246px}
+details{border-top:1px solid #394139;padding-top:20px;margin:18px 0}
+#entries{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px}
+article{border:1px solid #364137;padding:15px;border-radius:7px}article p{font-size:14px;margin-bottom:0}
+summary{margin-bottom:17px}#msg{font-size:13px;color:#dbf397}
+@media(max-width:780px){.grid{grid-template-columns:1fr;gap:12px}.card{padding:16px}.row{flex-wrap:wrap}}
+</style>
+<main>
+<header><span>◩ &nbsp; Cinematic Studio</span><a href="sample.html" target="_blank" rel="noopener">Explore an 8s shot plan ↗</a></header>
+<h1>What’s the story?</h1>
+<p>Start with a few lines. Choose what matters to you and leave the rest to your director.</p>
+<div class="grid">
+<section>
+<label>Your idea, script or chapter<textarea id="idea" placeholder="The intercom rings. Her father asks to come up. He’s been dead for six years."></textarea></label>
+<div class="fields"><label>Studio<select id="studio"></select></label><label>Length<select id="length"><option>Help me decide</option><option>Short form</option><option>Long form</option></select></label></div>
+<h2 id="question"></h2><div id="choices"></div>
+<label>Or describe your own direction<input id="custom" placeholder="Stay with her. We never see the visitor."></label>
+<details><summary>Art &amp; delivery preferences</summary>
+<div class="fields" id="fields"></div><div id="notes"></div>
+</details>
+</section>
+<aside class="card">
+<div class="label">Suggested sequence</div><p id="beats"></p>
+<div class="label">Test before production</div><p id="proof"></p>
+<div class="row"><h2>Agent brief</h2><button id="copy">Copy brief</button></div>
+<textarea id="brief" aria-label="Generated agent brief" readonly></textarea>
+<span id="msg" role="status">Paste this into your studio agent. No data leaves this page.</span>
+</aside>
+</div>
+<details open><summary id="count">Craft library</summary>
+<div class="fields"><label>Discipline<select id="group"></select></label><label>Find a technique<input id="search" type="search" placeholder="e.g. reveal, dolly, reaction"></label></div>
+<div id="entries"></div></details>
+</main>
+<script>
+const [studios,craft]=/*DATA*/null;
+const $=id=>document.getElementById(id);
+const label=s=>s.replaceAll('-',' ').replace(/^./,c=>c.toUpperCase());
+const add=(el,v,t)=>el.add(new Option(t,v));
+let angle='', controls={};
+add($('studio'),'','Recommend a studio');
+for(const [key,s] of Object.entries(studios)) add($('studio'),key,s.name);
+function update(){
+ const s=studios[$('studio').value], prefs=[], hints=[];
+ for(const [key,el] of Object.entries(controls)){
+  if(!el.value.trim()) continue;
+  prefs.push(label(key)+' = '+el.value);
+  if(craft[key]?.[el.value]) hints.push(craft[key][el.value]);
+ }
+ $('notes').textContent=hints.join(' ');
+ $('brief').value=['Use content-studio and video-director. '+(s?'Start in '+s.name+'.':'Recommend the best studio.'),
+ 'Length — '+$('length').value, 'Direction — '+($('custom').value.trim()||angle||'Recommend an approach and explain why.'),
+ ...prefs, 'Interpret the source below. Ask only about unresolved creative decisions. Keep production local and free. Wait for script sign-off.',
+ '', $('idea').value.trim()||'[Add your idea or attach your chapter]'].join('\n');
+ $('msg').textContent='Paste this into your studio agent. No data leaves this page.';
+}
+function select(){
+ const s=studios[$('studio').value];
+ $('beats').textContent=s?s.beats.replaceAll(' > ',' → '):'The agent will identify the audience, central change and payoff from your material.';
+ $('proof').textContent=s?s.proof:'Choose a representative performance or the hardest visual moment to test first.';
+ $('question').textContent=s?s.question:'What would you like help with?';
+ angle='';$('choices').replaceChildren();
+ for(const item of s?s.options:['Adapt the chapter faithfully','Reimagine the story','Develop a rough idea']){
+  const b=document.createElement('button');b.textContent=item;b.setAttribute('aria-pressed',false);
+  b.onclick=()=>{angle=angle===item?'':item;$('custom').value='';
+   for(const x of $('choices').children)x.setAttribute('aria-pressed',x.textContent===angle);update()};
+  $('choices').append(b);
+ }
+ $('fields').replaceChildren();controls={};
+ for(const key of ['style','genre','color','tempo','aspect','fps','language','duration']){
+  const l=document.createElement('label');l.textContent=key==='fps'?'Frame rate':label(key);
+  const opts=['style','genre','color','tempo'].includes(key);
+  const el=document.createElement(opts?'select':'input'), hint=s?.defaults[key]||'Director chooses';
+  if(opts){add(el,'','Auto · '+label(hint));for(const v of Object.keys(craft[key]))add(el,v,label(v))}
+  else el.placeholder=hint;
+  controls[key]=el;l.append(el);$('fields').append(l);el.oninput=update;
+ }
+ update();
+}
+$('studio').onchange=select;
+for(const id of ['idea','length','custom'])$(id).oninput=()=>{if(id==='custom'){angle='';for(const x of $('choices').children)x.setAttribute('aria-pressed',false)}update()};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('brief').value);$('msg').textContent='Brief copied.'}
+ catch{$('brief').select();$('msg').textContent='Use Ctrl+C or Cmd+C to copy the selected text.'}};
+add($('group'),'','All disciplines');
+for(const k of Object.keys(craft))add($('group'),k,label(k));
+function search(){
+ const q=$('search').value.toLowerCase().trim(),g=$('group').value, list=$('entries');list.replaceChildren();
+ for(const [category,items] of Object.entries(craft)){
+  if(g&&category!==g)continue;
+  for(const [k,v] of Object.entries(items)){
+   if(!(category+' '+k+' '+v).toLowerCase().includes(q)&&!k.includes(q.replaceAll(' ','-')))continue;
+   const a=document.createElement('article'),p=document.createElement('p');
+   a.textContent=label(category)+' / '+label(k);p.textContent=v;a.append(p);list.append(a);
+  }
+ }
+ $('count').textContent='Craft library / '+list.childElementCount+' choices';
+}
+$('group').onchange=search;$('search').oninput=search;select();search();
+</script>
+</html>

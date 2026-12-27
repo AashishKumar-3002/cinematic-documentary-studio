@@ -1,0 +1,378 @@
+{
+  "cinema": {
+    "name": "Cinema",
+    "workflow": "fiction",
+    "skills": [
+      "atmospheric-scene-direction",
+      "threejs-scene"
+    ],
+    "defaults": {
+      "style": "naturalistic",
+      "genre": "drama",
+      "color": "slate",
+      "tempo": "measured",
+      "aspect": "16:9",
+      "fps": "24",
+      "language": "English"
+    },
+    "question": "Whose experience leads the scene?",
+    "options": [
+      "Stay with the witness",
+      "Follow the person hiding something",
+      "Let us see more than either"
+    ],
+    "beats": "Want > obstacle > irreversible choice > consequence",
+    "proof": "Block a master and reverse. Match hands, eyelines and screen direction at the change of power."
+  },
+  "anime": {
+    "name": "Anime & illustrated series",
+    "workflow": "fiction",
+    "skills": [
+      "animation-style-library",
+      "atmospheric-scene-direction",
+      "threejs-scene"
+    ],
+    "defaults": {
+      "style": "tv-cel",
+      "genre": "mystery",
+      "color": "indigo",
+      "tempo": "measured",
+      "aspect": "16:9",
+      "fps": "24",
+      "language": "English"
+    },
+    "question": "What should the world feel like?",
+    "options": [
+      "Intimate and hand-painted",
+      "Sharp graphic action",
+      "Unsettling everyday realism"
+    ],
+    "beats": "Normal routine > one break in the pattern > reaction > changed routine",
+    "proof": "Test a turn, a touch and a settle with actual poses. Keep face, costume and line weight stable across angles."
+  },
+  "drama": {
+    "name": "Short drama",
+    "workflow": "fiction",
+    "skills": [
+      "atmospheric-scene-direction",
+      "cinetic-studio"
+    ],
+    "defaults": {
+      "style": "naturalistic",
+      "genre": "drama",
+      "color": "warm-cool",
+      "tempo": "urgent",
+      "aspect": "9:16",
+      "fps": "24",
+      "language": "English"
+    },
+    "question": "What keeps us watching?",
+    "options": [
+      "A secret we know",
+      "A choice under pressure",
+      "A misunderstanding"
+    ],
+    "beats": "Enter mid-conflict > forced answer > reversal > reaction or earned cliffhanger",
+    "proof": "Stage two actors in depth for vertical. Play the scene audio-only, then on mute. Both should communicate the turn."
+  },
+  "shorts": {
+    "name": "Shorts & reels",
+    "workflow": "short",
+    "skills": [
+      "evidence-first-hooks",
+      "narration-led-editorial-graphics"
+    ],
+    "defaults": {
+      "style": "mixed-media",
+      "genre": "curiosity",
+      "color": "punch",
+      "tempo": "brisk",
+      "aspect": "9:16",
+      "fps": "24",
+      "language": "English"
+    },
+    "question": "What should viewers take away?",
+    "options": [
+      "A surprising answer",
+      "A skill to try",
+      "A visual payoff"
+    ],
+    "beats": "Visible anomaly > concrete question > demonstration > answer",
+    "proof": "Make the premise legible on the first silent frame. Pay off the opening without a forced loop."
+  },
+  "ad": {
+    "name": "Product ad",
+    "workflow": "campaign",
+    "skills": [
+      "motion-assets",
+      "exploded-view"
+    ],
+    "defaults": {
+      "style": "product",
+      "genre": "demo",
+      "color": "neutral",
+      "tempo": "brisk",
+      "aspect": "9:16",
+      "fps": "24",
+      "language": "English"
+    },
+    "question": "Which benefit can we show honestly?",
+    "options": [
+      "Time saved",
+      "Better result",
+      "Easier use"
+    ],
+    "beats": "Problem in use > demonstration > verifiable result > action",
+    "proof": "Preserve product dimensions, lettering and controls. Match before and after conditions and composite approved copy."
+  },
+  "marketing": {
+    "name": "Marketing & brand film",
+    "workflow": "campaign",
+    "skills": [
+      "audience-led-video-storytelling",
+      "hyperframes"
+    ],
+    "defaults": {
+      "style": "mixed-media",
+      "genre": "portrait",
+      "color": "warm-cool",
+      "tempo": "measured",
+      "aspect": "16:9",
+      "fps": "24",
+      "language": "English"
+    },
+    "question": "Who needs convincing?",
+    "options": [
+      "First-time visitor",
+      "Skeptical buyer",
+      "Existing customer"
+    ],
+    "beats": "Human need > real example > evidence > invitation",
+    "proof": "Check brand assets, permissions and proof. Test whether someone can name the offer after one play."
+  },
+  "card": {
+    "name": "Musical card & greeting",
+    "workflow": "campaign",
+    "skills": [
+      "paint-mv-storyboard",
+      "hyperframes"
+    ],
+    "defaults": {
+      "style": "watercolor",
+      "genre": "celebration",
+      "color": "pastel",
+      "tempo": "lyrical",
+      "aspect": "1:1",
+      "fps": "24",
+      "language": "English"
+    },
+    "question": "How should the message land?",
+    "options": [
+      "Private and tender",
+      "Playful surprise",
+      "Formal dedication"
+    ],
+    "beats": "Recognizable detail > unfolding motif > personal line > breathing room",
+    "proof": "Confirm spelling. Time the reveal to an original or cleared cue and hold the dedication long enough to read."
+  },
+  "edit": {
+    "name": "Editing room",
+    "workflow": "repurpose",
+    "skills": [
+      "cinetic-studio",
+      "video-shotcraft"
+    ],
+    "defaults": {
+      "style": "source",
+      "genre": "montage",
+      "color": "match",
+      "tempo": "source",
+      "aspect": "source",
+      "fps": "source",
+      "language": "source"
+    },
+    "question": "What must survive the edit?",
+    "options": [
+      "A performance",
+      "Specific lines",
+      "The original order"
+    ],
+    "beats": "Inventory > radio edit > picture selects > polish > conform",
+    "proof": "Keep original timecodes, handles and source frame rate. Compare exports with the source for sync, meaning and crops."
+  },
+  "property": {
+    "name": "Property tour",
+    "workflow": "campaign",
+    "skills": [
+      "threejs-scene",
+      "atmospheric-scene-direction"
+    ],
+    "defaults": {
+      "style": "naturalistic",
+      "genre": "tour",
+      "color": "neutral",
+      "tempo": "measured",
+      "aspect": "16:9",
+      "fps": "24",
+      "language": "English"
+    },
+    "question": "What matters about this space?",
+    "options": [
+      "Layout",
+      "Daylight",
+      "Daily living"
+    ],
+    "beats": "Approach > threshold > connected rooms > distinguishing feature > return",
+    "proof": "Match floor plan and window directions. Avoid stretching rooms. Label visualizations and remove private details."
+  },
+  "batch": {
+    "name": "Content factory & variants",
+    "workflow": "repurpose",
+    "skills": [
+      "hyperframes",
+      "remotion-motion-graphics"
+    ],
+    "defaults": {
+      "style": "source",
+      "genre": "demo",
+      "color": "match",
+      "tempo": "brisk",
+      "aspect": "9:16",
+      "fps": "24",
+      "language": "English"
+    },
+    "question": "What changes between versions?",
+    "options": [
+      "Language",
+      "Opening hook",
+      "Audience and offer"
+    ],
+    "beats": "Approve master > isolate variables > render one edge case > review variants",
+    "proof": "Track parent version and rights per variant. Test longest copy and inspect each crop, subtitle and end card."
+  },
+  "faceless": {
+    "name": "Faceless storytelling",
+    "workflow": "documentary",
+    "skills": [
+      "cinematic-film",
+      "narration-led-editorial-graphics"
+    ],
+    "defaults": {
+      "style": "mixed-media",
+      "genre": "mystery",
+      "color": "slate",
+      "tempo": "measured",
+      "aspect": "16:9",
+      "fps": "24",
+      "language": "English"
+    },
+    "question": "What carries the story without a host?",
+    "options": [
+      "First-person audio",
+      "Documents and clues",
+      "Illustrated scenes"
+    ],
+    "beats": "Voice promise > visual evidence > complication > resolution",
+    "proof": "Anchor a visual action to each important spoken claim. Credit sources and distinguish recreations."
+  },
+  "documentary": {
+    "name": "Documentary",
+    "workflow": "documentary",
+    "skills": [
+      "cinematic-film",
+      "documentary-production-playbook"
+    ],
+    "defaults": {
+      "style": "naturalistic",
+      "genre": "investigation",
+      "color": "neutral",
+      "tempo": "measured",
+      "aspect": "16:9",
+      "fps": "24",
+      "language": "English"
+    },
+    "question": "What is the evidence trail?",
+    "options": [
+      "A witness",
+      "An archive",
+      "A reproducible test"
+    ],
+    "beats": "Question > first evidence > competing account > finding > limits",
+    "proof": "Trace contested claims and footage to sources. Mark reconstructions. Review pronunciation and rights."
+  },
+  "explainer": {
+    "name": "Explainer & tutorial",
+    "workflow": "explainer",
+    "skills": [
+      "handdrawn-explainer",
+      "narration-led-editorial-graphics"
+    ],
+    "defaults": {
+      "style": "diagram",
+      "genre": "curiosity",
+      "color": "neutral",
+      "tempo": "measured",
+      "aspect": "16:9",
+      "fps": "24",
+      "language": "English"
+    },
+    "question": "What should someone be able to do?",
+    "options": [
+      "Predict an outcome",
+      "Follow a procedure",
+      "Understand a mechanism"
+    ],
+    "beats": "Prediction > worked example > exception > transfer test",
+    "proof": "Keep scale and labels stable. Reveal one dependency at a time and retest on an unfamiliar example."
+  },
+  "music": {
+    "name": "Music visual & dance",
+    "workflow": "fiction",
+    "skills": [
+      "paint-mv-storyboard",
+      "atmospheric-scene-direction"
+    ],
+    "defaults": {
+      "style": "painted",
+      "genre": "montage",
+      "color": "jewel",
+      "tempo": "lyrical",
+      "aspect": "16:9",
+      "fps": "24",
+      "language": "English"
+    },
+    "question": "What anchors the rhythm?",
+    "options": [
+      "A performer",
+      "A repeating image",
+      "An evolving landscape"
+    ],
+    "beats": "Establish motif > vary at phrases > break pattern > reprise",
+    "proof": "Map a cleared or original track to frames. Check feet at impacts, phrase boundaries and enough visual rests."
+  },
+  "animation": {
+    "name": "Animation & stylized 3D",
+    "workflow": "fiction",
+    "skills": [
+      "threejs-scene",
+      "animation-style-library"
+    ],
+    "defaults": {
+      "style": "toon-3d",
+      "genre": "adventure",
+      "color": "jewel",
+      "tempo": "brisk",
+      "aspect": "16:9",
+      "fps": "24",
+      "language": "English"
+    },
+    "question": "How should motion feel?",
+    "options": [
+      "Physical and weighty",
+      "Elastic and playful",
+      "Deliberately stepped"
+    ],
+    "beats": "Clear silhouette > anticipation > action > consequence > settle",
+    "proof": "Review a greybox at speed, then test deformations and contacts. Reject sliding feet and rigid faces."
+  }
+}

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Cut review · Cinematic Studio</title>
+<style>
+body{margin:4vh auto;padding:0 4%;max-width:1150px;background:#111413;color:#e9eee6;font:16px/1.5 system-ui}
+h1,h2{font:normal 32px Georgia;margin:0 0 14px}h2{font-size:24px}
+main{display:grid;grid-template-columns:1.4fr 1fr;gap:30px}
+video{width:100%;max-height:56vh;background:#040606;display:block}
+button,select,input{font:inherit;color:inherit;background:#222b24;border:1px solid #464e49;padding:8px;border-radius:6px;max-width:100%;box-sizing:border-box}
+button{cursor:pointer}button:hover{border-color:#dbf397}
+input[type=range]{display:block;width:100%;accent-color:#dbf397}
+output,dt{color:#dbf397;font:15px monospace;display:block;margin:14px 0 5px}
+dd{margin:0}p{color:#c4c9bf}#info{font-size:14px}select{width:100%;margin-bottom:14px}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+</style>
+<h1>Cut review</h1>
+<p id="info"></p>
+<main><section>
+<label>Compare a local cut <input id="file" type="file" accept="video/*"></label>
+<p id="status">Explore the plan below or select a local video. Nothing is uploaded.</p>
+<video id="film" controls playsinline hidden></video>
+<output id="position"></output>
+<input id="scrub" aria-label="Frame" type="range" min="0" value="0">
+<button id="prev">−1 frame</button> <button id="next">+1 frame</button>
+<button id="start">Shot in</button> <button id="cue">Cue</button> <button id="last">Last frame</button>
+<p>Frame numbers refer to the planned constant-rate timeline. Browser seeking is approximate. Check exact contacts with a decoded frame export.</p>
+</section>
+<section>
+<select id="shots" aria-label="Current shot"></select>
+<h2 id="purpose"></h2><dl id="details"></dl>
+</section></main>
+<script>
+const plan=/*DATA*/null;
+const $=id=>document.getElementById(id), film=$('film'),list=$('shots'),scrub=$('scrub');
+const [num,den=1]=plan.spec.fps.split('/').map(Number), fps=num/den;
+let local=null, active=null;
+film.style.display='none';
+scrub.max=plan.frames-1;
+$('info').textContent='Script '+plan.script_version+'  /  Plan '+plan.plan_sha256.slice(0,10)+'  /  '+plan.spec.fps+' fps  /  '+plan.frames+' frames';
+for(const [i,s] of plan.packets.entries()) list.add(new Option(s.shot+' · '+s.scene+' · '+s.timeline[0]+'–'+(s.timeline[1]-1),i));
+function show(frame){
+ frame=Math.max(0,Math.min(plan.frames-1,frame));
+ scrub.value=frame;
+ const index=plan.packets.findIndex(s=>frame<s.timeline[1]),s=plan.packets[index];
+ $('position').textContent='F '+frame+'   /   '+(frame/fps).toFixed(3)+' s   /   '+s.shot+'   /   cue '+(frame-s.cue);
+ if(active===s)return;
+ active=s; list.value=index;$('purpose').textContent=s.purpose;$('details').replaceChildren();
+ for(const [k,v] of Object.entries({'First frame':s.first_frame,'Action':s.motion,'Line':s.line,'Delivery':s.voice,'Sound':s.sound,'Transition':s.edit,'Avoid':s.exclude,'Continuity':s.bridge})){
+  if(!v)continue;
+  const dt=document.createElement('dt'),dd=document.createElement('dd');
+  dt.textContent=k;dd.textContent=v;$('details').append(dt,dd);
+ }
+}
+function seek(frame){
+ film.pause();show(frame);
+ if(local&&film.readyState) film.currentTime=(Number(scrub.value)+0.25)/fps;
+}
+$('file').onchange=()=>{
+ const file=$('file').files[0];if(!file)return;
+ if(local)URL.revokeObjectURL(local);
+ film.src=local=URL.createObjectURL(file);film.style.display='block';film.hidden=false;
+};
+film.onloadedmetadata=()=>{
+ const delta=Math.round(film.duration*fps)-plan.frames;
+ $('status').textContent=delta?'Duration differs by about '+delta+' frames. Check the conform.':'Duration matches within half a frame. Verify sync by eye and ear.';
+ seek(Number(scrub.value));
+};
+film.onerror=()=>{$('status').textContent='This browser could not decode the cut.'};
+film.ontimeupdate=()=>{if(!film.paused)show(Math.floor(film.currentTime*fps))};
+film.onpause=()=>{if(!film.seeking)show(Math.floor(film.currentTime*fps))};
+scrub.oninput=()=>seek(Number(scrub.value));
+list.onchange=()=>seek(plan.packets[list.selectedIndex].timeline[0]);
+$('prev').onclick=()=>seek(Number(scrub.value)-1);
+$('next').onclick=()=>seek(Number(scrub.value)+1);
+$('cue').onclick=()=>seek(active.cue);
+$('start').onclick=()=>seek(active.timeline[0]);
+$('last').onclick=()=>seek(active.timeline[1]-1);
+show(0);
+</script>
+</html>

@@ -1,0 +1,5 @@
+start_seconds,end_seconds,shot_id,spoken_line,voice_direction,claim_ids,asset_ids,picture_or_broll,framing,screen_text,animation,transition,sound,visual_purpose,word_anchor
+0,4,01,,,,BUS,Passenger and adjacent empty seat,Wide locked,,Rain and passing light,Cut,Bus hum and rain,Establish the empty seat,
+4,8,02,,,,PASSENGER,Passenger hears a creak,Tight profile,,Eyes shift toward glass,Cut,Single seat creak,Direct attention to the window,
+8,15,03,,,,BUS|FIGURE,Figure appears in the glass,Locked window insert,,Hold before revealing the figure,Cut,Rain and low bus hum,Let the viewer discover the figure,
+15,20,04,,,,BUS,Actual seat still empty,Match establishing geography,,Hold on empty seat,Cut to black,Bus hum trails off,Confirm the contradiction,

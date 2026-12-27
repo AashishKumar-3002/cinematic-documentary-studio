@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "id": "empty-seat",
+  "title": "The Empty Seat",
+  "workflow": "short",
+  "stage": "brief",
+  "profile": {
+    "audience": "global",
+    "narration_language": "No dialogue in the pilot proof",
+    "tools_budget": "free local tools; no paid API without authorization",
+    "primary_workflow": "workflows/anime-fiction.md (Sculta, BoneDry, Jolteon, FFmpeg)",
+    "supporting_workflow": "Cinetic Studio for edit review; Atmospheric Scene Direction for staging; Higgsfield optional for look tests",
+    "voice": {
+      "engine": "Kokoro ONNX",
+      "name": "af_heart",
+      "language": "en-us",
+      "speed": 0.9,
+      "continuous": true,
+      "sentence_pause": 0.42,
+      "clause_pause": 0.13,
+      "generation_unit": "one complete chapter per call",
+      "user_feedback": "A Daniel too fast; B Michael okayish; C Heart good; C opening approved"
+    },
+    "render": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 24,
+      "workers": 6,
+      "encoder_threads": 2,
+      "encoder_lookahead": 10
+    },
+    "creative_references": "Optional guidance, adapted per story",
+    "visual_approach": "Original cel-shaded characters in a reusable 3D bus set. Use controlled reflections and sparse pose changes.",
+    "channel_naming": "Prefer short, familiar words that are easy to remember, spell and type. Channel name remains undecided.",
+    "pilot_selection": {
+      "timing": "Compare the likely attention window with elapsed production time including review and revisions. Give a trend-reactive pitch a release deadline and fallback.",
+      "format": "For launch Shorts, start with something viewers already recognize. Name the repeatable viewer experience. Build the pilot around it. A reported personal search needs a documented person and a usable story.",
+      "evidence": "Inspect actual competing answers across query variants and recent comparable uploads. For Shorts, use channel baselines and viewer questions. Subscriber ratios alone carry little weight. Use direct evidence or a visual based on a credible source. Identify illustrative reconstructions and distinguish them from measurements.",
+      "measurement": "Test a concrete opening in the first two seconds. For the first three uploads, assess only stayed-to-watch and retention through the reveal. Around upload ten, inspect returning-viewer trends across subjects if enough data is available."
+    },
+    "updates": "Report each production milestone and status during long exports",
+    "packaging": "User delegates thumbnail choice; make a clear, accurate promise and measure actual audience response",
+    "production_learning": {
+      "reference": ".agents/skills/documentary-production-playbook/SKILL.md#user-feedback-to-carry-into-future-documentaries",
+      "priorities": [
+        "Stronger engagement through scripting, pacing and expressive narration",
+        "Spoken-word visual interaction: highlights, circles, arrows, reveals and other explanatory emphasis",
+        "Purposeful effects and synchronized sound for scene changes, writing and important moments"
+      ],
+      "scope": "Apply from the next documentary; do not regenerate the Lake Nyos pilot for this feedback",
+      "workprint_review_preferences": {
+        "narration": "The user finds Heart broadly suitable but some passages bland. Review meaningful changes of intention, pauses and emphasis in an actual sample.",
+        "visuals": "The user found the runner and fish schematic animation AI-like. Prefer observed source material where useful, with selective explanatory motion and specific documentary compositions.",
+        "writing": "The user accepts the premise and overall pace but wants tighter wording and stronger story progression.",
+        "verification": "Compare a short revised sample with the previous workprint. User feedback is the test of perceived improvement."
+      }
+    }
+  },
+  "reviews": [],
+  "editorial_gates": {},
+  "feedback": [],
+  "outputs": [],
+  "setup_check": {
+    "blender": "4.5.15 LTS portable, official archive SHA-256 verified",
+    "scene": ".cache/empty-seat/window-proof.blend",
+    "frames": [".cache/empty-seat/before.png", ".cache/empty-seat/reveal.png"],
+    "result": "Both 640×360 stills rendered and visually checked. The figure appears only in the window on the reveal still.",
+    "higgsfield": "Anime Studio route resolved; local setup only, no cloud generation"
+  },
+  "forma_setup_check": {
+    "sculta": "0.5.1, native Windows",
+    "bonedry": "0.2.0, native Windows",
+    "jolteon": "69f0825a118a519257e09b38261cd80d39f4ec34, CPU build in WSL Ubuntu",
+    "animated_asset": ".cache/empty-seat/forma/glance.glb",
+    "proof": ".cache/empty-seat/forma/setup-proof.mp4",
+    "result": "5-second H.264 render at 480x270 and 24 fps. The rigid head-turn proxy precedes a window-layer reveal while the seat remains empty."
+  },
+  "vertical_look_test": {
+    "video": ".cache/empty-seat/look-test/empty-seat-look-test.mp4",
+    "storyboard": ".cache/empty-seat/look-test/storyboard.png",
+    "source_review": "Public cover frames inspected from the Kyu Gatha and Moh Frame reels. Full motion and sound were unavailable for review.",
+    "result": "Original 7.5-second vertical animatic with three stylized 3D-look images, camera and rain motion, and original synthesized foley. No character rig in this look test."
+  },
+  "anime_motion_test": {
+    "video": ".cache/empty-seat/anime-motion/empty-seat-anime-v2.mp4",
+    "reference_analysis": "look-test/reel-analysis.md",
+    "source": "look-test/anime_motion.py",
+    "result": "12-second vertical cut, 288 frames at 24 fps with stereo audio, verified by decoding and reviewing sampled frames. Original drawn art with localized 2D character motion, original narration and foley."
+  },
+  "cel_animation_test": {
+    "video": ".cache/empty-seat/anime-cels/empty-seat-anime-v3.mp4",
+    "source": "look-test/cel_pass.py",
+    "method": "Redrawn ticket, reaction and reflection poses, with optical-flow in-betweens, held drawings and a separate window matte. Reuses the 12-second narration and sound mix for comparison."
+  },
+  "smooth_motion_test": {
+    "video": ".cache/empty-seat/anime-motion-v4/empty-seat-v4.mp4",
+    "comparison": ".cache/empty-seat/anime-motion-v4/head-turn-comparison.mp4",
+    "source": "look-test/motion_pass.py",
+    "feedback": "The v3 animation felt jerky. Review character motion through the entire action at playback speed.",
+    "method": "Facial and hand landmarks guide mesh deformation and local RIFE v4.6 interpolation. Use a continuous timing curve and allow the hair to follow the head.",
+    "verification": "Decoded all 288 video frames and the audio stream. Within the same facial crop, peak adjacent mean absolute luma difference declined from 16.08 to 5.94 across the reaction shot. Editorial review remains open."
+  },
+  "next_action": "Review the v4 character performance before expanding the pilot."
+}

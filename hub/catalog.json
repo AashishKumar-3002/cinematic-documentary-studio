@@ -29,6 +29,10 @@
       "path": ".agents/skills/cinematic-film/SKILL.md",
       "type": "primary-engine"
     },
+    "cinetic-studio": {
+      "path": ".agents/skills/cinetic-studio/SKILL.md",
+      "type": "supporting"
+    },
     "content-studio": {
       "path": ".agents/skills/content-studio/SKILL.md",
       "type": "entrypoint"
@@ -152,12 +156,17 @@
     "youtube-management": {
       "path": ".agents/skills/youtube-management/SKILL.md",
       "type": "supporting"
+    },
+    "video-director": {
+      "path": ".agents/skills/video-director/SKILL.md",
+      "type": "entrypoint"
     }
   },
   "packs": {
     "core": {
       "purpose": "Research, write, narrate and animate an evidence-based documentary",
       "skills": [
+        "video-director",
         "cinematic-film",
         "documentary-production-playbook",
         "audience-led-video-storytelling",
@@ -189,7 +198,8 @@
         "site-check",
         "remotion-motion-graphics",
         "video-shotcraft",
-        "make-the-film"
+        "make-the-film",
+        "cinetic-studio"
       ]
     },
     "illustration": {
@@ -222,12 +232,26 @@
         "lemo-opuscar",
         "anything2explainer"
       ]
+    },
+    "director": {
+      "purpose": "Interpret scripts, direct performance and plan shots across studios",
+      "skills": [
+        "video-director",
+        "animation-style-library",
+        "atmospheric-scene-direction",
+        "threejs-scene",
+        "cinetic-studio",
+        "video-shotcraft",
+        "cinematic-film",
+        "studio-self-improvement"
+      ]
     }
   },
   "stages": {
     "brief": {
       "purpose": "Define audience, question, promise and production constraints",
       "skills": [
+        "video-director",
         "audience-led-video-storytelling"
       ],
       "artifacts": [
@@ -319,6 +343,40 @@
         "metrics.csv"
       ],
       "review": "Record dates and traffic context; separate observations from hypotheses; no invented metrics."
+    },
+    "development": {
+      "purpose": "Verify source rights, continuity, resources and any product claims",
+      "skills": [
+        "video-director"
+      ],
+      "artifacts": [
+        "assets.csv",
+        "claims.csv"
+      ],
+      "review": "Material cleared, substitutions identified, story rules stable."
+    },
+    "screenplay": {
+      "purpose": "Adapt beats, dialogue or silent action and run an editorial pass",
+      "skills": [
+        "video-director"
+      ],
+      "artifacts": [
+        "script.md",
+        "editorial-review.md"
+      ],
+      "review": "Get explicit script sign-off before production."
+    },
+    "direction": {
+      "purpose": "Stage performance, sound, camera and edit together",
+      "skills": [
+        "video-director",
+        "atmospheric-scene-direction",
+        "cinetic-studio"
+      ],
+      "artifacts": [
+        "direction.csv"
+      ],
+      "review": "Check the hardest shot at speed, then verify every transition and spoken cue."
     }
   },
   "workflows": {
@@ -377,6 +435,32 @@
         "learn"
       ],
       "pack": "core"
+    },
+    "fiction": {
+      "purpose": "Direct a scripted film, short drama, anime or animated series",
+      "stages": [
+        "brief",
+        "development",
+        "screenplay",
+        "direction",
+        "review",
+        "release",
+        "learn"
+      ],
+      "pack": "director"
+    },
+    "campaign": {
+      "purpose": "Produce a proof-led ad, greeting, tour or brand film",
+      "stages": [
+        "brief",
+        "development",
+        "screenplay",
+        "direction",
+        "review",
+        "release",
+        "learn"
+      ],
+      "pack": "director"
     }
   }
 }

@@ -9,7 +9,7 @@ import re
 import shutil
 import sys
 
-from tools import production_engine
+from tools import director, production_engine
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = {'claude': '.claude/skills', 'cursor': '.cursor/skills',
@@ -17,7 +17,7 @@ AGENTS = {'claude': '.claude/skills', 'cursor': '.cursor/skills',
           'generic': '.agent-skills'}
 INTENTS = ('create', 'repurpose', 'revise', 'review', 'research', 'package', 'resume')
 FORMATS = ('short-form', 'long-form')
-VIDEO_KINDS = ('documentary', 'explainer')
+VIDEO_KINDS = ('documentary', 'explainer', 'fiction', 'campaign')
 
 
 def catalog(root=ROOT):
@@ -46,6 +46,8 @@ def route(intent, video_format=None, kind=None):
                 'question': 'Do you want a short-form or long-form video?'}
     if intent == 'repurpose':
         workflow = 'repurpose'
+    elif kind in ('fiction', 'campaign'):
+        workflow = kind
     elif video_format == 'short-form':
         workflow = 'short'
     else:
@@ -135,6 +137,7 @@ def status(root, slug):
                        'artifacts': [{'path': p, 'exists': (folder / p).is_file()}
                                      for p in catalog(root)['stages'][stage]['artifacts']]})
     return {'id': slug, 'stage': manifest['stage'], 'next_action': manifest['next_action'],
+            'director': manifest.get('director'),
             'editorial_gates': production_engine.gate_status(folder, manifest),
             'note': 'Existence is not approval. Reviews are human/agent records, not automatic quality proof.',
             'stages': stages}
@@ -143,6 +146,7 @@ def status(root, slug):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest='command', required=True)
+    director.register(subs, FORMATS)
     ls = subs.add_parser('list', help='List skill packs and content workflows')
     ls.add_argument('--json', action='store_true')
     plan = subs.add_parser('plan', help='Show stage handoffs and skills for a workflow')
@@ -175,7 +179,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         data = catalog()
-        if args.command == 'list':
+        if args.command == 'bible':
+            value = director.lookup(ROOT, args.query, args.html)
+            print(value if args.html else json.dumps(value, indent=2))
+        elif args.command == 'direct':
+            print(json.dumps(director.intake(ROOT, args, new_project), indent=2))
+        elif args.command == 'shots':
+            print(json.dumps(director.shots(ROOT, args.slug, args.export), indent=2))
+        elif args.command == 'list':
             if args.json:
                 print(json.dumps(data, indent=2))
             else:
@@ -207,6 +218,7 @@ def main(argv=None):
             print(json.dumps({'dry_run': args.dry_run, 'target': str(target.resolve()),
                               'skills': install(ROOT, target, args.pack, args.dry_run)}, indent=2))
         elif args.command == 'doctor':
+            director.library(ROOT)
             actual = {p.parent.name for p in (ROOT / '.agents/skills').glob('*/SKILL.md')}
             if actual != set(data['skills']): raise ValueError('Catalogue does not match installed skills.')
             for pack in data['packs']: selection(data, pack)

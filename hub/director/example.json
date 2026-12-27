@@ -1,0 +1,126 @@
+{
+  "spec": {
+    "angle": "Stay with Mira. Never show a visitor.",
+    "style": "realist-anime",
+    "color": "indigo",
+    "tempo": "slow-burn",
+    "genre": "horror",
+    "aspect": "9:16",
+    "fps": "24",
+    "language": "English",
+    "duration": "8s"
+  },
+  "canon": {
+    "M1": "Mira, adult. Short black bob, yellow shirt, chipped blue polish on right thumbnail. Sheet v1.",
+    "L1": "Apartment entry. Intercom screen right, console below. Rain from left, amber practical above receiver. Set v1.",
+    "P1": "Ivory intercom, red LED, grey coil cable. Prop sheet v1."
+  },
+  "frames": 192,
+  "shots": [
+    {
+      "id": "H01",
+      "scene": "entry",
+      "in": 0,
+      "out": 72,
+      "cue": 28,
+      "purpose": "Establish a familiar ritual before it goes wrong.",
+      "enter": {
+        "M1": "right hand down",
+        "P1": "docked",
+        "L1": "night"
+      },
+      "exit": {
+        "M1": "right hand hovering",
+        "P1": "docked",
+        "L1": "night"
+      },
+      "first": "Mira enters left. The red light is dark.",
+      "action": "The buzzer cuts her stride. Her eyes lead a delayed shoulder turn.",
+      "last": "Her right thumb stops a finger width from the receiver.",
+      "blocking": "Move left to right. Let the bag swing past her planted foot.",
+      "camera": {
+        "size": "medium",
+        "angle": "profile",
+        "lens": "environmental",
+        "move": "locked",
+        "focus": "deep",
+        "path": "At chest height facing the wall. Keep both hand and hook visible."
+      },
+      "light": "practical",
+      "sound": "Distant rain. Buzz at frame 28. Key ring settles ten frames later.",
+      "edit": "match-action",
+      "avoid": "Keep the thumb clear of the phone until the insert."
+    },
+    {
+      "id": "H02",
+      "scene": "entry",
+      "in": 72,
+      "out": 108,
+      "cue": 84,
+      "purpose": "Confirm physical contact and open the voice channel.",
+      "enter": {
+        "M1": "right hand hovering",
+        "P1": "docked",
+        "L1": "night"
+      },
+      "exit": {
+        "M1": "right hand grips receiver",
+        "P1": "lifted",
+        "L1": "night"
+      },
+      "first": "Blue thumbnail approaching the lower lip of the ivory handset.",
+      "action": "Fingers close. Hook springs out. The red LED turns on.",
+      "last": "Receiver rises six centimetres. Coil begins to stretch.",
+      "blocking": "Right hand from left edge, thumb visible. Finish moving up.",
+      "camera": {
+        "size": "insert",
+        "angle": "three-quarter",
+        "lens": "macro",
+        "move": "locked",
+        "focus": "zone",
+        "path": "Stay on the room side, focus on the hook at contact."
+      },
+      "light": "practical",
+      "sound": "Dry latch click at frame 84. Electrical hiss rises.",
+      "edit": "match-action",
+      "avoid": "No fused fingers. No light before release."
+    },
+    {
+      "id": "H03",
+      "scene": "entry",
+      "in": 108,
+      "out": 192,
+      "cue": 141,
+      "purpose": "Let the viewer recognize the caller through Mira.",
+      "enter": {
+        "M1": "right hand grips receiver",
+        "P1": "lifted",
+        "L1": "night"
+      },
+      "exit": {
+        "M1": "receiver at right ear",
+        "P1": "at ear",
+        "L1": "night"
+      },
+      "first": "Receiver rises into the lower edge. Mira looks screen right.",
+      "action": "The caller speaks. Mira stops inhaling, tightens her lower lid and swallows.",
+      "last": "Her jaw stills. The coil finishes a small swing.",
+      "blocking": "Seat handset at ear by frame 126. Keep her feet planted and hold to black.",
+      "camera": {
+        "size": "close",
+        "angle": "three-quarter",
+        "lens": "portrait",
+        "move": "creep",
+        "focus": "follow",
+        "path": "At eye height advance 10 cm after the voice, ease to rest by frame 175."
+      },
+      "light": "practical",
+      "line": "It's Dad. Let me in.",
+      "voice": "Caller through the handset. Familiar and tired, short breath after Dad.",
+      "anchor": "Dad",
+      "sound": "Voice at frame 141. Lower rain beneath Dad. Leave the last half second clear.",
+      "edit": "cut",
+      "avoid": "Mira does not speak. Keep the hallway empty."
+    }
+  ]
+}

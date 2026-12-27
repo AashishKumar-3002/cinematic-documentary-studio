@@ -1,0 +1,266 @@
+category	id	direction
+size	extreme-wide	Let terrain dwarf a figure. Preserve a traceable silhouette.
+size	wide	Establish exits, distance and danger before breaking the space into singles.
+size	full	Keep hands and feet visible for action. Leave landing room.
+size	cowboy	Frame from thigh up to include a hand hovering over a pocket.
+size	medium	Waist up connects gesture to speech. Avoid cutting through wrists.
+size	medium-close	Chest up keeps breath and shoulders alive in a conversation.
+size	close	Isolate a decision on the face. Protect look room.
+size	extreme-close	Make one detail carry a turn. Establish whose detail it is.
+size	insert	Isolate readable evidence or contact. Match the master hand and angle.
+size	two-shot	Show a relationship changing through distance before cutting.
+size	group	Layer attention by depth. Let only the active speaker move first.
+angle	eye-level	Meet a person as an equal. Set height at their eyes, even when seated.
+angle	low	Let a subject loom. Keep the horizon and chin shape deliberate.
+angle	high	Expose a vulnerable body or map an escape route.
+angle	overhead	Show paths or a layout directly down. Preserve orientation on exit.
+angle	floor	Read weight from soles, shadows and debris near the ground.
+angle	hip	Tie a secret hand action to a passing body.
+angle	shoulder	Keep a sliver of foreground shoulder for allegiance and reverse geometry.
+angle	profile	Stage opposing intentions along one line. Separate noses and backgrounds.
+angle	three-quarter	Expose both eye and cheek plane for a subtle change in expression.
+angle	frontal	Confront the viewer. Specify lens contact or an off-camera eye mark.
+angle	rear	Hide expression until a reveal. Keep shoulders expressive.
+angle	pov	Borrow a character's height and gaze. Cut back to their response.
+angle	dutch	Break the horizon at a point of instability. Decide when it recovers.
+angle	reverse	Show the other side of an exchange from the same side of the axis.
+angle	under	Look up through a surface. Account for reflections, shadows and support.
+lens	ultrawide	14–20 mm equivalent. Enter tight spaces, keep faces away from edges.
+lens	wide	24–28 mm equivalent. Get close to exaggerate depth and track movement.
+lens	environmental	35 mm equivalent. Keep surroundings legible beside a face.
+lens	normal	45–55 mm equivalent. Start here for conversational distance.
+lens	portrait	75–100 mm equivalent. Back up for face isolation and an uncluttered background.
+lens	long	135–200 mm equivalent. Observe across distance and stack planes by moving back.
+lens	macro	Resolve texture or a tiny mechanism. Plan a narrow focus plane and stable support.
+lens	anamorphic	Design for horizontal spread and oval defocus. Verify squeeze and final crop.
+lens	fisheye	Bend straight edges for a subjective view. Provide a neutral spatial anchor.
+lens	split-diopter	Read separated near and far actions together. Hide the seam in texture.
+lens	tilt-shift	Tilt the focus plane for selective clarity or shift to preserve upright buildings.
+focus	deep	Hold foreground clue and distant response sharp. Separate them with light.
+focus	shallow	Isolate a face. Track the nearer eye through motion.
+focus	rack	Set two measured marks. Pull attention on a word or movement, land before the cut.
+focus	zone	Let a subject cross a fixed sharp plane at a precise instant.
+focus	follow	Maintain subject distance optically. Check breathing and focus lag.
+focus	soft	Bloom highlights while retaining eye detail. Check contrast on small screens.
+move	locked	Fix the horizon. Let the change happen inside the frame and hold the result.
+move	pan	Pivot horizontally from a sound source to the listener. Settle on eyes.
+move	tilt	Pivot vertically from a clue to its owner. Avoid drifting past the face.
+move	whip-pan	Accelerate across a gap and land on a new subject. Match blur direction.
+move	whip-tilt	Snap up from impact to reaction. Leave a still beat to read the landing.
+move	push	Move toward a decision. Watch foreground edges expand and stop on commitment.
+move	pull	Move back from a detail to reveal context. Reserve the widest frame for the answer.
+move	truck-left	Slide camera left across staggered planes. Clear a foreground obstruction.
+move	truck-right	Slide camera right to disclose a parallel action. Preserve headroom.
+move	pedestal-up	Raise the whole camera above a barrier without pitching. Reveal depth.
+move	pedestal-down	Lower to a seated perspective. Finish level with the listener.
+move	crane-up	Rise and retreat from a private moment into geography. Keep a subject anchor.
+move	crane-down	Descend from a map-like wide into a specific threshold.
+move	jib-arc	Swing over a table in a short vertical arc. Clear props and settle on hands.
+move	arc	Travel partway around a stationary subject. Keep a consistent radius and face scale.
+move	orbit	Circle a subject once to expose all sides. Check background and wardrobe continuity.
+move	half-orbit	Move from front to rear with the axis crossing visible. Re-establish direction.
+move	follow	Trail behind a walking figure at a measured gap. Stop when they stop.
+move	lead	Back away ahead of a subject. Keep their eyes fixed in frame.
+move	parallel	Match lateral speed. Let the background carry velocity.
+move	overtake	Start behind, pass beside, finish ahead. Keep the subject in one continuous path.
+move	lag	Wait after a person starts walking. Catch up only when a clue leaves frame.
+move	counter	Travel against the subject for a fleeting encounter. Mark the crossing point.
+move	reframe	Correct composition after an actor moves. Stop as the new balance resolves.
+move	handheld	Let operator weight react to events. Keep the horizon recoverable.
+move	shoulder-follow	Stay close behind one shoulder through a crowd. Keep the exit visible.
+move	glide	Float through connected spaces at walking speed. Respect walls and corners.
+move	creep	Advance almost imperceptibly during silence. End one size tighter.
+move	rush	Close distance rapidly on sudden danger. Brake before facial detail smears.
+move	reveal	Emerge from behind a foreground edge. Time first visibility to a cue.
+move	wipe	Pass fully behind a solid object. Cut under cover with matched speed.
+move	through	Thread a visible aperture. Establish entry scale and verify clearance.
+move	flyover	Cross a landmark from above. Keep a steady ground vector.
+move	flyby	Pass close to a fixed subject. Finish on the space beyond it.
+move	top-track	Follow a floor path straight down. Maintain north or show rotation.
+move	dive	Drop from altitude toward one clear target. Finish with a safe virtual stop.
+move	bank	Roll into a curved flight path. Recover the horizon before dialogue.
+move	roll	Rotate about the lens axis around a stable center. Motivate the disorientation.
+move	zoom-in	Tighten focal length from a fixed position. End on the discovered detail.
+move	zoom-out	Widen optically from a fixed position. Keep perspective constant.
+move	snap-zoom	Punch in optically on a recognition beat. Hold without further correction.
+move	dolly-zoom	Change distance and focal length together to hold face size as depth shifts. Previsualize.
+move	snorri	Bind camera to torso facing actor. Let the world move around their expression.
+move	vehicle	Fix camera to a moving vehicle. Maintain window reflections and travel direction.
+move	object-lock	Track a moving prop at constant screen position. Let hands release visibly.
+move	probe	Skim a miniature surface toward a functional detail. Protect scale cues.
+composition	thirds	Use a strong intersection for the active eye. Reserve the opposite side for intent.
+composition	symmetry	Center an orderly space. Break it with one unexpected change.
+composition	negative-space	Reserve room for an absent person or threat. Decide whether it fills.
+composition	layers	Place foreground, subject and distant action on separate values and planes.
+composition	frame-in-frame	Use thresholds to trap or isolate. Avoid tangents at eyes and joints.
+composition	diagonal	Lead from subject to obstacle with an edge or gesture.
+composition	triangle	Stage three roles at distinct heights. Change the apex when power shifts.
+composition	vertical	Stack face, hand and consequence down the phone frame. Keep UI clear.
+composition	silhouette	Separate outer contours. Read the pose at thumbnail scale.
+blocking	axis	Draw the line of action. Keep reverses on one side or show the crossing.
+blocking	eyeline	Match gaze height and opposing look room. Name an eye target for absent actors.
+blocking	depth-swap	Move the listener forward as power shifts. Keep intersecting silhouettes brief.
+blocking	cross	Pass one actor in front of another to hide a transfer. Mark frame of contact.
+blocking	threshold	Use a doorway as a decision. Plant the foot before crossing.
+blocking	distance	Close or open personal space after the line changes meaning.
+blocking	business	Give hands a task that stalls on the revealing word. Carry prop state forward.
+blocking	crowd	Group extras by distinct paths and delayed reactions. Keep the hero readable.
+light	window	Use a large side source with gentle falloff. Match window side in reverses.
+light	low-key	Limit fill and shape darkness with flags. Retain separation in hair and costume.
+light	high-key	Large frontal sources lift shadows. Preserve shape with side contrast.
+light	split	Light half a face from the side. Track the nose shadow during turns.
+light	triangle	Raise the side key until a small cheek triangle appears. Keep eye glints.
+light	butterfly	Key high on axis for sculpted cheeks. Fill under chin if eyes go dark.
+light	rim	Separate edges from a dark background. Flag direct flare.
+light	silhouette	Expose the background and suppress spill. Check the action by outline.
+light	practical	Show a lamp or phone motivating light. Match direction, hue and spill offscreen.
+light	bounce	Reflect a broad source for gentle skin detail. Watch color contamination.
+light	negative-fill	Remove ambient return on one side to restore shape. Preserve dark detail.
+light	hard-sun	Use crisp direction for tension or heat. Log shadow length and orientation.
+light	overcast	Wrap with sky light. Add darker backgrounds to prevent flat faces.
+light	golden-hour	Use low warm backlight. Match sun height and white balance between cuts.
+light	blue-hour	Separate cool sky from warm windows. Track changing exposure.
+light	night	Motivate pools of visibility. Keep black levels stable across angles.
+light	volumetric	Backlight haze to reveal depth. Match density and protect face contrast.
+light	neon	Separate saturated sources by plane. Check channel clipping on skin.
+light	fire	Vary warm bounce coherently on adjacent faces and walls. Avoid rapid flashes.
+light	tabletop	Shape reflections with broad strips and flags. Keep labels readable.
+exposure	standard	Start near a half-frame exposure for ordinary movement. Check pan blur.
+exposure	crisp	Shorten exposure for contacts or particles. Watch for staccato pans.
+exposure	smear	Lengthen exposure for subjective motion. Protect essential text and faces.
+exposure	manual	Lock exposure and white balance across a continuous scene. Check scopes and clipping.
+exposure	bracket	Test highlight retention and shadow detail on the hardest shot before matching coverage.
+scene	establish	Introduce place, time and one active condition. Carry a landmark forward.
+scene	cold-open	Start with a consequence. Plant a question the story actually answers.
+scene	arrival	Cross into new rules. Show a detail the newcomer misreads.
+scene	inciting	Break routine with a change that forces action.
+scene	dialogue	Give each speaker an incompatible objective. Cut when listening changes.
+scene	interrogation	Shift control through withheld information. Reserve a close shot for the slip.
+scene	intimacy	Match consent, breath and distance. Let silence complete a line.
+scene	confrontation	Block escape routes and raise the cost of avoiding the truth.
+scene	pursuit	Establish destination and relative distance. Update geography after each reversal.
+scene	fight	Map reach and weight. Show intent, contact and consequence with consistent vectors.
+scene	suspense	Reveal a danger, a constraint and a closing opportunity. Delay recognition.
+scene	scare	Establish a reliable pattern, violate it, then stay for the reaction.
+scene	investigation	Introduce an observable clue before the inference. Allow a competing reading.
+scene	exposition	Attach necessary facts to a task under pressure. Show what changes.
+scene	montage	Repeat one visual measure while time or skill changes.
+scene	parallel	Alternate linked actions toward a shared deadline. Signal whether time is simultaneous.
+scene	flashback	Anchor the memory in a present detail and return to its changed meaning.
+scene	dream	Change one physical rule and retain a familiar sensory anchor.
+scene	training	Use a repeatable task. Show the exact correction that changes the result.
+scene	reveal	Hide only what the viewpoint permits. Hold the new information before explanation.
+scene	reversal	Make existing evidence mean something different. Revisit the planted clue.
+scene	decision	Hold through the instant of choice. Cut to the resulting action.
+scene	climax	Resolve the core conflict through an irreversible act.
+scene	aftermath	Show the cost in a changed object, posture or relationship.
+scene	button	End on a concise image or line that reframes the opening.
+scene	cliffhanger	Pay off the immediate question and introduce a new consequence.
+scene	interview	Preserve the speaker's meaning. Cut to evidence with consistent gaze.
+scene	demonstration	Establish a baseline, perform the change and repeat the measurement.
+scene	tour	Connect rooms through shared landmarks. Return to a known orientation.
+scene	performance	Map gesture, breath and movement to phrases. Cover a full uninterrupted take.
+genre	drama	Let conflicting wants drive coverage and the cost drive the ending.
+genre	mystery	Distinguish viewer knowledge from character knowledge. Plant a fair clue.
+genre	horror	Build a stable spatial rule before breaking it. Leave room for dread after impact.
+genre	thriller	Make a deadline visible and shorten available choices.
+genre	romance	Let shared attention and changing distance tell the relationship.
+genre	comedy	Make the expectation clear, violate it, allow a reaction beat.
+genre	adventure	Define destination and changing obstacles. Keep scale legible.
+genre	fantasy	Give the impossible one consistent rule, cost and visual signature.
+genre	sci-fi	Show a speculative rule through ordinary use before its exception.
+genre	investigation	Organize around testable questions. Show evidence and uncertainty.
+genre	curiosity	Invite a prediction then demonstrate the surprising mechanism.
+genre	portrait	Show character through decisions in a real environment.
+genre	demo	Show a recognizable problem, a process and a checkable outcome.
+genre	celebration	Build toward a personal detail with time for recognition.
+genre	montage	Use visual rhyme and contrast to express change over time.
+genre	tour	Tie each move to a visitor's next question about the place.
+style	tv-cel	Controlled line weights, two-tone shadows, drawn mouth and brow poses over detailed sets.
+style	retro-cel	Painted plates, restrained palette, crisp shadow shapes and restrained optical softness.
+style	ink-action	Angular silhouettes, compressed anticipation, directional smears and a clean recovery pose.
+style	realist-anime	Grounded proportions, subtle lid and jaw changes, motivated practical light.
+style	romantic-cel	Delicate contours, selective glints and negative space for vulnerable reactions.
+style	retro-sci-fi	Layer mechanical detail by scale, use hard speculars and hand-shaped glow.
+style	mecha	Lock mechanical pivots and panel seams. Convey mass through delayed stops.
+style	hand-drawn	Vary contours deliberately around stable volumes. Use breakdowns to turn heads in space.
+style	painted	Broad brush planes with controlled detail at the focal point. Track texture to surfaces.
+style	watercolor	Reserve paper whites and transparent washes. Keep edges reliable on moving subjects.
+style	ink-wash	Separate silhouettes by tonal wash. Let blank paper imply distance.
+style	woodcut	Use carved directional marks and a few flat inks. Keep hatch patterns attached.
+style	graphic	Build flat shape hierarchy and hold bold negative spaces through motion.
+style	comic	Control reading order with panel boundaries. Redraw poses when viewpoints change.
+style	rotoscope	Trace a cleared performance selectively. Stabilize volumes, simplify incidental noise.
+style	cut-paper	Hinged silhouettes and layered cast shadows. Design pivot points before cutting.
+style	stop-motion	Pose tactile objects with deliberate spacing. Preserve set registration and contact shadows.
+style	clay	Retain soft fingerprints, compress at contact, restore volume after stretch.
+style	pixel	Lock native grid and palette. Snap translations and verify integer scale.
+style	toon-3d	Design stepped light bands, stable outlines and expressive rigs. Check contour popping.
+style	realistic-3d	Use coherent roughness, scale, contact and bounce. Test deforming joints up close.
+style	low-poly	Use clear planar silhouettes and intentional facets. Check normals during rotation.
+style	miniature	Use tactile scale clues, compressed sets and selective focus.
+style	naturalistic	Keep practical light, lived-in surfaces and plausible human timing.
+style	noir	Use hard shafts, deep shadow shapes and readable silhouettes.
+style	archival	Preserve native cadence and source texture. Identify location, date and provenance.
+style	product	Match finishes and dimensions. Composite exact packaging and typography separately.
+style	diagram	Keep scales stable and reveal one variable per spoken cue.
+style	mixed-media	Define a common grid, palette and transition rule across formats.
+style	source	Match the approved master. Document deviations and compare side by side.
+color	slate	Cool restrained mids for uncertainty. Preserve a warm human reference.
+color	indigo	Deep blue shadows and a single amber clue. Test dark phone displays.
+color	jewel	Rich distinct hues grouped by role. Protect faces from clipping.
+color	punch	Neutral field plus one saturated accent on the action.
+color	warm-cool	Contrast safe and uncertain zones. Hold skin consistent between angles.
+color	neutral	Anchor whites, skin or product swatches before shaping contrast.
+color	pastel	Light hues with value separation for type and outlines.
+color	mono	Build hierarchy through luminance and texture. Test in grayscale.
+color	earth	Use clay, olive and warm wood. Separate wardrobe from scenery.
+color	match	Balance against a hero reference before applying a shared look.
+tempo	measured	Give the viewer time to infer. End holds when meaning changes.
+tempo	urgent	Enter late, interrupt action and protect the moment of recognition.
+tempo	brisk	Compress travel and repetition. Reserve one longer payoff shot.
+tempo	lyrical	Let movements and pauses follow complete musical or spoken phrases.
+tempo	slow-burn	Repeat a baseline with small differences. Delay a single disruption.
+tempo	source	Preserve source rhythm and phrase endings before trimming.
+acting	objective	Play a verb such as conceal or reassure. Change tactic after a failed beat.
+acting	reaction	Eyes register first, breath changes, posture follows. Vary the offsets.
+acting	subtext	Let hands contradict a confident line. Hold on the listener.
+acting	voice	Mark breath, thought groups, stress, pitch reset and a shift of intention.
+acting	dialogue	Assign a speaker, language, pronunciation, overlaps and silence per cue.
+acting	contact	Plant weight before grip. Match fingers, prop deformation and release.
+animation	ones	Change pose each frame during fast contacts or precise turns.
+animation	twos	Hold a drawing for two timeline frames when spacing reads cleanly.
+animation	threes	Use longer holds for restrained movement. Recheck against smooth camera travel.
+animation	anticipation	Shift center of mass against the main action first.
+animation	breakdown	Draw the path between keys to control arcs, occlusion and foreshortening.
+animation	spacing	Cluster positions around a hesitation and spread them through acceleration.
+animation	overlap	Offset hair, sleeves and prop response by weight. Settle in order.
+animation	smear	Stretch along a fast path briefly. Restore a clear silhouette on impact.
+animation	lip-sync	Mark closures and vowels from actual audio. Let cheeks and jaw participate.
+animation	parallax	Move planes according to depth for a camera change. Animate acting separately.
+edit	cut	Change information cleanly. Check screen direction and action phase.
+edit	match-action	Overlap a movement in coverage and trim to one perceived action.
+edit	graphic-match	Align a contour across places. Establish the new geography immediately.
+edit	j-cut	Lead with incoming sound to provoke curiosity before the picture changes.
+edit	l-cut	Carry outgoing voice across a listener's reaction.
+edit	jump	Remove dead time in a fixed setup. Signal intentional discontinuity.
+edit	dissolve	Overlap images for elapsed time. Check for accidental double faces.
+edit	cutaway	Use a meaningful detail to compress time. Return with matching state.
+edit	smash	Cut sharply across a contrast in scale, energy or sound.
+edit	fade	Mark a real chapter break. Leave enough time for the sound tail.
+sound	room	Bridge edits with continuous location tone. Match interior acoustics.
+sound	foley	Anchor cloth, steps and contact to the movement frame and surface.
+sound	perspective	Change level, high frequency detail and space with distance or walls.
+sound	offscreen	Locate a source outside the frame before showing its consequence.
+sound	silence	Drop a layer just before recognition. Preserve intentional room texture.
+sound	dialogue	Clean edits and breaths, automate beneath speech, check mono and phone speakers.
+sound	score	Use original or cleared cues. Mark entrances, exits and where speech needs space.
+sound	motif	Repeat a distinctive sound with one change when its meaning shifts.
+delivery	aspect	Choose aspect independently from runtime. Recompose variants with caption-safe space.
+delivery	fps	Lock a timeline before counting frames. Conform source cadence and test judder.
+delivery	language	Confirm dialect, names and translation length. Retime lips and captions per language.
+delivery	captions	Break by phrase, preview on phone, protect names and verify audio sync.
+delivery	grade	Match shots before styling. Verify transfer function and color tags on playback.
+delivery	mix	Check peaks, loudness against destination, mono compatibility and dialogue clarity.
+delivery	master	Keep a high quality master. Check duration, frame count, audio tracks and first and last frames.
+delivery	rights	Verify consent, asset provenance, music scope and disclosure needs for each destination.

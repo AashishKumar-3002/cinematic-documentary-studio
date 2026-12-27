@@ -4,6 +4,7 @@ Use `python studio.py list` for packs and `python studio.py plan documentary` fo
 
 | Need | First choice | Optional support | Runtime guide |
 | --- | --- | --- | --- |
+| Adapt a chapter, direct a drama, plan a campaign or compare creative treatments | video-director | Studio-specific skills in [recipes](../hub/director/studios.json) | [Director guide](DIRECTOR.md) |
 | Choose a story and understand demand | audience-led-video-storytelling, format-opportunity-research | assess-format-demand, Last30Days, Scrapling | [Research](SKILLS.md) |
 | Watch public topic feeds in the background | topic_monitor.py and native scheduler setup | assess-format-demand for editorial review | [Monitoring](MONITORING.md) |
 | Learn from a video or repository | Learn | Local transcription and sampled frames | [Reel learning](REEL_LEARNING.md) |

@@ -5,7 +5,7 @@ This is a content-production workspace and skill hub. Its purpose is to turn an 
 | Your starting point | Next step |
 | --- | --- |
 | First-time setup | [Agent installation](../docs/AGENTS_SETUP.md), then [runtime setup](../docs/SETUP.md) only for tools you need |
-| An idea or a topic | `python studio.py new my-story --workflow documentary` and complete `projects/my-story/brief.md` |
+| Idea, chapter, script or reference | Use [Video director](../.agents/skills/video-director/SKILL.md) and the [Universal Video Generation Bible](../docs/DIRECTOR.md). Run `python studio.py bible --html` for the optional offline desk. |
 | An existing project | Read its `project.json`; `python studio.py status my-story` shows recorded state and artifact existence |
 | A tutorial or repository to learn from | Use Learn; keep source material private and review proposed reusable instructions before installation |
 | A specific animation need | Select a pack using `python studio.py list`; see the [capability map](../docs/CAPABILITIES.md) |
@@ -13,7 +13,7 @@ This is a content-production workspace and skill hub. Its purpose is to turn an 
 
 Describe what you want in plain language, for example **“Turn these notes into a video about [topic].”** The agent identifies the current deliverable. If the video length is undecided and affects the work, it asks about short-form or long-form before choosing a production workflow.
 
-The agent can resolve its interpretation with `python studio.py route --intent create`. An undecided format returns a question. With `--format short-form`, the command selects the short workflow. With `--format long-form --kind explainer`, it selects the explainer workflow. A narrow request such as `--intent review` proceeds to skill selection for the existing artifact.
+Use `python studio.py direct` for creative intake. The simpler `python studio.py route --intent create` supports format routing, including `--kind fiction` and `--kind campaign` at either length. A narrow request such as `--intent review` proceeds to skill selection for the existing artifact.
 
 ## One pipeline, explicit handoffs
 

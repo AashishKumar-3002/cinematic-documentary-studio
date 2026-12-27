@@ -1,0 +1,7 @@
+load("passenger.glb")
+  | rig_from_parts(root="body", name="passenger")
+  | joint("neck", parent="body", child="head", type="hinge", anchor=(0,0,1.82), axis=(0,0,1), range=(-45,45))
+  | joint("nose_mount", parent="head", child="nose", type="fixed")
+  | joint("hair_mount", parent="head", child="hair", type="fixed")
+  | animate(name="glance", duration=1.25, fps=24, loop=false)
+  | actuate("neck", from=0, to=38, ease="smoothstep")
