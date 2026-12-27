@@ -15,6 +15,21 @@ class LocalRouting(unittest.TestCase):
                     video.main()
                 run.assert_not_called()
 
+    def test_mini_cuda_offload_on_four_gib(self):
+        with tempfile.TemporaryDirectory(dir=video.ROOT / ".cache") as temp:
+            cache = Path(temp)
+            (cache / "enabled").touch()
+            with patch.object(video, "CACHE", cache), patch.object(video, "hardware", return_value=4096), patch.object(video, "run") as run, patch("sys.argv", ["video_local.py","shape","in.png","out.glb","--device=cuda","--size","80"]):
+                runtime = video.py("shape-cuda")
+                runtime.parent.mkdir(parents=True)
+                runtime.touch()
+                video.main()
+                command = run.call_args.args[0]
+                self.assertEqual(command[0], runtime)
+                self.assertIn("--offload", command)
+                self.assertEqual(command.count("--size"), 1)
+                self.assertEqual(command[command.index("--size")+1], "80")
+
     def test_setup_on_cpu_skips_rig(self):
         with tempfile.TemporaryDirectory(dir=video.ROOT / ".cache") as temp:
             root=Path(temp)

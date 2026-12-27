@@ -1,6 +1,7 @@
 """Image-to-geometry adapters for isolated model environments."""
 import argparse
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -120,17 +121,48 @@ def shape(args, device):
                                      torch.cuda.get_device_properties(0).total_memory >= 6 * 1024**3)
     repo = "tencent/Hunyuan3D-2" if full else "tencent/Hunyuan3D-2mini"
     subfolder = "hunyuan3d-dit-v2-0" if full else "hunyuan3d-dit-v2-mini"
-    if device == "cpu":
+    started = time.perf_counter()
+    if device == "cuda":
+        torch.cuda.reset_peak_memory_stats()
+        print(f"CUDA {torch.version.cuda} / {torch.cuda.get_device_name(0)} / {precision}", flush=True)
+    if device == "cpu" or args.offload:
         pipe = cpu_shape_pipeline(repo, subfolder, precision)
     else:
         pipe = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(
             repo, subfolder=subfolder, device=device, dtype=precision)
+    if args.offload:
+        if device != "cuda" or precision != torch.float16:
+            raise ValueError("Offloading requires CUDA and FP16")
+        # Pinned Hunyuan pipelines lack the components property their offload helper expects.
+        # Stage the modules directly and keep the DiT resident across sampling steps.
+        active = [None]
+        def stage(module, inputs):
+            if module is active[0]:
+                return
+            if active[0] is not None:
+                active[0].to("cpu")
+                torch.cuda.empty_cache()
+            module.to("cuda:0")
+            active[0] = module
+        # The upstream pipeline reads this attribute directly when creating latents.
+        pipe.device = torch.device("cuda:0")
+        for label in ("conditioner", "model", "vae"):
+            def report(module, inputs, name=label):
+                if next(module.parameters()).device.type != "cuda":
+                    raise RuntimeError(f"{name} failed to move to CUDA")
+                print(f"{name} on CUDA after {time.perf_counter()-started:.1f}s", flush=True)
+            getattr(pipe,label).register_forward_pre_hook(stage)
+            getattr(pipe,label).register_forward_pre_hook(report)
     mesh = pipe(image=image, num_inference_steps=args.steps, octree_resolution=args.size,
                 num_chunks=2048, generator=torch.Generator(device=device).manual_seed(args.seed),
                 output_type="trimesh")[0]
     if mesh is None or not len(mesh.faces):
         raise ValueError("No surface extracted. Use a larger object and increase steps or resolution.")
     mesh.export(args.output)
+    print(f"{len(mesh.vertices)} vertices, {len(mesh.faces)} faces in {time.perf_counter()-started:.1f}s")
+    if device == "cuda":
+        print(f"CUDA peak allocated {torch.cuda.max_memory_allocated()/2**20:.1f} MiB, "
+              f"reserved {torch.cuda.max_memory_reserved()/2**20:.1f} MiB")
 
 
 if __name__=="__main__":
@@ -144,6 +176,7 @@ if __name__=="__main__":
     cli.add_argument("--precision", choices=["fp16", "fp32"], default="fp16")
     cli.add_argument("--steps",type=int,default=24)
     cli.add_argument("--seed",type=int,default=12345)
+    cli.add_argument("--offload", action="store_true")
     cli.add_argument("--device",choices=["cpu","cuda"],default="cpu")
     a=cli.parse_args()
     a.size=a.size or (224 if a.mode=="map" else 192)

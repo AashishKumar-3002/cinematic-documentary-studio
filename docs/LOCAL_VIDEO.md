@@ -23,12 +23,25 @@ python tools/video_local.py verify
 
 | Machine detected | Agent action |
 |---|---|
-| CPU or under 6 GiB NVIDIA VRAM | Use Astra, procedural Three.js or Blender for hero assets and animation. Use MapAnything CPU with two overlapping views for a reconstruction proof. Run one model at a time. Treat Hunyuan mini CPU as an explicit experiment. |
+| CPU or under 4 GiB NVIDIA VRAM | Use Astra, procedural Three.js or Blender for hero assets and animation. Use MapAnything CPU with two overlapping views for a reconstruction proof. Run one model at a time. Treat Hunyuan mini CPU as an explicit experiment. |
+| NVIDIA 4 to under 6 GiB | Run `models shape-cuda` for Mini in its own environment. Use FP16 and stage offloading. Start at 96 with 6 steps and use 192 with 24 steps after the preview passes. Leave the CPU environment available for other tools. |
 | 6 GiB+ NVIDIA VRAM | Provision CUDA. Try a transparent cutout with Hunyuan full shape, or select mini FP16 for faster iteration. Test a GLB before promising a shot. Use Blender materials and lighting for the finish. |
 | Linux, 8 GiB+ NVIDIA VRAM | The provisioner also attempts UniRig with Python 3.11 and the CUDA 12.1 compiler toolkit. It installs a separate torch 2.4.1/cu121 environment, sparse convolution and graph extensions, then tests their imports. Driver, compiler and extension compatibility still govern installation. The standalone retry is `models rig`. |
 | 16 GiB+ NVIDIA VRAM | Full Hunyuan shape plus upstream texture generation becomes a candidate. Use the pinned checkout's texture installation instructions for the native rasterizer and differentiable renderer. The included shape command exports geometry. Texture compilation and an actual texture bake need verification on the destination machine. |
 
 FP16 halves the bytes per floating-point weight relative to FP32. Activations and intermediate meshes still need memory. A model's disk size alone does not predict whether it will finish. The upstream hardware references are [Hunyuan3D-2](https://github.com/Tencent-Hunyuan/Hunyuan3D-2) and [UniRig](https://github.com/VAST-AI-Research/UniRig).
+
+## Hunyuan Mini on 4 GiB NVIDIA laptops
+
+After setup, install the optional CUDA runtime once. Run these commands from the repository root. Supply an RGBA PNG with an isolated subject. Use the included example for the first test.
+
+```sh
+python tools/video_local.py models shape-cuda
+python tools/video_local.py shape .cache/video-tools/Hunyuan3D-2/assets/example_images/1128.png output/preview.glb --variant mini --steps 6 --size 96
+python tools/video_local.py shape .cache/video-tools/Hunyuan3D-2/assets/example_images/1128.png output/prop.glb --variant mini --steps 24 --size 192
+```
+
+The launcher probes CUDA in the separate environment and defaults to Mini FP16 with CPU offload below 6 GiB. Only the active encoder, denoiser or decoder is on the GPU. Keep other memory-heavy workloads closed. On this RTX 3050 Laptop the two settings took 25.5 and 38.4 seconds respectively from pipeline setup through export, excluding Python imports. Both peaked at 2,248 MiB allocated and 2,358 MiB reserved by PyTorch with torch 2.14.1+cu126 and torchvision 0.29.1+cu126. The 192 export had 40,804 faces and reopened in Blender. These tests cover geometry only. Review scale, silhouette, materials and topology for each new shot.
 
 ## Select the route by deliverable
 

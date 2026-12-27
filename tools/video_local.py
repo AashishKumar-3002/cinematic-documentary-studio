@@ -179,6 +179,7 @@ def runtime_checks():
         "Astra": (CACHE / "astra-3d-studio/dist/index.html").is_file(),
         "Lite": (LITE / "node_modules/three/package.json").is_file(),
         "MapAnything environment": py("map-env").is_file(),
+        "Hunyuan CUDA environment": py("shape-cuda").is_file(),
         "Hunyuan environment": py("shape-env").is_file(),
         "UniRig environment": py("rig-env").is_file(),
     }
@@ -252,7 +253,8 @@ def main():
             print(name, "source present" if (CACHE / name / ".git").is_dir() else "missing")
         for label, ok in runtime_checks().items():
             print(label, "files detected" if ok else "missing runtime files")
-        print("Hunyuan full shape:", "eligible for CUDA setup" if memory >= 6144 else "use procedural mesh by default; CPU mini is experimental")
+        print("Hunyuan Mini:", "CUDA FP16 with CPU offload" if memory >= 4096 and py("shape-cuda").is_file() else "check GPU and run models shape-cuda")
+        print("Hunyuan full shape:", "eligible for CUDA setup" if memory >= 6144 else "use Mini with offload")
         print("Hunyuan full texture:", "eligible for CUDA setup" if memory >= 16384 else "use Blender materials")
         print("UniRig:", "candidate for native CUDA setup" if memory >= 8192 and platform.system()=="Linux" else "use Blender rig")
         return
@@ -312,6 +314,8 @@ def main():
             os.environ["RUSHES_TORCH_INDEX"] = "https://download.pytorch.org/whl/cu126"
         for kind in ("map", "shape"):
             run([sys.executable, __file__, "models", kind])
+        if hardware() >= 4096:
+            run([sys.executable, __file__, "models", "shape-cuda"])
         if hardware() >= 8192 and platform.system() == "Linux":
             install_rig()
         return
@@ -333,6 +337,12 @@ def main():
             raise SystemExit("UniRig finished without producing the requested file. Check its inference log.")
         return
     if a.action == "models":
+        if args == ["shape-cuda"]:
+            index = os.environ.get("RUSHES_TORCH_INDEX", "https://download.pytorch.org/whl/cu126")
+            install("shape-cuda", "torch", "torchvision", "--index-url", index)
+            install("shape-cuda", "transformers<5", "diffusers<0.36", "einops", "omegaconf",
+                    "trimesh", "scikit-image", "accelerate", "opencv-python-headless", "pygltflib", "pymeshlab")
+            return run([py("shape-cuda"), "-c", "import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))"])
         if args == ["rig"]:
             return install_rig()
         if args not in (["map"], ["shape"]):
@@ -364,8 +374,13 @@ def main():
         return run([py("shape-env"), ROOT / "tools/video_geometry.py", "relief", *args])
     if a.action in ("map","shape"):
         args = [part for item in args for part in (item.split("=", 1) if item.startswith("--device=") else [item])]
+        if a.action == "shape" and "--device" not in args and hardware() >= 4096 and py("shape-cuda").is_file():
+            probe = subprocess.run([py("shape-cuda"), "-c", "import torch,sys;sys.exit(int(not torch.cuda.is_available()))"],
+                                   env=environment())
+            if probe.returncode == 0:
+                args += ["--device", "cuda"]
         if a.action == "shape" and hardware() < 6144 and "--device" not in args:
-            cli.error("4 GiB workflow: use Astra, Blender or Lite. To explicitly test CPU inference, add --device cpu.")
+            cli.error("For Mini on a 4 GiB NVIDIA card run models shape-cuda. Otherwise use Blender, Lite or relief.")
         if "--device" not in args and hardware() >= 6144:
             probe = subprocess.run([py(a.action+"-env"), "-c", "import torch,sys;sys.exit(int(not torch.cuda.is_available()))"],
                                    env=environment())
@@ -373,7 +388,16 @@ def main():
                 args += ["--device", "cuda"]
         env = environment()
         env["PYTHONPATH"] = str(CACHE / "Hunyuan3D-2") if a.action=="shape" else str(CACHE / "map-anything")
-        return run([py(a.action+"-env"), ROOT / "tools/video_geometry.py", a.action, *args], env=env)
+        runtime = py(a.action + "-env")
+        if a.action == "shape" and "--device" in args and args[args.index("--device")+1:][:1] == ["cuda"]:
+            if py("shape-cuda").exists():
+                runtime = py("shape-cuda")
+            if hardware() < 6144:
+                if "--offload" not in args:
+                    args.append("--offload")
+                if "--size" not in args and not any(x.startswith("--size=") for x in args):
+                    args.extend(["--size", "96"])
+        return run([runtime, ROOT / "tools/video_geometry.py", a.action, *args], env=env)
     if a.action == "blender":
         if not blender():
             cli.error("Install portable Blender under .cache/blender or set it on PATH")
