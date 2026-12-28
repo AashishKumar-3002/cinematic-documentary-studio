@@ -120,3 +120,50 @@ Compare places the source on the left and candidate on the right. Use matching h
 * **Rejected** maps source interval starts to risks including stuck frames, brightness spikes, double exposures, lost edges or unusually large changes. Rejection replaces the interval with its original held drawing. Local holds count affected pixels per source interval. Inspect occlusions and text manually. Interpolation cannot repair missing poses or guarantee artifact-free results.
 
 Scratch space grows with decoded frames and the full output image sequence. Process one shot at a time. Cache entries persist under .cache/motion-midpoints.
+
+## Inspect a render before approval
+
+Run `python studio.py motion review` with FFmpeg, FFprobe, NumPy and OpenCV
+(`opencv-python-headless` also works). Use local, even-sized constant-rate clips
+with aligned audio starts, as for smooth. The command creates a **new** directory
+with a self-contained `index.html` and machine-readable `report.json`. It never
+modifies footage or records production approval.
+
+```sh
+python studio.py motion review take.mp4 --style anime --cut 72 --output reviews/take1
+python studio.py motion review take.mp4 --reference look.mp4 --style commercial --output reviews/style
+python studio.py motion review restored.mp4 --reference original.mp4 --aligned --output reviews/match
+```
+
+* Supply each new shot's first zero-based frame with a repeated `--cut`, in order.
+  Without cuts the entire clip is one shot. A cut resets pose, appearance and lighting history.
+* A style reference can be unrelated footage. Compare median luma, contrast,
+  saturation, clipping, edge density and edge concentration near the border.
+  The signed difference is candidate minus reference. A difference is not a failure.
+* Use `--aligned` only for the same framing, edit, FPS and frame count.
+  The strongest local RGB difference on a 16 by 9 grid is checked per frame.
+  Inspect the peak and previous frame for a held drawing, changed prop or timing shift.
+  Grid coordinates start at zero in JSON and one in the viewer.
+* Profiles are `anime`, `natural`, `commercial` and `documentary`. They adjust
+  brightness jump, clipping and region thresholds plus the optional model prompt.
+  Defaults are uncalibrated heuristics. Analysis uses at most 512 pixels per side.
+  No warning does not establish quality. Check the full-resolution motion too.
+
+For a locked portrait try `--face .35 .1 .3 .35 --background 0 0 .2 1`.
+These fixed rectangles use normalized left, top, width and height. The face colour
+histogram is compared with the shot opening. Pixel change uses the corresponding
+aligned reference if present, otherwise the previous frame. Reframing, expressions,
+occlusions and intentional grading can trigger these checks. They cannot verify identity.
+
+For one performer, `--pose-model /path/to/pose_landmarker.task` uses the optional
+MediaPipe installation from track. Check pose coverage before interpreting changes in
+visible projected limb lengths relative to the torso. Perspective and tracking errors
+can mimic anatomical defects. Missing detections are not evidence of correct anatomy.
+
+With an installed local Ollama vision model, set `STUDIO_VISION_MODEL`, then add
+`--vision --intent "She reaches for the cup"`. The first, middle and last images
+and up to two warning peaks per shot go to the loopback reviewer, paired with
+aligned references when supplied. A style-only reference is measured separately.
+Read the model's evidence alongside the warnings. Null vision or pose fields mean
+that assessment was not run. Reports include frame samples and should stay private
+for sensitive material. Regeneration and final-cut decisions remain separate.
