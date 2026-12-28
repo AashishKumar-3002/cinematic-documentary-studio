@@ -69,7 +69,10 @@ def settings(plan):
 def sources(shot):
     take = shot["take"]
     route = take["route"]
-    if route in ("puppet","rig3d"):
+    if route == "ltx":
+        from tools import local_video_ai
+        names = local_video_ai.inputs(take)
+    elif route in ("puppet","rig3d"):
         voices = take.get("voices",{})
         check(isinstance(voices,dict), "Map actor IDs to WAV stems.")
         speech = take.get("speech",{})
@@ -288,7 +291,13 @@ def dispatch(folder, plan, index, script, inventory, temp, fps, benchmark):
             if take["route"] in backends.EXTERNAL:
                 external = backends.external(take, folder, work, row["runtime"][0],
                                              shot["out"] - shot["in"], fps, run, inventory["tools"], cfg["size"])
-            result, row["checks"] = render(folder, selected, cfg, fps, work, external)
+            if take["route"] == "ltx":
+                from tools import local_video_ai
+                count = shot["out"] - shot["in"]
+                result, row["generation"] = local_video_ai.generate(folder, take, work, cfg["size"], count, fps)
+                row["checks"] = verify(result, fps, count, True)
+            else:
+                result, row["checks"] = render(folder, selected, cfg, fps, work, external)
             if os.getenv("STUDIO_VISION_RETRY") == "1":
                 row["vision"] = shot_review.assess(result, selected, run)
                 check(row["vision"]["verdict"] != "revise", "Local model requested a revision.")
@@ -354,6 +363,10 @@ def record(folder, plan, shot, script, index=0):
         check(path.is_file() and not path.resolve().is_relative_to(folder / "build/local"),
               f"Missing or recursive source: {name}")
     context = [script, plan["spec"], plan["delivery"]["size"], plan["canon"], shot]
+    selected = choice(shot, index)["take"]
+    if selected["route"] == "ltx":
+        from tools import local_video_ai
+        context.append(local_video_ai.metadata(selected["model"], True)["sha256"])
     if config:
         context.append(config)
     digest = hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
