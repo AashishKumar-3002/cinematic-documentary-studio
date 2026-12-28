@@ -85,3 +85,18 @@ python studio.py motion bind body.glb --scene tracked.json --actor Sol --count 1
 Use a local MediaPipe Face Landmarker task. Face produces mouth, eyelid, smile, brow and gaze tracks for one visible face. Copy those keys into a matching body scene to combine performances at the same frame rate. The optional scene on bind transfers projected joint directions and hip motion onto the generated GLB rig. Supply a scene with unit actor scales and match the frame count. Inspect depth, feet and self-intersections manually.
 
 See duet.json for paired gaze, expressive body offsets and near-hand curl (0 open through 1 closed) on the built-in robot. The antenna and scarf have damped secondary motion. Set cycles on walk or run to repeat the planted steps. Punch, block, clap, stretch, carry, dance and flinch are additional poses. A blends entry [first,last,from,to] eases directly between held gestures. Order blends after any scheduled gestures with no overlaps. This is planar animation without collision simulation or individual finger tracking.
+
+## Phase 2.4 · Generate in-between frames
+
+```sh
+python studio.py motion bridge first.png middle.png last.png --factor 8 --fps 24 --output scene.mp4
+python studio.py motion preview --scene tools/character-demo/duet.json --cast tools/character-demo/cast.json --count 145 --inbetweens 4 --output guided.mp4
+```
+
+Pass RGB drawings in order at identical even dimensions. Bridge recursively generates the gaps and encodes (number of keys − 1) × factor + 1 frames. It does not invent an action from a prompt. Preview solves poses from the scene and renders every Nth pose using the selected skin. Use one plus a multiple of N for the count. Preserve fast blinks and speech by using normal preview when timing matters.
+
+Auto selects RIFE GPU when the hardware probe reports at least 2048 MiB of free NVIDIA memory, otherwise CPU. This heuristic cannot guarantee available Vulkan memory. Failed GPU jobs retry on CPU, then use OpenCV optical flow. Install opencv-contrib-python and numpy for the fallback. With no RIFE executable the fallback runs directly. Select --engine cpu, gpu or flow on bridge to require a specific backend. RIFE weights must sit in the chosen subdirectory beside the executable. Choices are rife-v4.6 (default), rife and rife-anime.
+
+Bridge prints elapsed seconds, backend, cache hits, fallback reasons and frame change metrics. Compare --fresh runs on the same inputs. Motion metrics cannot certify identity or visual quality. Check hands, cuts and occlusions. Generated PNGs remain under .cache/motion-midpoints until removed. This local cache has no eviction policy.
+
+The optional motion animate command takes a local Stable Video Diffusion directory. --draft reduces inference to 512×320 and 12 steps. --int8 requests PyTorch CPU dynamic quantization on U-Net linear layers after loading the full model. It can still exceed available RAM. Neither option was exercised with real SVD weights. No hosted fallback is used.
