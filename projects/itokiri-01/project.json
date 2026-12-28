@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "id": "itokiri-01",
+  "title": "ITOKIRI - 01 - Tea for Two",
+  "workflow": "fiction",
+  "stage": "brief",
+  "profile": {
+    "tools_budget": "free local tools; no paid API without authorization",
+    "primary_workflow": "fiction",
+    "voice": {},
+    "render": {
+      "aspect": "21:9",
+      "fps": "24"
+    },
+    "language": "Japanese"
+  },
+  "reviews": [
+    {
+      "stage": "script",
+      "version": 1,
+      "status": "awaiting-review",
+      "files": [
+        "brief.md",
+        "script.md"
+      ]
+    },
+    {
+      "stage": "brief",
+      "version": 1,
+      "status": "approved",
+      "reviewer": "user",
+      "files": [
+        "brief.md"
+      ],
+      "decision": "User identified the brief as approved and requested still references."
+    },
+    {
+      "stage": "references",
+      "version": 1,
+      "status": "awaiting-review",
+      "reviewer": "user",
+      "files": [
+        "references/index.html",
+        "references/aki.png",
+        "references/yui.png",
+        "references/mother.png",
+        "references/father.png",
+        "references/eyes-yui.png",
+        "references/eyes-steel.png",
+        "references/katana.png",
+        "references/cup.png",
+        "references/yard.png",
+        "references/tea-room.png",
+        "references/barn.png"
+      ]
+    },
+    {
+      "stage": "references",
+      "version": 2,
+      "status": "changes-requested",
+      "reviewer": "user",
+      "files": [
+        "references/ep01/index.html",
+        "references/ep01/mother.png",
+        "references/ep01/father.png",
+        "references/ep01/lane.png",
+        "references/ep01/snag.png",
+        "references/ep01/yard.png",
+        "references/ep01/tea.png",
+        "references/ep01/blade.png"
+      ],
+      "notes": "Episode 1 only. Darker night, complete parent faces, paper clues and blade reflection. Use tea and blade, superseding offer and reflection.",
+      "decision": "Prefer the first set. Revise only the night lighting."
+    },
+    {
+      "stage": "references",
+      "version": 3,
+      "status": "awaiting-review",
+      "reviewer": "user",
+      "files": [
+        "references/night/yard.png",
+        "references/night/barn.png",
+        "references/night/tea-room.png"
+      ],
+      "notes": "Use original v1 designs as baseline. Moonlit night variations of locations only."
+    },
+    {
+      "stage": "reference-sheets",
+      "version": 1,
+      "status": "awaiting-review",
+      "files": [
+        "sheets/01-lane.png",
+        "sheets/02-yard.png",
+        "sheets/03-tea.png",
+        "sheets/04-blade.png",
+        "sheets/index.html",
+        "sheets/prompts.md"
+      ],
+      "notes": "Yard panel 2 uses paper Father provisionally. Only still documents. No media edits or renders."
+    },
+    {
+      "stage": "reference-sheets",
+      "artifact": "Distance / standalone yard variation",
+      "version": 2,
+      "status": "awaiting-review",
+      "files": [
+        "sheets/distance.png",
+        "sheets/distance.md",
+        "sheets/distance.html"
+      ],
+      "notes": "Panel 2 unused per user. Preserve prior episode and its separate prompt."
+    },
+    {
+      "stage": "cut",
+      "version": 1,
+      "status": "awaiting-review",
+      "files": [
+        "pilot/ITOKIRI.mp4",
+        "pilot/review.jpg",
+        "pilot/review.md"
+      ],
+      "notes": "Wordless pilot, Distance design, defensive strike. Only Episode 1 authorized."
+    }
+  ],
+  "editorial_gates": {},
+  "feedback": [],
+  "outputs": [],
+  "next_action": "Await user review of pilot. Do not start Episode 2.",
+  "director": {
+    "studio": "anime",
+    "format": "short-form",
+    "lead": "video-director",
+    "support": [
+      "animation-style-library",
+      "atmospheric-scene-direction",
+      "threejs-scene"
+    ],
+    "source": "private/source.txt",
+    "plan": "production.json"
+  }
+}
