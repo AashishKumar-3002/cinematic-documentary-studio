@@ -11,6 +11,7 @@ import tempfile
 import time
 
 from tools.ltx_compact import blockers
+from tools import video_models
 
 BASE = Path(__file__).resolve().parent
 ROOT = Path(os.environ.get("STUDIO_LTX_ROOT", "~/.studio/ltx")).expanduser().resolve()
@@ -62,7 +63,7 @@ def setup():
         index = ["--index-url", "https://download.pytorch.org/whl/cpu"]
     subprocess.run(pip + ["torch==2.8.0"] + index, check=True)
     subprocess.run(pip + ["diffusers==0.36.0", "transformers==4.57.3", "accelerate==1.16.0",
-                          "sentencepiece", "protobuf", "pillow", "numpy<2", "psutil", "opencv-python-headless<4.12",
+                          "sentencepiece", "ftfy", "protobuf", "pillow", "numpy<2", "psutil", "opencv-python-headless<4.12",
                           "safetensors>=0.5", "huggingface-hub>=0.34,<1"], check=True)
     subprocess.run([str(PYTHON), "-I", "-m", "pip", "check"], check=True)
     subprocess.run([str(PYTHON), "-Es", "smoke_ltx_compact.py"], check=True, env=isolated_env())
@@ -73,10 +74,19 @@ def probe(model=MODEL, action="check", small=True):
     from tools.ltx_resources import assess, snapshot
     device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     disk = shutil.disk_usage(ROOT).free >> 20
-    directory = ROOT / model
+    directory = video_models.locate(ROOT, model)
     installed = (directory / "model_index.json").is_file()
     mem = snapshot(device)
-    result = assess(directory, device, mem, small)
+    backend = "ltx"
+    if model == video_models.MLX:
+        video_models.mlx_info(directory)
+        installed = True
+        backend = "mlx"
+        result = video_models.mlx_guard(mem)
+    else:
+        if installed and json.loads((directory/"model_index.json").read_text()).get("_class_name") == "WanPipeline":
+            backend = "wan"
+        result = assess(directory, device, mem, small)
     issues = result.pop("blockers")
     for name in ("ffmpeg", "ffprobe"):
         if not shutil.which(name):
@@ -90,7 +100,7 @@ def probe(model=MODEL, action="check", small=True):
     blocked = setup_issues if action == "install" else [] if action == "check" else issues
     return dict(os=platform.system(), arch=platform.machine(), python=platform.python_version(),
                 torch=str(torch.__version__), device=device, disk_free_mib=disk, **mem, **result,
-                model=model, installed=installed, blockers=blocked, install_blockers=setup_issues,
+                model=model, backend=backend, installed=installed, blockers=blocked, install_blockers=setup_issues,
                 render_blockers=issues, render_ready=installed and not issues)
 
 
@@ -151,24 +161,27 @@ def benchmark(report, folder):
     if not report["installed"]:
         raise ValueError("Run install before benchmark")
     out = folder / "render"
+    steps = {"mlx":8, "wan":30}.get(report.get("backend"),12)
     job = dict(size=report.get("preview_size", [320, 192]), fps="24", frames=9, take=dict(route="ltx", model=report.get("model", MODEL),
                prompt="A red paper kite lifts in the wind above sunlit green hills, fixed camera.",
-               seed=42, steps=12, chunk=9, device=report["device"]))
+               seed=42, steps=steps, chunk=9, device=report["device"]))
     spec = folder / "job.json"
     spec.write_text(json.dumps(job, indent=2))
     start = time.monotonic()
-    peak = 0
+    peak = parent_peak = 0
     env = dict(isolated_env(), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
     with (folder / "local.log").open("w") as log:
         process = subprocess.Popen([sys.executable, "studio.py", "motion", "generate", str(spec),
                                     "--output", str(out)], stdout=log, stderr=log, env=env)
         while process.poll() is None:
             try:
-                peak = max(peak, psutil.Process(process.pid).memory_info().rss)
+                parent = psutil.Process(process.pid)
+                parent_peak = max(parent_peak, parent.memory_info().rss)
+                peak = max(peak, sum(p.memory_info().rss for p in [parent, *parent.children(recursive=True)]))
             except psutil.Error:
                 pass
             time.sleep(.15)
-    report.update(seconds=round(time.monotonic()-start, 3), sampled_parent_peak_mib=peak >> 20,
+    report.update(seconds=round(time.monotonic()-start, 3), sampled_parent_peak_mib=parent_peak >> 20, sampled_tree_peak_mib=peak >> 20,
                   exit_code=process.returncode)
     if process.returncode or not (out / "generation.json").is_file():
         raise ValueError("Generation failed. Inspect local.log locally.")
@@ -183,6 +196,7 @@ def benchmark(report, folder):
     if (stream["width"], stream["height"], int(stream["nb_read_frames"]),
         Fraction(stream["avg_frame_rate"])) != (*job["size"], 9, 24):
         raise ValueError("Unexpected benchmark geometry or timing")
+    report["visual"] = video_models.screen(videos[0])
 
 
 def auto(report, folder, reviewed, refresh):
@@ -201,8 +215,10 @@ def auto(report, folder, reviewed, refresh):
             return
     inventory = local_video_ai.inventory()
     names = [item["name"] for item in inventory if "bytes" in item and item["name"] != "auto"]
-    report["skipped"] = [item["name"] for item in inventory if "error" in item]
+    report["skipped"] = [item for item in inventory if "error" in item]
     if not names:
+        if any(item["name"] == video_models.MLX for item in inventory) and sys.platform=="darwin":
+            raise ValueError("MLX files detected but unavailable. See skipped. No replacement downloaded.")
         report.update(probe(MODEL, "install"))
         if report["blockers"]:
             raise ValueError("Installation blocked")
@@ -233,9 +249,9 @@ def auto(report, folder, reviewed, refresh):
             row["failure"] = str(exc)
     if not successes:
         raise ValueError("No successful benchmark. See trials in report.json. Pin unchanged.")
-    # Prefer the larger validated preview, then compare like-sized jobs by wall time.
+    # Penalize visible defects before considering resolution, time and RSS.
     for row, trial, receipt in sorted(successes, key=lambda x: (
-            -x[0]["preview_size"][0], x[0]["seconds"], x[0]["sampled_parent_peak_mib"])):
+            x[0].get("visual",{}).get("warnings",0), -x[0]["preview_size"][0], x[0]["seconds"], x[0].get("sampled_tree_peak_mib", x[0]["sampled_parent_peak_mib"]))):
         try:
             winner = ltx_pin.save(ROOT, row, receipt, ltx_pin.runtime())
         except (KeyError, ValueError) as exc:
@@ -246,6 +262,20 @@ def auto(report, folder, reviewed, refresh):
     raise ValueError("Invalid benchmark evidence. Pin unchanged.")
 
 
+def render_prompt(args, report, folder):
+    from tools import ltx_pin
+    from tools.local_video_ai import standalone
+    data = json.loads(ltx_pin.pin_path(ROOT).read_text())
+    size = data.get("size",[320,192])
+    spec = folder / "job.json"
+    spec.write_text(json.dumps(dict(size=size, fps="24", frames=args.frames,
+                                    take=dict(route="ltx", prompt=args.prompt))))
+    result = standalone(spec, folder / "render")
+    report["render_seconds"] = result["seconds"]
+    report["output"] = "render/generated.mp4"
+    print(result["video"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["setup", "check", "install", "benchmark", "generate", "auto"])
@@ -254,12 +284,17 @@ def main():
     parser.add_argument("--pin", action="store_true", help="Save a successful benchmark as the local default")
     parser.add_argument("--model", help="Installed LTX bundle to benchmark")
     parser.add_argument("--prompt", help="Generate a preview using the saved default")
+    parser.add_argument("--frames", type=int, default=9, help="Preview frames, 8k+1 for LTX")
     args = parser.parse_args()
     import re
+    if args.frames < 2 or (args.prompt is not None and not args.prompt.strip()):
+        parser.error("Provide a nonempty prompt and at least two frames")
     if args.refresh and args.action != "auto":
         parser.error("--refresh requires auto")
     if (args.pin or args.model is not None) and args.action != "benchmark":
         parser.error("--model and --pin require benchmark")
+    if args.model == "auto":
+        parser.error("Run auto without --model")
     if args.model is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.model):
         parser.error("Use a local model name")
     if args.action == "generate" and not (args.prompt or "").strip():
@@ -281,6 +316,8 @@ def main():
         if args.action == "auto":
             report["hardware"] = ltx_pin.runtime()
             auto(report, folder, args.reviewed_licenses, args.refresh)
+            if args.prompt:
+                render_prompt(args, report, folder)
             report["status"] = "passed"
             return 0
         model = args.model or MODEL
@@ -294,6 +331,20 @@ def main():
         report.update(probe(model, args.action, args.action != "generate" or pinned_size == [256, 160]))
         if args.action == "generate":
             report["preview_size"] = pinned_size
+        if args.action == "check":
+            from tools.local_video_ai import inventory
+            report["discovered"] = inventory()
+            report["candidates"] = []
+            for item in report["discovered"]:
+                if "error" in item:
+                    continue
+                try:
+                    row = probe(item["name"],"benchmark")
+                    report["candidates"].append({k:row[k] for k in
+                        ("model","backend","preview_size","render_ready","render_blockers")})
+                except Exception as exc:
+                    report["candidates"].append(dict(model=item["name"], error=str(exc)))
+            report["any_ready"] = any(r.get("render_ready") for r in report["candidates"])
         if args.action == "check" and ltx_pin.pin_path(ROOT).is_file():
             report["saved_default"] = json.loads(ltx_pin.pin_path(ROOT).read_text())["model"]
         if report["blockers"]:
@@ -309,13 +360,7 @@ def main():
                 receipt = json.loads((folder / "render/generation.json").read_text(encoding="utf8"))
                 report["pinned"] = ltx_pin.save(ROOT, report, receipt, ltx_pin.runtime())
         elif args.action == "generate":
-            from tools.local_video_ai import standalone
-            spec = folder / "job.json"
-            spec.write_text(json.dumps(dict(size=pinned_size, fps="24", frames=9,
-                take=dict(route="ltx", prompt=args.prompt))))
-            result = standalone(spec, folder / "render")
-            report["seconds"] = result["seconds"]
-            print(result["video"])
+            render_prompt(args, report, folder)
         report["status"] = "passed"
     except Exception as exc:
         report.update(status="failed", error_type=type(exc).__name__)

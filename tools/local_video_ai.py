@@ -7,12 +7,13 @@ import math
 import os
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 import time
 from tools.director import rate
 
 from tools.director import check, filled
-from tools import local_cut, shot_engines
+from tools import local_cut, shot_engines, video_models
 
 COMPONENTS = {
     "scheduler": ["diffusers", "FlowMatchEulerDiscreteScheduler"],
@@ -34,8 +35,10 @@ def model_root():
 def metadata(name, digest=False):
     check(filled(name) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name), "Select a local model name.")
     root = model_root()
-    directory = (root / name).resolve()
-    check(directory.parent == root and directory.is_dir(), "Unknown local model.")
+    directory = video_models.locate(root, name)
+    check(not directory.is_symlink() and directory.is_dir(), "Unknown local model.")
+    if name == video_models.MLX:
+        return video_models.mlx_info(directory, digest)
     return inspect_directory(directory, name, digest)
 
 
@@ -43,8 +46,10 @@ def inspect_directory(directory, name, digest):
     index = json.loads((directory / "model_index.json").read_text(encoding="utf8"))
     if isinstance(index, dict) and index.get("tokenizer") == ["transformers", "T5Tokenizer"]:
         index = dict(index, tokenizer=COMPONENTS["tokenizer"])
+    wan = isinstance(index,dict) and index.get("_class_name") == "WanPipeline"
+    expected = video_models.WAN if wan else COMPONENTS
     check(
-        isinstance(index, dict) and all(index.get(k) == v for k, v in COMPONENTS.items()),
+        isinstance(index, dict) and all(index.get(k) == v for k, v in expected.items()),
         "Expected standard LTX Diffusers components.",
     )
     license_file = directory / "LICENSE"
@@ -76,15 +81,21 @@ def inspect_directory(directory, name, digest):
                 for block in iter(lambda: f.read(4 * 1024 * 1024), b""):
                     sha.update(block)
     return dict(
-        name=name, bytes=size, sha256=sha.hexdigest() if digest else None, license=str(license_file)
+        name=name, backend="wan" if wan else "ltx", bytes=size, sha256=sha.hexdigest() if digest else None, license=str(license_file)
     )
 
 
 def inventory():
     root = model_root()
     rows = []
-    for path in sorted(root.iterdir()):
-        if path.is_dir() and not path.name.startswith("."):
+    seen = set()
+    for base in video_models.roots(root):
+        for path in sorted(base.iterdir()):
+            if not path.is_dir() or path.name.startswith(".") or path.name in seen:
+                continue
+            if base != root and path.name != video_models.MLX and not (path/"model_index.json").is_file():
+                continue
+            seen.add(path.name)
             try:
                 rows.append(metadata(path.name))
             except (ValueError, OSError) as e:
@@ -149,7 +160,7 @@ def load_model(take, info, low_memory, small=False):
         if device == "cpu"
         else torch.bfloat16 if device == "cuda" and torch.cuda.is_bf16_supported() else torch.float16
     )
-    directory = model_root() / info["name"]
+    directory = video_models.locate(model_root(), info["name"])
     compact = (directory / "studio-compact.json").is_file()
     options = {}
     if compact:
@@ -166,7 +177,7 @@ def load_model(take, info, low_memory, small=False):
             "Model on disk exceeds the host memory budget. Select a smaller candidate.",
         )
     pipe = LTXConditionPipeline.from_pretrained(
-        str(model_root() / info["name"]), local_files_only=True, use_safetensors=True, torch_dtype=dtype, **options
+        str(directory), local_files_only=True, use_safetensors=True, torch_dtype=dtype, **options
     )
     if compact:
         pipe.studio_prompts = {k: v.to(device) for k, v in prompts.items()}
@@ -291,6 +302,20 @@ def generate(folder, take, work, size, count, fps):
     )
     take, info = resolved_model(take)
     started = time.monotonic()
+    backend = info.get("backend","ltx")
+    if backend in ("mlx", "wan"):
+        directory = video_models.locate(model_root(), info["name"])
+        try:
+            if backend == "mlx":
+                path = video_models.render_mlx(directory,take,folder,work,size,count,fps)
+                device = "mps"
+            else:
+                path = video_models.render_wan(directory,take,work,size,count,fps)
+                device = take.get("device","auto")
+        except (RuntimeError, ImportError, subprocess.SubprocessError, TypeError) as e:
+            raise ValueError(f"{backend} generation failed: {e}") from e
+        return path, dict(backend=backend, device=device, model=info, resolved_take=take,
+                          seconds=round(time.monotonic()-started,3))
     for retry in (False, True):
         try:
             with tempfile.TemporaryDirectory(dir=work) as tmp:

@@ -1,95 +1,92 @@
-# Compact LTX experiment for PR 11
+# Local video generation
 
-Run from the studio checkout with Python 3.11 or 3.12 and FFmpeg plus FFprobe on PATH.
-Use python3 on macOS or py -3.12 on Windows in place of python below.
+Run from the checkout with Python 3.11 or 3.12, FFmpeg and FFprobe. Use python3.12
+on macOS or py -3.12 on Windows. Existing setups can skip setup unless adding Wan.
+The older ltx_ready.py command remains compatible.
 
-    python ltx_ready.py setup
-    python ltx_ready.py check
+    python3.12 video.py setup
+    python3.12 video.py check
+    python3.12 video.py auto --refresh --frames 49 --prompt "Wide shot of a red tram crossing a bridge at dawn, fixed camera."
 
-Setup installs Python dependencies into .venv-ltx-<version> and runs the offline miniature test.
-The Windows NVIDIA path selects PyTorch CUDA 12.6 when nvidia-smi is visible.
-Check the reported device before proceeding. A CPU result on a GPU machine needs investigation.
-Setup downloads packages only. Review the model terms first.
+The last command compares eligible local installations, saves a default for this machine
+and renders a separate 49-frame shot. It does not request any weights online. Read
+candidates and any_ready for all models. Top-level check fields describe compact-095.
+The benchmark clip is under trial-N/render. The prompted output is render/generated.mp4
+under the printed ltx-report-* directory. Use the saved default thereafter.
 
-- https://huggingface.co/Lightricks/LTX-Video-0.9.5/blob/main/ltx-video-2b-v0.9.5.license.txt
-- https://huggingface.co/comfyanonymous/flux_text_encoders
+    python3.12 video.py generate --frames 49 --prompt "A small orange sailboat moves across a lake."
 
-    python ltx_ready.py auto --reviewed-licenses
+## Installed models
 
-On Windows use py -3.12 instead of python. On macOS use python3.12.
-Auto reuses a matching pin or tests compatible installed LTX bundles. When there are
-none, only the explicit license flag permits provisioning compact-095. The separate
-install command checks disk and critical pressure and reads tensor headers without
-running inference. Auto also checks expected render feasibility before downloading.
-Run auto --refresh to compare again. The automatic trial uses separate directories
-and prefers larger validated geometry, then elapsed time and sampled RSS.
-This measures technical suitability. Review the MP4 for artistic quality.
+Search roots include ~/.studio/ltx (override STUDIO_LTX_ROOT), ~/Models,
+~/Phosphene-models/Phosphene Models and the Phosphene Models directory under
+Documents or Library/Application Support/Phosphene. STUDIO_MODEL_DIRS adds trusted
+parent directories separated by a colon on Unix or a semicolon on Windows.
+Use unique folder names. The first match wins. Do not put untrusted bundles in these
+directories. Discovery checks direct children. It never converts, moves or deletes weights.
 
-Check is diagnostic. Read render_ready, render_blockers and install_blockers separately.
-The check result before installation is an estimate. The actual bundle is remeasured
-from safetensors shapes. On Apple Silicon the launcher checks kernel memory pressure
-and uses the kernel availability estimate when pressure is normal and the value is valid.
-Under normal pressure a compact text-only 256x160, nine-frame trial may run below
-8200 MiB if video weights plus 1280 MiB fit and at least 5120 MiB is available.
-Unknown pressure keeps the conservative threshold. Warning and critical levels pause
-generation. Windows and Linux use available RAM and, for CUDA, free GPU memory.
-The thresholds are experimental. Do not use them as full-resolution capacity estimates.
+* Apple Silicon MLX. The two sibling packs ltx-2.5-mlx-q4 and gemma4-12b-ltx25-q4
+  need the compatible MLX worker shipped with Phosphene. Quit the desktop app.
+  Studio launches mlx_warm_helper.py as a local child process, sends one job through
+  stdin and shuts it down. No HTTP server, GUI or separate service is required.
+  It still needs the installed worker source and its MLX Python environment.
+  This uses an internal interface that could change. For custom layouts, set
+  LTX_HELPER_SCRIPT to the trusted helper file and LTX_HELPER_PYTHON to its venv's
+  bin/python. Standard app discovery uses ~/Library/Application Support/Phosphene/app.
+  For fixed source paths see https://github.com/mrbizarro/Phosphene/blob/main/mlx_warm_helper.py
+  and https://github.com/mrbizarro/Phosphene/blob/main/required_files.json.
+  Text or first-image jobs only, 8k+1 frames, up to eight distilled steps.
+  The 16 GiB / 7 GiB available-memory thresholds are trial estimates.
+* Wan. The optional Diffusers WanPipeline adapter targets local Wan 2.1 T2V
+  bundles with a UniPC scheduler. Use a self-contained trusted directory with
+  model_index.json, LICENSE, tokenizer, scheduler and safetensors for the text
+  encoder, VAE and transformer. Text only, 4k+1 frames. Setup includes ftfy.
+  A full Wan bundle can exceed a 16 GB laptop's RAM. Detection does not guarantee fit.
+* Diffusers LTX 0.9.x. Supports text, first and last images and video guidance through
+  motion jobs. Compact-095 uses an FP8-on-disk T5 encoder. See below for provisioning.
+  Windows and Linux use their own Python stack. MLX is never selected there.
 
-Pins are keyed by platform, GPU, RAM, VRAM and runtime versions. Legacy unscoped
-pins remain untouched. Run auto once per machine. Each device needs its own Python
-environment. Share source code and model files only, never the virtual environment.
-Only existing compatible installed LTX models are eligible. Missing weights or a failed
-trial do not replace a working pin. The generated preview uses the measured size.
+The production route retains its existing ltx name for project compatibility.
+Omit the take's model or use auto to reuse a device pin. An explicit model name
+overrides it. A backend rejects unsupported conditions instead of dropping them.
+The studio does not translate MLX weights into CUDA weights.
 
-Install resolves both current revisions to commit IDs and records them in studio-compact.json.
-The default location is ~/.studio/ltx/compact-095. Set STUDIO_LTX_ROOT to the parent directory
-when calling studio.py directly. Use the same Python environment, model compact-095, int8 false,
-chunk 9 and device auto. The launcher supplies the root automatically. The basic route still
-supports regular bundles. Avoid committing .venv-ltx-<version>, ltx-report-* or model directories.
+## Selection and verification
 
-The test uses unscaled E4M3FN T5-XXL weights from a separate repository. Compatibility and
-prompt fidelity with trained LTX remain experimental. This loader assumes matching T5 keys,
-tokenizer and geometry. The CPU materializes one block in float32 at a time. Only prompt
-embeddings and masks survive text encoding. CUDA always uses sequential offload in compact
-mode. Metal uses the tiled video decoder with half precision and shared host memory.
-No alternate model is silently substituted. A failed model installation removes staging files.
+Auto reuses a pin unless --refresh is passed. Trials use a fixed moving-kite prompt
+and nine frames. Blank, frozen and severely unstable clips fail. Ranking prefers
+fewer luma and motion warnings, then resolution, wall time and sampled process-tree
+RSS. This is a technical screen. It cannot measure prompt fidelity, identity,
+anatomy or cinematic quality. Different engines use different steps and sizes.
+Inspect actual footage. A successful nine-frame trial cannot guarantee a longer render.
+Auto may take time hashing large files and loading workers. Logs remain local.
 
-The RAM and disk thresholds are estimates for a 9-frame, 320x192 or 256x160, 24 fps probe.
-They do not guarantee inference will fit. Close memory-intensive apps if the check blocks.
-The output directory ltx-report-* contains report.json, the benchmark job, local.log and,
-on success, render/generated.mp4. Share only report.json for diagnosis. Logs can contain paths.
-Peak RSS is sampled for the generation subprocess only. It excludes dedicated video memory,
-child processes and the launcher. Time includes model inspection and encoding. The benchmark
-checks dimensions, decoded frames and FPS. Inspect the clip separately for artistic quality.
+A pin records the model fingerprint, runtime, device, tested size and settings.
+Different platforms and memory configurations have separate defaults. Diagnostics
+check current resources again. Pinning cannot reserve memory. Failed trials do
+not overwrite an existing pin. To benchmark one bundle explicitly use
+python3.12 video.py benchmark --model NAME --pin.
 
-Offline tests after setup, using the environment's Python:
+## Optional compact download
 
-    python -m unittest test_ltx_ready
-    python smoke_ltx_compact.py
+Only use this if you want the separate LTX 0.9.5 download. Review the terms first.
 
-The launcher compares installed LTX bundles. It does not rank different model families.
-On Python 3.13 it looks for python3.12 or python3.11 on PATH. Each supported
-version uses its own environment. Earlier .venv-ltx directories are left untouched.
-Setup checks package consistency before the miniature inference test.
+* https://huggingface.co/Lightricks/LTX-Video-0.9.5/blob/main/ltx-video-2b-v0.9.5.license.txt
+* https://huggingface.co/comfyanonymous/flux_text_encoders
 
-## Benchmark once and reuse a local default
+    python3.12 video.py install --reviewed-licenses
 
-After installation, run the following from this checkout.
+Only compact-095 is provisioned by this installer. Auto without the license flag
+does not provision anything. A detected but incomplete MLX pair on Mac prevents
+automatic replacement. Setup may download Python packages separately.
+Installation stages files under the model root and checks tensor headers.
+An interrupted installation can discard staged data.
 
-    python3.12 ltx_ready.py benchmark --pin
-    python3.12 ltx_ready.py generate --prompt "A paper kite climbs above a green hill"
+## Tests
 
-To test another installed compatible LTX bundle, run benchmark with --model NAME.
-Without --pin the existing choice stays unchanged. The installer still provisions
-compact-095 only. There is no automatic comparison across video model families.
-The benchmark tests technical execution at 320x192 for nine frames, 24 fps and
-12 steps. Inspect render/generated.mp4 before using this choice in a project.
+    python -m unittest test_ltx_ready test_video_models tools.tests.test_local_video_ai
 
-The pin is local to STUDIO_LTX_ROOT (default ~/.studio/ltx), in .ltx-pin-<profile>.json.
-Use separate local roots per computer. In a production take with route ltx or a
-motion generate job, omit model or set it to auto to use the default. Named models
-override it. Run studio.py with the same virtual environment and STUDIO_LTX_ROOT.
-Explicit steps and chunk override the measured defaults. Bigger jobs may need more RAM.
-The studio verifies the bundle digest and runtime before reuse. A stale pin requires
-another successful benchmark. Free memory is checked at runtime and never pinned.
-The CLI check command reports current resources without running the benchmark.
+The MLX contract fixture substitutes a test process and renders a test pattern with
+FFmpeg. It does not demonstrate pretrained inference. The optional STUDIO_TEST_LTX=1
+suite needs the ML environment. Keep report directories, logs, weights and virtual
+environments out of commits.

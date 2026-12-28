@@ -42,7 +42,7 @@ def save(root, report, receipt, system):
             job["frames"] != 9 or job["size"] != report.get("preview_size", [320, 192]) or not report.get("stream")):
         raise ValueError("Benchmark evidence mismatch. Existing pin preserved.")
     data = dict(system=system, model=model["name"], sha256=model["sha256"],
-                size=job["size"], peak_mib=report.get("sampled_parent_peak_mib"),
+                size=job["size"], peak_mib=report.get("sampled_tree_peak_mib", report.get("sampled_parent_peak_mib")),
                 chunk=take["chunk"], steps=take["steps"], seconds=report["seconds"])
     with tempfile.NamedTemporaryFile(mode="w", dir=root, delete=False) as temp:
         json.dump(data, temp, indent=2)
