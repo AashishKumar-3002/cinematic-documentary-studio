@@ -39,10 +39,16 @@ def save(root, report, receipt, system):
     if (report.get("exit_code") != 0 or report.get("blockers") or
             receipt["device"] != system["device"] or take["device"] != system["device"] or
             take["model"] != model["name"] or not model.get("sha256") or
-            job["frames"] != 9 or job["size"] != report.get("preview_size", [320, 192]) or not report.get("stream")):
+            report.get("failure_kind") or report.get("visual", {}).get("rejection") or
+            job["frames"] not in (9, 25) or job["frames"] != report.get("benchmark_frames", 9) or
+            str(job["frames"]) != str((report.get("stream") or {}).get("nb_read_frames")) or
+            take["chunk"] != job["frames"] or take["steps"] != report.get("steps", take["steps"]) or
+            take.get("precision", "auto") != report.get("precision", "auto") or
+            job["size"] != report.get("preview_size", [320, 192]) or not report.get("stream")):
         raise ValueError("Benchmark evidence mismatch. Existing pin preserved.")
     data = dict(system=system, model=model["name"], sha256=model["sha256"],
                 size=job["size"], peak_mib=report.get("sampled_tree_peak_mib", report.get("sampled_parent_peak_mib")),
+                frames=job["frames"], precision=take.get("precision", "auto"),
                 chunk=take["chunk"], steps=take["steps"], seconds=report["seconds"])
     with tempfile.NamedTemporaryFile(mode="w", dir=root, delete=False) as temp:
         json.dump(data, temp, indent=2)
@@ -67,5 +73,7 @@ def resolve(root, take):
     if take.get("device", "auto") not in ("auto", device) or take.get("int8"):
         raise ValueError("Pinned settings conflict. Specify an explicit model to override.")
     result = dict(chunk=pin["chunk"], steps=pin["steps"])
+    if pin.get("precision", "auto") != "auto":
+        result["precision"] = pin["precision"]
     result.update(take, model=pin["model"], device=device)
     return result, pin["sha256"]

@@ -152,6 +152,10 @@ def run(tool, *args):
     return result.stdout
 
 
+class NoVisibleMotion(ValueError):
+    """A valid encoded clip failed the motion requirement."""
+
+
 def verify(path, fps, count, moving=False, sound=False):
     data = json.loads(run("ffprobe", "-count_frames", "-show_streams", "-of", "json", path))
     video = next((s for s in data["streams"] if s["codec_type"] == "video"), {})
@@ -169,8 +173,9 @@ def verify(path, fps, count, moving=False, sound=False):
                    for i in range(pixels, len(raw), pixels)]
         metrics["changed_pairs"] = sum(d > 0.5 for d in changes)
         metrics["max_luma_step"] = round(max(changes, default=0), 3)
-        check(any(sum(abs(a-b) for a, b in zip(raw[:pixels], raw[i:i+pixels])) > pixels // 2
-                  for i in range(pixels, len(raw), pixels)), "No visible change in motion shot.")
+        if not any(sum(abs(a-b) for a, b in zip(raw[:pixels], raw[i:i+pixels])) > pixels // 2
+                   for i in range(pixels, len(raw), pixels)):
+            raise NoVisibleMotion("No visible change in motion shot.")
     return metrics
 
 

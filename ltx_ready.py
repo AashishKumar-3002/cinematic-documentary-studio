@@ -164,20 +164,79 @@ def install():
     return revisions
 
 
+def mps_bf16_available():
+    """Probe the actual runtime, without relying on a chip or OS name."""
+    try:
+        import torch
+        x = torch.ones((2, 2), device="mps", dtype=torch.bfloat16)
+        kernel = torch.ones((1, 1, 1, 1, 1), device="mps", dtype=torch.bfloat16)
+        decoded = torch.nn.functional.conv3d(x.reshape(1, 1, 1, 2, 2), kernel)
+        return (x @ x)[0, 0].item() == 2 and decoded.sum().item() == 4
+    except (ImportError, AttributeError, TypeError, RuntimeError):
+        return False
+
+
+def benchmark_job(report, retry=False):
+    backend = report.get("backend", "ltx")
+    frames = 9
+    steps = {"mlx": 8, "wan": 30}.get(backend, 18)
+    prompt = ("A bright red tram fills half the frame. It travels quickly from left to right "
+              "past stationary white buildings. Fixed camera, continuous side view in daylight.")
+    if retry:
+        # Keep the small-trial memory guard and low-VRAM CUDA offload profile intact.
+        if (report.get("profile") == "standard" and
+                report.get("budget_mib", 0) >= report.get("required_mib", 0) + 1024 and
+                (report["device"] != "cuda" or (report.get("cuda_free_mib") or 0) >= 5120)):
+            frames = 25
+        steps = 30
+        prompt = ("Close-up of a large yellow ball bouncing rapidly up and down on a blue court. "
+                  "The ball travels from the top of the frame to the floor. Locked camera, sunlight.")
+    take = dict(route="ltx", model=report.get("model", MODEL), prompt=prompt,
+                seed=137 if retry else 42, steps=steps, chunk=frames, device=report["device"])
+    if retry and report["device"] == "mps" and mps_bf16_available():
+        take["precision"] = "bf16"
+    return dict(size=report.get("preview_size", [320, 192]), fps="24", frames=frames, take=take)
+
+
 def benchmark(report, folder):
-    import psutil
     if not report["installed"]:
         raise ValueError("Run install before benchmark")
+    for retry in (False, True):
+        attempt = folder / "retry" if retry else folder
+        if retry:
+            attempt.mkdir()
+        job = benchmark_job(report, retry)
+        result = dict(benchmark_frames=job["frames"], steps=job["take"]["steps"],
+                      precision=job["take"].get("precision", "auto"),
+                      render_subdir=str((attempt / "render").relative_to(folder)))
+        try:
+            base = folder.parent if folder.name.startswith("trial-") else folder
+            run_trial(result, attempt, job, base)
+        except ValueError as exc:
+            if (not retry and report.get("backend") == "ltx" and
+                    result.get("failure_kind") in ("motion", "nonfinite")):
+                report["first_attempt"] = dict(result, failure=str(exc))
+                print(f"{exc} Retrying LTX once with another motion prompt.", file=sys.stderr)
+                continue
+            report.update(result)
+            raise
+        except Exception:
+            report.update(result)
+            raise
+        report.update(result)
+        return
+
+
+def run_trial(report, folder, job, base):
+    import psutil
     out = folder / "render"
-    steps = {"mlx":8, "wan":30}.get(report.get("backend"),12)
-    job = dict(size=report.get("preview_size", [320, 192]), fps="24", frames=9, take=dict(route="ltx", model=report.get("model", MODEL),
-               prompt="A red paper kite lifts in the wind above sunlit green hills, fixed camera.",
-               seed=42, steps=steps, chunk=9, device=report["device"]))
+    report["log"] = str((folder / "local.log").relative_to(base))
     spec = folder / "job.json"
     spec.write_text(json.dumps(job, indent=2))
     start = time.monotonic()
     peak = parent_peak = 0
-    env = dict(isolated_env(), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+    env = dict(isolated_env(), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
+               STUDIO_BENCHMARK_EVIDENCE="1")
     with (folder / "local.log").open("w") as log:
         process = subprocess.Popen([sys.executable, "studio.py", "motion", "generate", str(spec),
                                     "--output", str(out)], stdout=log, stderr=log, env=env)
@@ -198,7 +257,16 @@ def benchmark(report, folder):
         report["failure_stage"] = next((line[7:] for line in reversed(lines)
                                         if line.startswith("stage: ")), "launch")
         report["failure_kind"] = "memory" if "out of memory" in last.lower() else "runtime"
-        report["log"] = str(log.relative_to(folder.parent))
+        rejected = folder / "rejected.mp4"
+        if rejected.is_file():
+            report.update(failure_kind="motion", rejected=str(rejected.relative_to(base)))
+            stats = video_models.motion_stats(rejected, job["frames"])
+            stats["rejection"] = stats["rejection"] or "low_motion"
+            report["visual"] = stats
+            raise ValueError(f"Motion check failed ({stats['rejection']}). See {rejected}")
+        if "Non-finite LTX" in last:
+            report["failure_kind"] = "nonfinite"
+            raise ValueError(f"{last[:200]} See {log}")
         print(f"Generation failed in {log}: {last[:400]}", file=sys.stderr)
         raise ValueError("Generation failed. Inspect local.log locally.")
     videos = list(out.glob("*.mp4"))
@@ -210,9 +278,16 @@ def benchmark(report, folder):
     report["stream"] = stream
     from fractions import Fraction
     if (stream["width"], stream["height"], int(stream["nb_read_frames"]),
-        Fraction(stream["avg_frame_rate"])) != (*job["size"], 9, 24):
+        Fraction(stream["avg_frame_rate"])) != (*job["size"], job["frames"], 24):
         raise ValueError("Unexpected benchmark geometry or timing")
-    report["visual"] = video_models.screen(videos[0])
+    stats = report["visual"] = video_models.motion_stats(videos[0], job["frames"])
+    if stats["rejection"]:
+        rejected = folder / "rejected.mp4"
+        videos[0].rename(rejected)
+        (out / "generation.json").rename(folder / "rejected.json")
+        report.update(failure_stage="visual screening", rejected=str(rejected.relative_to(base)),
+                      failure_kind="instability" if stats["rejection"] == "unstable" else "motion")
+        raise ValueError(f"Visual check failed ({stats['rejection']}). See {rejected}")
 
 
 def auto(report, folder, reviewed, refresh):
@@ -259,7 +334,7 @@ def auto(report, folder, reviewed, refresh):
                 continue
             trial.mkdir()
             benchmark(row, trial)
-            receipt = json.loads((trial / "render/generation.json").read_text(encoding="utf8"))
+            receipt = json.loads((trial / row.get("render_subdir", "render") / "generation.json").read_text(encoding="utf8"))
             if receipt["model"]["name"] != name or receipt["job"]["size"] != row["preview_size"]:
                 raise ValueError("Benchmark receipt mismatch")
             successes.append((row, trial, receipt))
@@ -275,7 +350,7 @@ def auto(report, folder, reviewed, refresh):
         except (KeyError, ValueError) as exc:
             row["failure"] = str(exc)
             continue
-        report.update(pinned=winner, preview=str(trial.name + "/render/generated.mp4"))
+        report.update(pinned=winner, preview=str(Path(trial.name) / row.get("render_subdir", "render") / "generated.mp4"))
         return
     raise ValueError("Invalid benchmark evidence. Pin unchanged.")
 
@@ -286,7 +361,7 @@ def render_prompt(args, report, folder):
     data = json.loads(ltx_pin.pin_path(ROOT).read_text())
     size = data.get("size",[320,192])
     spec = folder / "job.json"
-    spec.write_text(json.dumps(dict(size=size, fps="24", frames=args.frames,
+    spec.write_text(json.dumps(dict(size=size, fps="24", frames=args.frames or data.get("frames", 9),
                                     take=dict(route="ltx", prompt=args.prompt))))
     result = standalone(spec, folder / "render")
     report["render_seconds"] = result["seconds"]
@@ -306,10 +381,10 @@ def main():
     parser.add_argument("--pin", action="store_true", help="Save a successful benchmark as the local default")
     parser.add_argument("--model", help="Installed LTX bundle to benchmark")
     parser.add_argument("--prompt", help="Generate a preview using the saved default")
-    parser.add_argument("--frames", type=int, default=9, help="Preview frames, 8k+1 for LTX")
+    parser.add_argument("--frames", type=int, help="Defaults to the pinned preview length, 8k+1 for LTX")
     args = parser.parse_args()
     import re
-    if args.frames < 2 or (args.prompt is not None and not args.prompt.strip()):
+    if (args.frames is not None and args.frames < 2) or (args.prompt is not None and not args.prompt.strip()):
         parser.error("Provide a nonempty prompt and at least two frames")
     if args.refresh and args.action != "auto":
         parser.error("--refresh requires auto")
@@ -378,8 +453,9 @@ def main():
             report.update(probe(MODEL, "check"))
         elif args.action == "benchmark":
             benchmark(report, folder)
+            report["preview"] = str(Path(report["render_subdir"]) / "generated.mp4")
             if args.pin:
-                receipt = json.loads((folder / "render/generation.json").read_text(encoding="utf8"))
+                receipt = json.loads((folder / report["render_subdir"] / "generation.json").read_text(encoding="utf8"))
                 report["pinned"] = ltx_pin.save(ROOT, report, receipt, ltx_pin.runtime())
         elif args.action == "generate":
             render_prompt(args, report, folder)

@@ -58,6 +58,121 @@ class ReadyTest(unittest.TestCase):
                             ready.benchmark(report, folder)
 
 
+
+class MotionRecoveryTest(unittest.TestCase):
+    def test_retry_budget(self):
+        row = dict(device="mps", backend="ltx", profile="standard", budget_mib=11304, required_mib=8200)
+        with patch.object(ready, "mps_bf16_available", return_value=False):
+            self.assertEqual(ready.benchmark_job(row, True)["frames"], 25)
+            for extra in (dict(profile="small-trial"), dict(budget_mib=8300),
+                          dict(device="cuda", cuda_free_mib=3400)):
+                job = ready.benchmark_job(dict(row, **extra), True)
+                self.assertEqual(job["frames"], 9)
+                self.assertNotIn("precision", job["take"])
+
+    def test_bad_numbers_before_uint8(self):
+        import numpy as np
+        from tools.local_video_ai import decoded_frames
+        frames = np.zeros((9, 64, 96, 3), dtype="float32")
+        self.assertEqual(decoded_frames(frames, 9, [96, 64])[0].size, (96, 64))
+        frames[8, 0, 0, 0] = np.nan
+        with self.assertRaisesRegex(ValueError, "Non-finite"):
+            decoded_frames(frames, 9, [96, 64])
+
+    def test_motion_stats(self):
+        import numpy as np
+        frames = np.zeros((25, 54, 96), dtype=np.uint8)
+        frames[:, :, :48] = 200
+        frames[-1, :4, :4] = 170
+        with patch.object(ready.subprocess, "check_output", return_value=frames.tobytes()):
+            self.assertEqual(ready.video_models.motion_stats("unused", 25)["rejection"], "low_motion")
+        frames[-1, :, :48] = 0
+        with patch.object(ready.subprocess, "check_output", return_value=frames.tobytes()):
+            self.assertIsNone(ready.video_models.motion_stats("unused", 25)["rejection"])
+
+    def test_runtime_error_does_not_retry(self):
+        with TemporaryDirectory() as tmp, patch.object(ready, "run_trial",
+                side_effect=ValueError("missing ffmpeg")) as worker:
+            with self.assertRaisesRegex(ValueError, "missing ffmpeg"):
+                ready.benchmark(dict(device="cpu", installed=True, backend="ltx"), Path(tmp))
+            self.assertEqual(worker.call_count, 1)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_motion_recovery_and_pin(self):
+        # Replace inference only. Run the actual worker, encoder, verification and pin code.
+        from subprocess import Popen
+        from tools import ltx_pin
+        from tools.tests.test_local_video_ai import LocalGeneration
+        script = """
+from pathlib import Path
+import sys
+from PIL import Image, ImageDraw
+from tools import local_video_ai as ai
+
+def infer(take, info, folder, temp, size, count, fps, low_memory):
+    for i in range(count):
+        im = Image.new("RGB", size, "black")
+        if sys.argv[3] != "blank":
+            x = 20 + (i * 6 if sys.argv[3] == "moving" else 0)
+            ImageDraw.Draw(im).rectangle((x, 15, x + 90, 150), fill="white")
+        im.save(temp / f"{i:08}.png")
+    return dict(device=take["device"])
+
+ai.infer = infer
+try:
+    ai.standalone(Path(sys.argv[1]), Path(sys.argv[2]))
+except ValueError as exc:
+    sys.exit(f"Error: {exc}")
+"""
+        system = dict(device="mps", gpu="fixture")
+        row = dict(device="mps", backend="ltx", installed=True, profile="standard",
+                   budget_mib=11304, required_mib=8200, preview_size=[320, 192], blockers=[])
+        with TemporaryDirectory() as tmp, patch.dict(ready.os.environ, STUDIO_LTX_ROOT=tmp), \
+                patch.object(ready, "ROOT", Path(tmp)), patch.object(ready, "probe", return_value=row), \
+                patch.object(ready, "mps_bf16_available", return_value=True), \
+                patch.object(ltx_pin, "runtime", return_value=system), patch.object(ready, "install") as install:
+            root = Path(tmp)
+            LocalGeneration.stub(root / "fixture")
+            def launch(cmd, **kw):
+                if cmd[0] != sys.executable:
+                    return Popen(cmd, **kw)
+                self.assertEqual(kw["env"]["HF_HUB_OFFLINE"], "1")
+                return Popen([sys.executable, "-c", script, cmd[4], cmd[-1], next(clips)], **kw)
+
+            with patch.object(ready.subprocess, "Popen", side_effect=launch):
+                clips = iter(["blank", "moving"])
+                good = root / "good"
+                good.mkdir()
+                report = {}
+                ready.auto(report, good, False, True)
+                self.assertEqual(report["pinned"], "fixture")
+                self.assertTrue((good / report["preview"]).is_file())
+                trial = report["trials"][0]
+                first = trial["first_attempt"]
+                self.assertEqual(first["visual"]["rejection"], "blank_or_low_contrast")
+                self.assertTrue((good / first["rejected"]).is_file())
+                self.assertFalse((good / "trial-0/render").exists())
+                self.assertEqual(trial["stream"]["nb_read_frames"], "25")
+                saved, _ = ltx_pin.resolve(root, {})
+                self.assertEqual((saved["chunk"], saved["steps"], saved["precision"]), (25, 30, "bf16"))
+                pin = ltx_pin.pin_path(root, system)
+                before = pin.read_bytes()
+
+                clips = iter(["frozen", "frozen"])
+                bad = root / "bad"
+                bad.mkdir()
+                report = {}
+                with self.assertRaisesRegex(ValueError, "Pin unchanged"):
+                    ready.auto(report, bad, False, True)
+                trial = report["trials"][0]
+                for item in (trial["first_attempt"], trial):
+                    self.assertEqual(item["visual"]["rejection"], "frozen")
+                    self.assertTrue((bad / item["rejected"]).is_file())
+                    self.assertTrue((bad / item["log"]).is_file())
+                self.assertEqual(before, pin.read_bytes())
+                install.assert_not_called()
+
+
 class IsolationTest(unittest.TestCase):
     def test_pythonpath_shadow(self):
         import os

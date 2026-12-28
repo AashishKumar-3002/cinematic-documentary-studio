@@ -19,8 +19,9 @@ After a successful benchmark:
 
     python3.12 video.py generate --frames 49 --prompt "Wide shot of a red tram crossing a bridge at dawn, fixed camera."
 
-The benchmark clip is under trial-N/render. The prompted output is render/generated.mp4
-under the printed ltx-report-* directory. Look at trials for the actual execution result.
+Open the file named by preview under the printed ltx-report-* directory. The prompted
+output is render/generated.mp4. Without --frames, generate uses the pinned trial length.
+Look at trials for the actual execution result.
 Check is a diagnostic. A passed check does not imply the model can successfully render.
 A failed trial preserves the pin and its local.log. The terminal shows the last error
 line. Read the local log before sharing it as it may contain paths or prompts.
@@ -74,12 +75,25 @@ The studio does not translate MLX weights into CUDA weights.
 
 ## Selection and verification
 
-Auto reuses a pin unless --refresh is passed. Trials use a fixed moving-kite prompt
-and nine frames. Blank, frozen and severely unstable clips fail. Ranking prefers
+Auto reuses a pin unless --refresh is passed. The first trial tests a passing tram
+for nine frames at 24 fps. For insufficient motion, low contrast or non-finite LTX
+output, Diffusers LTX retries once with a bouncing ball, another seed and 30 steps.
+With at least 1024 MiB of estimated headroom on the standard profile, the retry
+uses 25 frames. CUDA also needs 5120 MiB free VRAM for this longer trial. Otherwise
+the retry stays at nine frames. The normal memory guards still apply. An MPS retry
+uses BF16 if local matrix and convolution probes pass.
+
+The first attempt stays in trial-N and the next goes in trial-N/retry. Each keeps
+its job and local log. A visually rejected MP4 is kept as rejected.mp4. Non-finite
+values can fail before an MP4 exists. The report shows first_attempt when retried,
+the reason for rejection, frame contrast and the largest adjacent brightness change
+when measurable. These are diagnostics for the downscaled clip.
+
+Blank, frozen and severely unstable clips fail. Ranking prefers
 fewer luma and motion warnings, then resolution, wall time and sampled process-tree
 RSS. This is a technical screen. It cannot measure prompt fidelity, identity,
 anatomy or cinematic quality. Different engines use different steps and sizes.
-Inspect actual footage. A successful nine-frame trial cannot guarantee a longer render.
+Inspect actual footage. A successful short trial cannot guarantee a longer render.
 Auto may take time hashing large files and loading workers. Logs remain local.
 
 A pin records the model fingerprint, runtime, device, tested size and settings.

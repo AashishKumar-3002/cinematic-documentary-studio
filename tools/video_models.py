@@ -172,18 +172,34 @@ def render_wan(directory, take, work, size, count, fps):
         return path
 
 
-def screen(path):
-    """Basic rejection for the moving benchmark prompt. No semantic scoring."""
+def motion_stats(path, count=9):
+    """Measure all frames, including the tail of a longer benchmark."""
     import numpy as np
-    raw = subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-frames:v","9",
-                                   "-vf","scale=96:54,format=gray","-f","rawvideo","-"])
-    frames = np.frombuffer(raw, dtype=np.uint8).reshape(9,54,96).astype("float32")
-    delta = np.abs(np.diff(frames,axis=0)).mean(axis=(1,2))
-    contrast = frames.std(axis=(1,2))
-    changes = np.abs(np.diff(frames.mean(axis=(1,2))))
-    if np.median(contrast)<3 or delta.max()<0.5:
-        raise ValueError("Rejected blank or frozen benchmark")
-    if np.median(delta)>35:
+    raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-frames:v", str(count),
+                                   "-vf", "scale=96:54,format=gray", "-f", "rawvideo", "-"])
+    frames = np.frombuffer(raw, dtype=np.uint8).reshape(count, 54, 96).astype("float32")
+    delta = np.abs(np.diff(frames, axis=0)).mean(axis=(1, 2))
+    contrast = frames.std(axis=(1, 2))
+    changes = np.abs(np.diff(frames.mean(axis=(1, 2))))
+    reason = None
+    if np.median(contrast) < 3:
+        reason = "blank_or_low_contrast"
+    elif delta.max() == 0:
+        reason = "frozen"
+    elif delta.max() < 0.5:
+        reason = "low_motion"
+    elif np.median(delta) > 35:
+        reason = "unstable"
+    return dict(rejection=reason, warnings=int((changes > 25).sum() + (delta < 0.3).sum() + (contrast < 4).sum()),
+                median_contrast=round(float(np.median(contrast)), 3),
+                max_luma_step=round(float(delta.max()), 4),
+                median_luma_change=round(float(np.median(delta)), 3))
+
+
+def screen(path, count=9):
+    stats = motion_stats(path, count)
+    if stats["rejection"] == "unstable":
         raise ValueError("Rejected severe frame-to-frame instability")
-    return dict(warnings=int((changes>25).sum()+(delta<0.3).sum()+(contrast<4).sum()),
-                median_luma_change=round(float(np.median(delta)),3))
+    if stats["rejection"]:
+        raise ValueError("Rejected blank or frozen benchmark")
+    return stats

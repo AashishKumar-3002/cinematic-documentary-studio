@@ -111,6 +111,7 @@ def inputs(take):
         check(type(value) is int and low <= value <= high, f"Invalid {key}.")
     check(take.get("chunk", 81) % 8 == 1, "Chunk length must be 8k+1.")
     check(take.get("device", "auto") in ("auto", "cpu", "cuda", "mps"), "Unsupported device.")
+    check(take.get("precision", "auto") in ("auto", "bf16"), "Unsupported LTX precision.")
     check(type(take.get("int8", False)) is bool, "Specify int8 as a boolean.")
     check(isinstance(take.get("negative", ""), str), "Invalid negative prompt.")
     check(not ({"start", "src"} & take.keys()), "Use first, last or guide for LTX conditioning.")
@@ -156,6 +157,10 @@ def load_model(take, info, low_memory, small=False):
         if device == "cpu"
         else torch.bfloat16 if device == "cuda" and torch.cuda.is_bf16_supported() else torch.float16
     )
+    if take.get("precision") == "bf16":
+        check(device == "mps", "Explicit BF16 retry requires MPS.")
+        dtype = torch.bfloat16
+    print(f"precision: {dtype}", file=sys.stderr, flush=True)
     directory = video_models.locate(model_root(), info["name"])
     compact = (directory / "studio-compact.json").is_file()
     options = {}
@@ -166,6 +171,8 @@ def load_model(take, info, low_memory, small=False):
         guard(directory, device, small)
         print("stage: text encoding", file=sys.stderr, flush=True)
         prompts = encode(directory, take, dtype)
+        for key in ("prompt_embeds", "negative_prompt_embeds"):
+            check(torch.isfinite(prompts[key]).all().item(), "Non-finite LTX prompt embeddings.")
         guard(directory, device, small)
         options.update(text_encoder=None, tokenizer=None)
     elif free is not None and device in ("cpu", "mps"):
@@ -196,6 +203,17 @@ def load_model(take, info, low_memory, small=False):
     else:
         pipe.to(device)
     return pipe, device
+
+
+def decoded_frames(array, count, size):
+    # Inspect floats before conversion to uint8 can turn NaNs into black frames.
+    import numpy as np
+    from PIL import Image
+    frames = np.asarray(array)
+    check(frames.shape == (count, size[1], size[0], 3), "Unexpected generated geometry.")
+    check(np.isfinite(frames).all(), "Non-finite LTX decoded frames.")
+    return [Image.fromarray(np.rint(np.clip(frame, 0, 1) * 255).astype(np.uint8))
+            for frame in frames]
 
 
 def infer(take, info, folder, temp, size, count, fps, low_memory):
@@ -256,11 +274,9 @@ def infer(take, info, folder, temp, size, count, fps, low_memory):
                 frame_rate=float(fps),
                 num_inference_steps=take.get("steps", 30),
                 generator=torch.Generator(device="cpu").manual_seed(seed),
+                output_type="np",
             ).frames[0]
-        check(
-            len(result) == n and all(im.size == tuple(size) for im in result),
-            "Unexpected generated geometry.",
-        )
+        result = decoded_frames(result, n, size)
         for i in range(start + int(start > 0), stop):
             result[i - start].save(temp / f"{i:08}.png")
         previous = result[-1]
@@ -371,7 +387,15 @@ def standalone(job, output):
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         work = Path(tmp) / "result"
         work.mkdir()
-        path, receipt = generate(job.parent, take, work, data["size"], data["frames"], fps)
+        try:
+            path, receipt = generate(job.parent, take, work, data["size"], data["frames"], fps)
+        except local_cut.NoVisibleMotion:
+            rejected = work / "generated.mp4"
+            if os.environ.get("STUDIO_BENCHMARK_EVIDENCE") == "1" and rejected.is_file():
+                import shutil
+                with rejected.open("rb") as source, (output.parent / "rejected.mp4").open("xb") as dest:
+                    shutil.copyfileobj(source, dest)
+            raise
         check(
             before == local_cut.engine.fingerprint(job.parent, before), "Inputs changed while generating."
         )
