@@ -119,3 +119,86 @@ class Review(unittest.TestCase):
     def test_anime_tolerates_smaller_lighting_changes(self):
         shot = self.review("--style", "anime")["shots"][0]
         self.assertNotIn("lighting jump", shot["warnings"])
+
+
+class SubjectChecks(unittest.TestCase):
+    def test_occlusion_and_joint_change(self):
+        from tools.subject_review import skeleton
+
+        flags = []
+
+        def flag(name, value, limit):
+            if value > limit:
+                flags.append(name)
+
+        p = {11: (0, 0), 13: (10, 0), 15: (20, 0)}
+        skeleton(p, {}, flag, "natural", False)
+        self.assertFalse(flags)
+        skeleton(p, {**p, 15: (0, 1)}, flag, "natural", False)
+        self.assertIn("joint angle jump 13", flags)
+
+    def test_hands_and_foot(self):
+        from tools.subject_review import hand_geometry, skeleton
+
+        flags = []
+
+        def flag(name, value, limit):
+            if value > limit:
+                flags.append(name)
+
+        points = [(i * 2, 0) for i in range(21)]
+        points[7] = (100, 50)
+        hand_geometry(points, flag)
+        self.assertIn("projected finger stretch 1", flags)
+        p = {11: (0, 0), 23: (0, 100), 31: (22, 160)}
+        skeleton(p, {**p, 31: (0, 160)}, flag, "natural", True)
+        self.assertIn("possible foot slide 31", flags)
+
+    @patch("tools.shot_engines.hardware", return_value={"available_mb": 1000})
+    @patch("tools.shot_review._metadata")
+    def test_discover(self, metadata, hw):
+        from tools.shot_review import discover
+
+        metadata.side_effect = [
+            {
+                "models": [
+                    {"name": name, "size": size}
+                    for name, size in [
+                        ("huge", 2**32),
+                        ("remote", 4),
+                        ("cloud", 4),
+                        ("text", 2),
+                        ("eyes", 100),
+                    ]
+                ]
+            },
+            {"capabilities": ["vision"], "remote_host": "remote"},
+            {"capabilities": ["completion"]},
+            {"capabilities": ["vision"]},
+        ]
+        self.assertEqual(discover(), ["eyes"])
+
+    @patch("tools.shot_review.http.client.HTTPConnection")
+    def test_hallucinated_frame_retries(self, conn):
+        from tools.shot_review import review_samples
+
+        response = conn.return_value.getresponse.return_value
+        response.status = 200
+        response.read.side_effect = [
+            json.dumps(
+                {
+                    "response": json.dumps(
+                        dict(
+                            verdict="revise",
+                            evidence="jump",
+                            defects=[dict(frame=n, issue="jump", confidence=0.7)],
+                        )
+                    )
+                }
+            ).encode()
+            for n in (42, 2)
+        ]
+        result = review_samples(["a", "b"], "defects", [], [2])
+        self.assertEqual(result["model"], "b")
+        self.assertEqual(len(result["failed_models"]), 1)
+        self.assertEqual(review_samples([], "", [], [])["verdict"], "uncertain")
