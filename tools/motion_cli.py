@@ -54,6 +54,15 @@ def register(subs):
             command.add_argument("--count", type=int, default=144)
         if task in ("track", "face", "bind"):
             command.add_argument("--fps", default="24")
+    install = actions.add_parser("install-ltx", help="Download an explicitly selected model revision")
+    install.add_argument("name")
+    install.add_argument("repo")
+    install.add_argument("--revision", required=True)
+    install.add_argument("--license-file", default="LICENSE")
+    actions.add_parser("models", help="Inspect local LTX model bundles")
+    generate = actions.add_parser("generate", help="Run an offline LTX job")
+    generate.add_argument("job", type=Path)
+    generate.add_argument("--output", type=Path, required=True, help="New output directory")
     visual = actions.add_parser("review", help="Inspect visual continuity and compare a local reference")
     visual.add_argument("source", type=Path)
     visual.add_argument("--output", type=Path, required=True, help="New folder for JSON and HTML evidence")
@@ -210,6 +219,13 @@ def animate(args, temp, target):
 
 
 def execute(root, args):
+    if args.task == "install-ltx":
+        from tools.local_video_ai import install
+        return install(args.name, args.repo, args.revision, args.license_file)
+    if args.task in ("models", "generate"):
+        from tools import local_video_ai
+
+        return local_video_ai.inventory() if args.task == "models" else local_video_ai.standalone(args.job, args.output)
     if args.task == "review":
         from tools.visual_review import review
 
