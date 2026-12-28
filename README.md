@@ -8,6 +8,8 @@ Run `python studio.py motion preview --output output/lantern.mp4` for a six-seco
 
 See [performance tools](docs/PERFORMANCE.md) for character preparation, performance capture, Blender motion transfer and generated in-between frames.
 
+Use `python studio.py motion smooth input.mp4 --style anime --output candidate.mp4` to [review motion and preserve timing](docs/PERFORMANCE.md#phase-251--review-motion-before-accepting-a-shot).
+
 ## Produce a video locally
 
 Run `python studio.py doctor --deep` to [discover and verify local engines](docs/RUNTIMES.md).

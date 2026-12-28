@@ -100,3 +100,23 @@ Auto selects RIFE GPU when the hardware probe reports at least 2048 MiB of free 
 Bridge prints elapsed seconds, backend, cache hits, fallback reasons and frame change metrics. Compare --fresh runs on the same inputs. Motion metrics cannot certify identity or visual quality. Check hands, cuts and occlusions. Generated PNGs remain under .cache/motion-midpoints until removed. This local cache has no eviction policy.
 
 The optional motion animate command takes a local Stable Video Diffusion directory. --draft reduces inference to 512×320 and 12 steps. --int8 requests PyTorch CPU dynamic quantization on U-Net linear layers after loading the full model. It can still exceed available RAM. Neither option was exercised with real SVD weights. No hosted fallback is used.
+
+## Phase 2.5.1 · Review motion before accepting a shot
+
+Start with a short constant-frame-rate shot, even dimensions, square pixels, aligned audio and video, Pillow, NumPy, FFmpeg and FFprobe. Add RIFE v4.6 or OpenCV as described above. Use new output filenames.
+
+```sh
+python studio.py motion smooth input.mp4 --style anime --output candidate.mp4 > review.json
+python studio.py motion compare input.mp4 candidate.mp4 --output comparison.mp4
+python studio.py motion bridge a.png b.png c.png --source-fps 12 --fps 24 --output keys.mp4
+```
+
+Compare places the source on the left and candidate on the right. Use matching heights and durations. The comparison is silent. Smooth retains the first audio track, padding or trimming to the video when interpolating. It checks decoded frame count and exact rational duration. Variable timestamps, irregular final exposures and offset audio need conforming first. Use --fresh to bypass cached midpoints.
+
+* **Auto timing** doubles the source rate until at least 24000/1001 fps, up to 16×. A 12 fps shot becomes 24 fps, 15 becomes 30 and 16 becomes 32. Higher native rates are remuxed. Explicit --fps accepts native rate and 2×, 4×, 8× or 16× multiples up to 240 fps.
+* **Timed drawings** use --source-fps when each drawing represents an exposure of equal duration. This retains the final exposure. For example 24 images at 4 fps give six seconds and 192 frames at 32 fps. Without --source-fps, bridge keeps the old endpoint convention. Timed checks apply to smooth and timed bridge. The legacy interpolate command, ordinary preview and final conform are unchanged.
+* **Natural** protects likely cuts, holds and one-frame flashes. **Anime** also preserves small changes, the release of a held drawing and locally abrupt changes surrounded by stable pixels. Prefer the original full-rate footage when available.
+* **Review** shows zero-based frame numbers for each timeline. Cuts and holds mark the incoming frame. Freezes mark runs of at least half a second of little change. Judder marks uneven neighboring pixel changes. Flicker marks short reversals. These are heuristics on reduced images. Flags may reflect intended timing. The after list examines generated images before compression.
+* **Rejected** maps source interval starts to risks including stuck frames, brightness spikes, double exposures, lost edges or unusually large changes. Rejection replaces the interval with its original held drawing. Local holds count affected pixels per source interval. Inspect occlusions and text manually. Interpolation cannot repair missing poses or guarantee artifact-free results.
+
+Scratch space grows with decoded frames and the full output image sequence. Process one shot at a time. Cache entries persist under .cache/motion-midpoints.

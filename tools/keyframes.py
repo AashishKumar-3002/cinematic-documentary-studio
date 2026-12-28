@@ -67,7 +67,8 @@ def generate(root, args, temp, target):
     started = time.perf_counter()
     fps = rate(args.fps)
     count = (len(args.keys) - 1) * args.factor + 1
-    check(count >= 3 and all(k.is_file() for k in args.keys), "Supply at least two key images.")
+    timed = bool(getattr(args, "source_fps", None))
+    check(count >= 2 and all(k.is_file() for k in args.keys), "Supply at least two key images.")
     binary = shutil.which("rife-ncnn-vulkan")
     device = plan(shot_engines.hardware(root), args.engine, binary)
     cache = root / ".cache" / "motion-midpoints"
@@ -149,10 +150,27 @@ def generate(root, args, temp, target):
             staged.unlink(missing_ok=True)
         report["generated"][engine] = report["generated"].get(engine, 0) + 1
 
+    if timed:
+        from tools import motion_quality as qa
+
+        try:
+            import numpy
+        except ImportError as exc:
+            raise ValueError("Install numpy for motion review.") from exc
+        report["before"] = qa.audit(args.keys, args.style, rate(args.source_fps))
+        report["rejected"] = {}
+        protected = set(report["before"]["cuts"] + report["before"]["holds"] + report["before"]["limited"])
+        for flash in report["before"]["flicker"]:
+            protected.update((flash, flash + 1))
+        if args.style == "anime":
+            protected.update(i + 1 for i in report["before"]["holds"])
     step = args.factor
     while step > 1:
         for i in range(0, count - 1, step):
             output = path(i + step // 2)
+            if timed and i // args.factor + 1 in protected:
+                shutil.copyfile(path(i), output)
+                continue
             while True:
                 try:
                     midpoint(path(i), path(i + step), output, device)
@@ -163,7 +181,34 @@ def generate(root, args, temp, target):
                     report["fallbacks"].append(str(exc)[-300:])
                     output.unlink(missing_ok=True)
                     device = "cpu" if device == "gpu" else "flow"
+            if timed:
+                why = qa.artifacts(qa.thumbnail(path(i)), qa.thumbnail(output), qa.thumbnail(path(i + step)))
+                if why:
+                    protected.add(i // args.factor + 1)
+                    report["rejected"][str(i // args.factor)] = why
         step //= 2
+    if timed:
+        # Replace the entire failed interval. Its other descendants may depend on a bad midpoint.
+        for idx in report["rejected"]:
+            base = int(idx) * args.factor
+            for offset in range(1, args.factor):
+                shutil.copyfile(path(base), path(base + offset))
+        report["local_holds"] = {}
+        if args.style == "anime" and args.factor > 1:
+            for i in range(len(args.keys) - 1):
+                if i + 1 in protected:
+                    continue
+                pixels = qa.protect_switch(
+                    args.keys, i, [path(i * args.factor + j) for j in range(1, args.factor)]
+                )
+                if pixels:
+                    report["local_holds"][str(i)] = pixels
+        for tail in range(1, args.factor):
+            shutil.copyfile(path(count - 1), path(count - 1 + tail))
+        count += args.factor - 1
+        report["after"] = qa.audit((path(i) for i in range(count)), args.style, fps)
+        report["source_frames"] = len(args.keys)
+        report["factor"] = args.factor
     local_cut.run(
         "ffmpeg",
         "-framerate",
@@ -178,6 +223,6 @@ def generate(root, args, temp, target):
         "16",
         target,
     )
-    report.update(local_cut.verify(target, fps, count, True))
+    report.update(local_cut.verify(target, fps, count, not timed))
     report.update(seconds=round(time.perf_counter() - started, 3), final=device, weights=args.weights)
     return report
