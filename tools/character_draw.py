@@ -228,7 +228,7 @@ def draw(frame, cast, background, size, skins=None, objects=None):
         limb(j["elbow"], j["hand"], 25 * s, primary)
         oval(*j["elbow"], 12 * s, 12 * s, shade, INK, 3)
         oval(*j["elbow"], 5 * s, 5 * s, light)
-        hands.append((j["hand"], s, primary, shade))
+        hands.append((j["hand"], s, primary, shade, p["curl"], f))
     for key, (x, y) in frame["props"].items():
         if objects and key in objects:
             tile(objects[key], (x, y), 86)
@@ -240,7 +240,12 @@ def draw(frame, cast, background, size, skins=None, objects=None):
             box(x, y + sign * 35, 70, 16, 6, "#38435a", INK, 3)
             box(x, y + sign * 35, 32, 4, 2, "#f4c870")
         box(x - 20, y - 4, 4, 35, 2, "#fffedc")
-    for (x, y), s, c, b in hands:
+    for (x, y), s, c, b, curl, f in hands:
+        if curl < 1:
+            for i, length in enumerate((17, 22, 19, 13)):
+                start = (x + 9 * s * f, y + (i - 1.5) * 7 * s)
+                end = (start[0] + length * f * s * (1 - curl), start[1] + curl * 7 * s)
+                limb(start, end, 5 * s, c)
         box(x, y, 31 * s, 33 * s, 11 * s, b, INK, 3)
         for delta in (-7, 3):
             box(x, y + delta * s, 25 * s, 9 * s, 4 * s, c, INK, 1)

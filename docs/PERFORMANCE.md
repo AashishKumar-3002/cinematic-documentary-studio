@@ -57,7 +57,7 @@ python studio.py motion bind body.glb --output rig.blend
 python studio.py motion inbetween first.png last.png --cpu --output middle.png
 ```
 
-Bind expects an isolated static upright humanoid T-pose facing Blender -Y. Blender 4.3.2 was tested. The 18-bone template estimates joints from bounds and gives each vertex up to four weights. Check shoulders and hips in Pose Mode. This produces an editable rig only. It does not retarget the captured motion onto the GLB.
+Bind expects an isolated static upright humanoid T-pose facing Blender -Y. Blender 4.3.2 was tested. The 18-bone template estimates joints from bounds and gives each vertex up to four weights. Check shoulders and hips in Pose Mode. Without a scene the result is a static rig. See Phase 2.3 for retargeting.
 
 Put rife-ncnn-vulkan with its local weights on PATH. Use equal-size images. The CPU option was tested on Linux. Omit it for the native default. Review generated frames for ghosting. Model files and executables are separate downloads. Check their licenses before distribution. Stable Video Diffusion remains an experimental, unverified option.
 
@@ -73,3 +73,15 @@ Use local MediaPipe Pose Landmarker and optional Selfie Multiclass 256×256 weig
 Check review.png and quality.json before passing parts/skins.json to preview. Both sides have distinct sprites. Reuse the same folder across shots. The fingerprint identifies the prepared pixels only. Edit joints.json using normalized x,y from the top left. With a pose model, partial overrides are allowed. Without it, provide the complete map and transparency. Eye and lip points are optional. Review face points manually on stylized characters.
 
 For small missing areas, add --repair mask.png to the second command with white holes on black at foreground resolution. OpenCV estimates nearby colors up to 10% of the foreground. It cannot infer unseen anatomy. Inspect repaired areas and fix the PNGs manually when needed.
+
+## Phase 2.3 · Acting and retargeting
+
+```sh
+python studio.py motion preview --scene tools/character-demo/duet.json --cast tools/character-demo/cast.json --output duet.mp4
+python studio.py motion face closeup.mp4 --model face_landmarker.task --actor Sol --output face.json
+python studio.py motion bind body.glb --scene tracked.json --actor Sol --count 150 --fps 24 --output performance.blend
+```
+
+Use a local MediaPipe Face Landmarker task. Face produces mouth, eyelid, smile, brow and gaze tracks for one visible face. Copy those keys into a matching body scene to combine performances at the same frame rate. The optional scene on bind transfers projected joint directions and hip motion onto the generated GLB rig. Supply a scene with unit actor scales and match the frame count. Inspect depth, feet and self-intersections manually.
+
+See duet.json for paired gaze, expressive body offsets and near-hand curl (0 open through 1 closed) on the built-in robot. The antenna and scarf have damped secondary motion. Set cycles on walk or run to repeat the planted steps. Punch, block, clap, stretch, carry, dance and flinch are additional poses. A blends entry [first,last,from,to] eases directly between held gestures. Order blends after any scheduled gestures with no overlaps. This is planar animation without collision simulation or individual finger tracking.

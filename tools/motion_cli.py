@@ -30,18 +30,22 @@ def register(subs):
         command.add_argument("--fps", default="24")
         if task != "check":
             command.add_argument("--output", type=Path, required=True)
-    for task in ("prepare", "split", "track", "sync", "bind"):
+    for task in ("prepare", "split", "track", "face", "sync", "bind"):
         command = actions.add_parser(task)
         command.add_argument("source", type=Path)
         command.add_argument("--output", type=Path, required=True)
-        if task in ("prepare", "split", "track"):
-            command.add_argument("--model", type=Path, required=task == "track")
+        if task in ("prepare", "split", "track", "face"):
+            command.add_argument("--model", type=Path, required=task in ("track", "face"))
             command.add_argument("--actor", default="Lead")
         if task == "prepare":
             command.add_argument("--classes", type=Path)
             command.add_argument("--repair", type=Path)
             command.add_argument("--joints", type=Path)
-        if task == "track":
+        if task == "bind":
+            command.add_argument("--scene", type=Path)
+            command.add_argument("--actor", default="Lead")
+            command.add_argument("--count", type=int, default=144)
+        if task in ("track", "face", "bind"):
             command.add_argument("--fps", default="24")
     tween = actions.add_parser("inbetween", help="Generate one midpoint from two local drawings via RIFE")
     tween.add_argument("--cpu", action="store_true")
@@ -193,15 +197,20 @@ def execute(root, args):
             return dict(frames=len(frames), actors=list(frames[0]["actors"]), props=list(frames[0]["props"]))
     output = args.output.resolve()
     ext = {"capture": ".json", "bake": ".blend", "inbetween": ".png"}.get(args.task, ".mp4")
-    ext = {"prepare": "", "split": "", "track": ".json", "sync": ".json", "bind": ".blend"}.get(
-        args.task, ext
-    )
+    ext = {
+        "prepare": "",
+        "split": "",
+        "track": ".json",
+        "face": ".json",
+        "sync": ".json",
+        "bind": ".blend",
+    }.get(args.task, ext)
     check(output.suffix.lower() == ext and not output.exists(), f"Choose a fresh {ext} output.")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         temp = Path(tmp)
         target = temp / ("result" + ext)
-        if args.task in ("prepare", "split", "track", "sync", "bind"):
+        if args.task in ("prepare", "split", "track", "face", "sync", "bind"):
             from tools import pose_capture
 
             check(args.source.is_file(), "Input file missing.")
@@ -213,9 +222,10 @@ def execute(root, args):
             elif args.task == "split":
                 target.mkdir()
                 pose_capture.split(args.source, args.model, target, args.actor)
-            elif args.task == "track":
-                scene = pose_capture.track(args.source, args.model, rate(args.fps), args.actor)
-                count = scene["actors"][args.actor]["pelvis"][-1][0] + 1
+            elif args.task in ("track", "face"):
+                capture_fn = pose_capture.track if args.task == "track" else pose_capture.face_track
+                scene = capture_fn(args.source, args.model, rate(args.fps), args.actor)
+                count = scene["actors"][args.actor]["pelvis" if args.task == "track" else "mouth"][-1][0] + 1
                 print(f"Use --count {count} for this scene.", file=sys.stderr)
                 character_motion.solve(scene, {args.actor: {}}, count)
                 target.write_text(json.dumps(scene, indent=2), encoding="utf8")
@@ -234,6 +244,24 @@ def execute(root, args):
                 check(args.source.suffix.lower() == ".glb", "Use a static GLB.")
                 blender = shot_engines.registry(root)["tools"]["blender"]
                 check(blender, "Install Blender.")
+                extra = []
+                if args.scene:
+                    from tools.director import read
+
+                    scene = read(args.scene)
+                    check(args.count > 0 and args.actor in scene["actors"], "Check actor and frame count.")
+                    poses = character_motion.solve(scene, {name: {} for name in scene["actors"]}, args.count)
+                    keys = temp / "keys.json"
+                    keys.write_text(
+                        json.dumps(
+                            dict(
+                                fps=float(rate(args.fps)),
+                                frames=[f["actors"][args.actor]["joints"] for f in poses],
+                            )
+                        ),
+                        encoding="utf8",
+                    )
+                    extra.append(keys)
                 shot_engines.invoke(
                     [
                         blender,
@@ -246,6 +274,7 @@ def execute(root, args):
                         "--",
                         args.source.resolve(),
                         target,
+                        *extra,
                     ],
                     temp,
                 )
