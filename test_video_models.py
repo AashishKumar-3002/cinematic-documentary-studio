@@ -16,12 +16,17 @@ class Adapters(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.base = self.root/"Phosphene Models"
-        for pack,files in vm.PACKS.items():
+        self.base = self.root/"External Video Collection"
+        self.name = "custom-video"
+        packs = {self.name:vm.VIDEO_FILES, "custom-encoder":("config.json","tokenizer.json",
+                 "tokenizer_config.json","model.safetensors.index.json","shard.safetensors")}
+        for pack,files in packs.items():
             directory = self.base/pack
             directory.mkdir(parents=True)
             for name in files:
                 (directory/name).write_text("{}")
+        (self.base/"custom-encoder/model.safetensors.index.json").write_text(
+            json.dumps({"weight_map":{"tensor":"shard.safetensors"}}))
         self.script = self.root/"mlx_warm_helper.py"
         self.script.write_text("""
 import os, json, subprocess, sys
@@ -29,7 +34,7 @@ msg = json.loads(sys.stdin.readline())
 assert msg['action']=='generate'
 assert json.loads(sys.stdin.readline())['action']=='exit'
 p = msg['params']
-assert os.environ['LTX_GEMMA'].endswith('gemma4-12b-ltx25-q4')
+assert os.environ['LTX_GEMMA'].endswith('custom-encoder')
 assert os.environ['LTX_LOW_RAM_STREAM']=='1' and os.environ['HF_HUB_OFFLINE']=='1'
 assert p['model_dir']==os.environ['LTX_MODEL'] and p['steps']==8
 subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=512x320:rate=24',
@@ -48,7 +53,7 @@ print(json.dumps({'id':msg['id'],'event':'done'}))
 
     def test_headless_job(self):
         job = dict(size=[512,320], fps="24", frames=9,
-                   take=dict(route="ltx",model=vm.MLX,device="mps",steps=8,prompt="A moving kite"))
+                   take=dict(route="ltx",model=self.name,device="mps",steps=8,prompt="A moving kite"))
         spec = self.root/"job.json"
         spec.write_text(json.dumps(job))
         with patch.object(ltx_resources,"snapshot",return_value=dict(ram_mib=16384,available_mib=6086,
@@ -59,7 +64,7 @@ print(json.dumps({'id':msg['id'],'event':'done'}))
         self.assertGreater(vm.screen(result["video"])["median_luma_change"],0)
 
     def test_missing_gemma_no_download(self):
-        (self.base/vm.GEMMA/"tokenizer.json").unlink()
+        (self.base/"custom-encoder"/"tokenizer.json").unlink()
         with patch.object(ready,"install") as fetch, patch.object(ready,"ROOT", self.root), \
              patch.object(sys,"platform","darwin"):
             with self.assertRaisesRegex(ValueError,"No replacement"):
@@ -67,14 +72,14 @@ print(json.dumps({'id':msg['id'],'event':'done'}))
             fetch.assert_not_called()
 
     def test_model_invalidation(self):
-        original = ai.metadata(vm.MLX,True)
-        (self.base/vm.GEMMA/"config.json").write_text("changed")
-        self.assertNotEqual(ai.metadata(vm.MLX,True)["sha256"],original["sha256"])
+        original = ai.metadata(self.name,True)
+        (self.base/"custom-encoder"/"config.json").write_text("changed")
+        self.assertNotEqual(ai.metadata(self.name,True)["sha256"],original["sha256"])
 
     def test_windows(self):
         with patch("platform.system",return_value="Windows"):
             with self.assertRaisesRegex(ValueError,"Apple Silicon"):
-                ai.metadata(vm.MLX)
+                ai.metadata(self.name)
 
     def test_wan(self):
         from tools.tests.test_local_video_ai import LocalGeneration

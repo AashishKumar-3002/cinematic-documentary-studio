@@ -79,7 +79,9 @@ def assess(directory, device, mem, small=True):
     compact = not installed or (directory / "studio-compact.json").is_file()
     components = ["transformer", "vae"] + ([] if compact else ["text_encoder"])
     width = 4 if device == "cpu" else 2
-    weights = weight_mib(directory, components, width) if installed else 2048 * width
+    # The compact transformer + VAE measured ~6047 MiB at two bytes per element.
+    # Only this estimate is used before provisioning. Recalculate on every local probe.
+    weights = weight_mib(directory, components, width) if installed else 3024 * width
     return plan(device, mem, weights, compact, small)
 
 

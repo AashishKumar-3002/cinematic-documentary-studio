@@ -8,12 +8,13 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import time
 from tools.director import rate
 
 from tools.director import check, filled
-from tools import local_cut, shot_engines, video_models
+from tools import local_cut, shot_engines, video_models, video_registry
 
 COMPONENTS = {
     "scheduler": ["diffusers", "FlowMatchEulerDiscreteScheduler"],
@@ -25,7 +26,7 @@ COMPONENTS = {
 
 
 def model_root():
-    root = os.getenv("STUDIO_LTX_ROOT")
+    root = os.getenv("STUDIO_LTX_ROOT", "~/.studio/ltx")
     check(filled(root), "Set STUDIO_LTX_ROOT to a trusted directory of local LTX models.")
     path = Path(root).expanduser().resolve()
     check(path.is_dir(), "Missing STUDIO_LTX_ROOT directory.")
@@ -36,9 +37,9 @@ def metadata(name, digest=False):
     check(filled(name) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name), "Select a local model name.")
     root = model_root()
     directory = video_models.locate(root, name)
-    check(not directory.is_symlink() and directory.is_dir(), "Unknown local model.")
-    if name == video_models.MLX:
-        return video_models.mlx_info(directory, digest)
+    check(not video_registry.linked(directory) and directory.is_dir(), "Unknown local model.")
+    if video_registry.kind(directory) == "mlx":
+        return video_models.mlx_info(directory, digest, name)
     return inspect_directory(directory, name, digest)
 
 
@@ -52,6 +53,8 @@ def inspect_directory(directory, name, digest):
         isinstance(index, dict) and all(index.get(k) == v for k, v in expected.items()),
         "Expected standard LTX Diffusers components.",
     )
+    if (directory / "studio-compact.json").exists():
+        check((directory / "text_encoder/compact.safetensors").is_file(), "Incomplete compact text encoder.")
     license_file = directory / "LICENSE"
     check(license_file.is_file() and license_file.stat().st_size > 0, "Keep the model licence in LICENSE.")
     for name_in_bundle in (
@@ -88,18 +91,11 @@ def inspect_directory(directory, name, digest):
 def inventory():
     root = model_root()
     rows = []
-    seen = set()
-    for base in video_models.roots(root):
-        for path in sorted(base.iterdir()):
-            if not path.is_dir() or path.name.startswith(".") or path.name in seen:
-                continue
-            if base != root and path.name != video_models.MLX and not (path/"model_index.json").is_file():
-                continue
-            seen.add(path.name)
-            try:
-                rows.append(metadata(path.name))
-            except (ValueError, OSError) as e:
-                rows.append(dict(name=path.name, error=str(e)))
+    for name, path in video_registry.catalog(root).items():
+        try:
+            rows.append(metadata(name))
+        except (ValueError, OSError) as e:
+            rows.append(dict(name=name, backend=video_registry.kind(path), error=str(e)))
     return rows
 
 
@@ -168,6 +164,7 @@ def load_model(take, info, low_memory, small=False):
         from tools.ltx_resources import guard
         check(not take.get("int8"), "The compact encoder already uses FP8 storage.")
         guard(directory, device, small)
+        print("stage: text encoding", file=sys.stderr, flush=True)
         prompts = encode(directory, take, dtype)
         guard(directory, device, small)
         options.update(text_encoder=None, tokenizer=None)
@@ -176,6 +173,7 @@ def load_model(take, info, low_memory, small=False):
             info["bytes"] < free * 1048576 * 0.85,
             "Model on disk exceeds the host memory budget. Select a smaller candidate.",
         )
+    print("stage: video model loading", file=sys.stderr, flush=True)
     pipe = LTXConditionPipeline.from_pretrained(
         str(directory), local_files_only=True, use_safetensors=True, torch_dtype=dtype, **options
     )
@@ -245,6 +243,7 @@ def infer(take, info, folder, temp, size, count, fps, low_memory):
                     frames.append(frame.convert("RGB"))
             conditions.append(LTXVideoCondition(video=frames, frame_index=0, strength=0.55))
         seed = take.get("seed", 0) + start
+        print("stage: video inference", file=sys.stderr, flush=True)
         with torch.inference_mode():
             result = pipe(
                 **getattr(pipe, "studio_prompts", dict(
@@ -321,6 +320,7 @@ def generate(folder, take, work, size, count, fps):
             with tempfile.TemporaryDirectory(dir=work) as tmp:
                 temp = Path(tmp)
                 metrics = infer(take, info, folder, temp, size, count, fps, retry)
+                print("stage: video encoding and verification", file=sys.stderr, flush=True)
                 path = work / "generated.mp4"
                 local_cut.run(
                     "ffmpeg",

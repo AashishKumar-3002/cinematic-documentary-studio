@@ -11,7 +11,7 @@ import tempfile
 import time
 
 from tools.ltx_compact import blockers
-from tools import video_models
+from tools import video_models, video_registry
 
 BASE = Path(__file__).resolve().parent
 ROOT = Path(os.environ.get("STUDIO_LTX_ROOT", "~/.studio/ltx")).expanduser().resolve()
@@ -75,10 +75,12 @@ def probe(model=MODEL, action="check", small=True):
     device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     disk = shutil.disk_usage(ROOT).free >> 20
     directory = video_models.locate(ROOT, model)
+    if video_registry.linked(directory):
+        raise ValueError("Use a self-contained model folder.")
     installed = (directory / "model_index.json").is_file()
     mem = snapshot(device)
     backend = "ltx"
-    if model == video_models.MLX:
+    if video_registry.kind(directory) == "mlx":
         video_models.mlx_info(directory)
         installed = True
         backend = "mlx"
@@ -97,7 +99,11 @@ def probe(model=MODEL, action="check", small=True):
     if mem["pressure"] == "critical":
         setup_issues.append("Wait for memory pressure to drop before installation")
     # A diagnostic check can succeed even if generation is currently unavailable.
-    blocked = setup_issues if action == "install" else [] if action == "check" else issues
+    blocked = ([] if installed else setup_issues) if action == "install" else [] if action == "check" else issues
+    if not installed:
+        result["estimate_source"] = "pre-download estimate"
+    elif backend != "mlx":
+        result["estimate_source"] = "local tensor headers"
     return dict(os=platform.system(), arch=platform.machine(), python=platform.python_version(),
                 torch=str(torch.__version__), device=device, disk_free_mib=disk, **mem, **result,
                 model=model, backend=backend, installed=installed, blockers=blocked, install_blockers=setup_issues,
@@ -113,13 +119,15 @@ def wanted(name):
 
 
 def install():
-    from huggingface_hub import HfApi, hf_hub_download
     from tools.local_video_ai import inspect_directory
 
-
     target = ROOT / MODEL
-    if target.exists():
-        raise ValueError("Model directory already exists. Refusing to overwrite.")
+    if target.exists() or video_registry.linked(target):
+        if video_registry.linked(target):
+            raise ValueError("Managed model directory must not be a link.")
+        inspect_directory(target, MODEL, False)
+        return json.loads((target / "studio-compact.json").read_text(encoding="utf8"))
+    from huggingface_hub import HfApi, hf_hub_download
     api = HfApi()
     revisions = {}
     files = []
@@ -184,6 +192,14 @@ def benchmark(report, folder):
     report.update(seconds=round(time.monotonic()-start, 3), sampled_parent_peak_mib=parent_peak >> 20, sampled_tree_peak_mib=peak >> 20,
                   exit_code=process.returncode)
     if process.returncode or not (out / "generation.json").is_file():
+        log = folder / "local.log"
+        lines = log.read_text(encoding="utf8", errors="replace").splitlines()
+        last = next((line for line in reversed(lines) if line.strip()), "No stderr captured")
+        report["failure_stage"] = next((line[7:] for line in reversed(lines)
+                                        if line.startswith("stage: ")), "launch")
+        report["failure_kind"] = "memory" if "out of memory" in last.lower() else "runtime"
+        report["log"] = str(log.relative_to(folder.parent))
+        print(f"Generation failed in {log}: {last[:400]}", file=sys.stderr)
         raise ValueError("Generation failed. Inspect local.log locally.")
     videos = list(out.glob("*.mp4"))
     if len(videos) != 1:
@@ -217,18 +233,20 @@ def auto(report, folder, reviewed, refresh):
     names = [item["name"] for item in inventory if "bytes" in item and item["name"] != "auto"]
     report["skipped"] = [item for item in inventory if "error" in item]
     if not names:
-        if any(item["name"] == video_models.MLX for item in inventory) and sys.platform=="darwin":
+        if any(item.get("backend") == "mlx" for item in inventory) and sys.platform=="darwin":
             raise ValueError("MLX files detected but unavailable. See skipped. No replacement downloaded.")
         report.update(probe(MODEL, "install"))
         if report["blockers"]:
             raise ValueError("Installation blocked")
+        if (ROOT / MODEL).exists():
+            raise ValueError("Managed download exists but validation failed. See skipped. No files replaced.")
         if not reviewed:
             raise ValueError("No installed bundle. Read LTX-COMPACT.md before using --reviewed-licenses.")
         if report["render_blockers"]:
             raise ValueError("No eligible trial right now. No weights downloaded.")
         report["revisions"] = install()
         names = [MODEL]
-        report["installed"] = True
+        report.update(probe(MODEL, "check"))
     trials = report["trials"] = []
     successes = []
     for i, name in enumerate(names):
@@ -248,7 +266,7 @@ def auto(report, folder, reviewed, refresh):
         except Exception as exc:
             row["failure"] = str(exc)
     if not successes:
-        raise ValueError("No successful benchmark. See trials in report.json. Pin unchanged.")
+        raise ValueError("No successful benchmark. See trials and the listed local logs. Pin unchanged.")
     # Penalize visible defects before considering resolution, time and RSS.
     for row, trial, receipt in sorted(successes, key=lambda x: (
             x[0].get("visual",{}).get("warnings",0), -x[0]["preview_size"][0], x[0]["seconds"], x[0].get("sampled_tree_peak_mib", x[0]["sampled_parent_peak_mib"]))):
@@ -277,7 +295,11 @@ def render_prompt(args, report, folder):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] in (["models"], ["cleanup"]):
+        from tools.video_maintenance import run
+        return run(sys.argv[1:], BASE, ROOT)
+    parser = argparse.ArgumentParser(description=__doc__,
+        epilog="Local maintenance: video.py models or video.py cleanup --help")
     parser.add_argument("action", choices=["setup", "check", "install", "benchmark", "generate", "auto"])
     parser.add_argument("--reviewed-licenses", action="store_true")
     parser.add_argument("--refresh", action="store_true", help="Repeat auto benchmarks even with a valid pin")
@@ -350,7 +372,7 @@ def main():
         if report["blockers"]:
             raise ValueError("Preflight blocked")
         if args.action == "install":
-            if not args.reviewed_licenses:
+            if not args.reviewed_licenses and not (ROOT/MODEL).is_dir():
                 raise ValueError("Review both model licenses before --reviewed-licenses")
             report["revisions"] = install()
             report.update(probe(MODEL, "check"))

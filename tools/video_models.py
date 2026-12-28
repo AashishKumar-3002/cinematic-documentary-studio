@@ -6,41 +6,19 @@ from pathlib import Path
 import platform
 import subprocess
 
-MLX = "ltx-2.5-mlx-q4"
-GEMMA = "gemma4-12b-ltx25-q4"
-PACKS = {
-    MLX: ("config.json", "phosphene_quant_manifest.json", "LICENSE-LTX-2.x-Community-License.md",
+from tools import video_registry as registry
+from tools.video_registry import locate
+
+VIDEO_FILES = ("config.json", "phosphene_quant_manifest.json", "LICENSE-LTX-2.x-Community-License.md",
           "transformer-distilled.safetensors", "connector.safetensors", "vae_decoder.safetensors",
           "vae_encoder.safetensors", "audio_vae.safetensors", "vocoder.safetensors",
           "duration_head.safetensors", "spatial_upscaler_x2_v1_1.safetensors",
-          "temporal_upscaler_x2_v1_0.safetensors"),
-    GEMMA: ("config.json", "tokenizer.json", "tokenizer_config.json", "model.safetensors.index.json",
-            "model-00001-of-00001.safetensors"),
-}
+          "temporal_upscaler_x2_v1_0.safetensors")
 WAN = {"scheduler": ["diffusers", "UniPCMultistepScheduler"],
        "text_encoder": ["transformers", "UMT5EncoderModel"],
        "tokenizer": ["transformers", "T5TokenizerFast"],
        "transformer": ["diffusers", "WanTransformer3DModel"],
        "vae": ["diffusers", "AutoencoderKLWan"]}
-
-
-def roots(root):
-    home = Path.home()
-    extra = [Path(s).expanduser() for s in os.getenv("STUDIO_MODEL_DIRS", "").split(os.pathsep) if s]
-    candidates = [root, *extra, home/"Phosphene-models"/"Phosphene Models",
-                  home/"Library/Application Support/Phosphene/Phosphene Models",
-                  home/"Documents/Phosphene Models", home/"Models"]
-    return list(dict.fromkeys(p.resolve() for p in candidates if p.is_dir()))
-
-
-def locate(root, name):
-    if not name or Path(name).name != name or name in (".", ".."):
-        raise ValueError("Use a registered model name")
-    for base in roots(root):
-        p = base / name
-        if p.is_dir() and not p.is_symlink() and p.resolve().parent == base:
-            return p
-    return root / name
 
 
 def worker():
@@ -69,15 +47,22 @@ def worker():
     raise ValueError("Weights found. Set LTX_HELPER_SCRIPT and LTX_HELPER_PYTHON to the trusted installed MLX worker and its venv.")
 
 
-def mlx_info(directory, digest=False):
+def mlx_info(directory, digest=False, model_id=None):
     files = []
-    for pack, names in PACKS.items():
-        base = directory.parent/pack
+    encoder = registry.encoder_for(directory)
+    for base, names in ((directory, VIDEO_FILES),
+                        (encoder, ["config.json", "tokenizer.json", "tokenizer_config.json",
+                                   "model.safetensors.index.json", *registry.encoder_files(encoder)])):
         for name in names:
             f = base/name
-            if not f.is_file() or f.stat().st_size == 0:
-                raise ValueError("Missing MLX component: " + pack + "/" + name)
+            if registry.linked(f) or not f.is_file() or f.stat().st_size == 0:
+                raise ValueError("Missing MLX component: " + str(base/name))
         files.extend(sorted(f for f in base.iterdir() if f.suffix in {".json",".safetensors",".md",".jinja"} and f.is_file()))
+    manifest = json.loads((directory / "phosphene_quant_manifest.json").read_text(encoding="utf8"))
+    if not isinstance(manifest, dict) or str(manifest.get("bits", 4)) != "4":
+        raise ValueError("Expected MLX Q4 video weights")
+    if any(registry.linked(f) for f in files):
+        raise ValueError("Use a self-contained MLX pack")
     script, python = worker()
     sha = hashlib.sha256()
     if digest:
@@ -88,7 +73,7 @@ def mlx_info(directory, digest=False):
             with f.open("rb") as stream:
                 for block in iter(lambda: stream.read(4<<20), b""):
                     sha.update(block)
-    return dict(name=MLX, backend="mlx", bytes=sum(p.stat().st_size for p in files),
+    return dict(name=model_id or directory.name, backend="mlx", bytes=sum(p.stat().st_size for p in files),
                 sha256=sha.hexdigest() if digest else None,
                 license=str(directory/"LICENSE-LTX-2.x-Community-License.md"))
 
@@ -124,7 +109,7 @@ def render_mlx(directory, take, folder, work, size, count, fps):
     env = {k:v for k,v in os.environ.items() if k not in ("PYTHONHOME","PYTHONPATH","VIRTUAL_ENV")}
     env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1",
                LTX_MODEL_VERSION="ltx25", LTX_MODEL=str(directory), LTX_MODELS_DIR=str(directory.parent),
-               LTX_GEMMA=str(directory.parent/GEMMA), LTX_LOW_MEMORY="true", LTX_LOW_RAM_STREAM="1",
+               LTX_GEMMA=str(registry.encoder_for(directory)), LTX_LOW_MEMORY="true", LTX_LOW_RAM_STREAM="1",
                LTX_OUTPUT_PIX_FMT="yuv420p", LTX_ENABLE_MODEL_UPSCALE="0")
     job = json.dumps(dict(action="generate", id="studio", params=params)) + '\n{"action":"exit"}\n'
     cwd = script.parent/"ltx-2-mlx"

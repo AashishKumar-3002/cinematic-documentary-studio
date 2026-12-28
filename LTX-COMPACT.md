@@ -5,27 +5,48 @@ on macOS or py -3.12 on Windows. Existing setups can skip setup unless adding Wa
 The older ltx_ready.py command remains compatible.
 
     python3.12 video.py setup
+    python3.12 video.py models
     python3.12 video.py check
-    python3.12 video.py auto --refresh --frames 49 --prompt "Wide shot of a red tram crossing a bridge at dawn, fixed camera."
+    python3.12 video.py auto
 
-The last command compares eligible local installations, saves a default for this machine
-and renders a separate 49-frame shot. It does not request any weights online. Read
-candidates and any_ready for all models. Top-level check fields describe compact-095.
+On first use with an empty cache, read the model terms below before running
+auto --reviewed-licenses. This allows the managed download, benchmark and pin
+in one command. Once installed, auto works offline. It uses a matching hardware
+pin or benchmarks eligible local candidates. Use auto --refresh to repeat trials.
+No external app or additional folder is needed for the default download.
+
+After a successful benchmark:
+
+    python3.12 video.py generate --frames 49 --prompt "Wide shot of a red tram crossing a bridge at dawn, fixed camera."
+
 The benchmark clip is under trial-N/render. The prompted output is render/generated.mp4
-under the printed ltx-report-* directory. Use the saved default thereafter.
+under the printed ltx-report-* directory. Look at trials for the actual execution result.
+Check is a diagnostic. A passed check does not imply the model can successfully render.
+A failed trial preserves the pin and its local.log. The terminal shows the last error
+line. Read the local log before sharing it as it may contain paths or prompts.
 
-    python3.12 video.py generate --frames 49 --prompt "A small orange sailboat moves across a lake."
+## Managed cache and cleanup
 
-## Installed models
+The studio looks in ~/.studio/ltx on each operating system. STUDIO_LTX_ROOT overrides
+the cache root. The models command lists paths and detected formats without importing
+PyTorch. Check validates installed candidates and evaluates current hardware. Typical
+screening uses tensor shapes, available RAM, macOS pressure and CUDA free memory.
+The pre-download estimate is replaced with a fresh measurement after installation.
+Existing downloads are validated in place. A failed benchmark does not delete weights.
 
-Search roots include ~/.studio/ltx (override STUDIO_LTX_ROOT), ~/Models,
-~/Phosphene-models/Phosphene Models and the Phosphene Models directory under
-Documents or Library/Application Support/Phosphene. STUDIO_MODEL_DIRS adds trusted
-parent directories separated by a colon on Unix or a semicolon on Windows.
-Use unique folder names. The first match wins. Do not put untrusted bundles in these
-directories. Discovery checks direct children. It never converts, moves or deletes weights.
+There is no automatic scanning of personal directories or other apps. STUDIO_MODEL_DIRS
+remains an optional list of trusted locations for advanced use (colon on Unix,
+semicolon on Windows). Only immediate bundles are considered. Paths are deduplicated
+and colliding external names receive a suffix. Match formats by manifests and components.
 
-* Apple Silicon MLX. The two sibling packs ltx-2.5-mlx-q4 and gemma4-12b-ltx25-q4
+    python3.12 video.py cleanup
+    python3.12 video.py cleanup --apply
+
+The first command previews superseded successful check-only reports in this checkout.
+The second removes them. Both keep the latest check, failed checks, benchmark runs,
+logs, generated media, models, pins and virtual environments.
+
+* Apple Silicon MLX. The optional Q4 video and indexed Gemma sibling bundles
   need the compatible MLX worker shipped with Phosphene. Quit the desktop app.
   Studio launches mlx_warm_helper.py as a local child process, sends one job through
   stdin and shuts it down. No HTTP server, GUI or separate service is required.
@@ -84,7 +105,7 @@ An interrupted installation can discard staged data.
 
 ## Tests
 
-    python -m unittest test_ltx_ready test_video_models tools.tests.test_local_video_ai
+    python -m unittest test_ltx_ready test_video_models test_video_registry tools.tests.test_local_video_ai
 
 The MLX contract fixture substitutes a test process and renders a test pattern with
 FFmpeg. It does not demonstrate pretrained inference. The optional STUDIO_TEST_LTX=1
