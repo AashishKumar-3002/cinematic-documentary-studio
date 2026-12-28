@@ -20,7 +20,7 @@ For a moving gauge, put the following take on the proof shot. Prepare the files 
 }
 ```
 
-On a Mac, set STUDIO_BLOODSHOT_BINARY to the absolute path of your trusted, already compiled gauge film. On Windows you can leave it unset and use the .blend or the exported MP4. Keep a reviewed portable export for shots that are costly to recreate. A new machine can assemble existing reviewed takes when the selected inputs and build files are still present. Re-rendering uses its own hardware and available candidates.
+On a Mac, point STUDIO_BLOODSHOT_ROOT at a trusted checkout with a registered gauge film, or supply a compiled film through STUDIO_BLOODSHOT_BINARY. On Windows you can leave it unset and use the .blend or the exported MP4. Keep a reviewed portable export for shots that are costly to recreate. A new machine can assemble existing reviewed takes when the selected inputs and build files are still present. Re-rendering uses its own hardware and available candidates.
 
 1. Run `python studio.py produce demo plan` to see unavailable routes and missing files. Follow the existing script sign-off and `python studio.py shots demo --export` workflow.
 2. Run `python studio.py produce demo benchmark --shot H02` to try each eligible variant. This renders the full shot and discards test media. It leaves the reviewed take untouched.
@@ -44,11 +44,11 @@ Use only trusted local projects. External programs and web compositions can exec
 | Route | Input and setup |
 | --- | --- |
 | still, clip, frames, layers | Existing FFmpeg and Pillow paths from the local production guide |
-| bloodshot | Set STUDIO_BLOODSHOT_BINARY to a compiled film executable. Its filename stem must equal film. The src field tracks the Blood source. Rebuild after edits. Include imported sources in dependencies. One configured film per environment. The adapter invokes its master preset and imports the resulting picture. |
+| bloodshot | See [runtime discovery](RUNTIMES.md) for checkout-based compilation, verification and rendering, or a precompiled executable. Track supporting sources under dependencies. |
 | blender | A self-contained .blend with camera and render settings. The background command disables automatic script execution and exports PNGs starting at first (default 1). Set scene timing to the timeline rate. |
 | hyperframes | A local index.html composition with the studio's Node and HyperFrames installation |
-| threejs | A deterministic Three.js composition inside the same HyperFrames HTML runtime. Supply bundled assets and drive time from the composition timeline. |
-| remotion | Local entry file in src and composition ID in composition. Uses tools/motion-runtime's CLI, one worker and an already provisioned browser. |
+| threejs | Use a standalone .mjs scene with Three.js and Chromium. Existing HTML compositions still require HyperFrames. |
+| remotion | Local entry file in src and composition ID in composition. Uses the discovered Remotion CLI, one worker and an already provisioned browser. |
 
 Set STUDIO_TRUST_WEB=1 only after reviewing web code and dependencies. Rendered clips use the existing project mix, so prepare audio separately. Other studio tools remain discoverable, with their local footage accepted via clip or frames.
 
