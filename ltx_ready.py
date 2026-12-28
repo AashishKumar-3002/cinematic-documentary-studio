@@ -9,13 +9,12 @@ import subprocess
 import sys
 import tempfile
 import time
-import venv
 
 from tools.ltx_compact import blockers
 
 BASE = Path(__file__).resolve().parent
 ROOT = Path(os.environ.get("STUDIO_LTX_ROOT", "~/.studio/ltx")).expanduser().resolve()
-ENV = BASE / ".venv-ltx"
+ENV = BASE / f".venv-ltx-{sys.version_info.major}.{sys.version_info.minor}"
 PYTHON = ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 MODEL = "compact-095"
 VIDEO = "Lightricks/LTX-Video-0.9.5"
@@ -24,10 +23,38 @@ FP8 = "t5xxl_fp8_e4m3fn.safetensors"
 LICENSE = "ltx-video-2b-v0.9.5.license.txt"
 
 
-def setup():
+def isolated_env():
+    env = os.environ.copy()
+    for key in ("PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PIP_TARGET", "PIP_PREFIX", "PIP_USER"):
+        env.pop(key, None)
+    env.update(PYTHONNOUSERSITE="1", VIRTUAL_ENV=str(ENV))
+    return env
+
+
+def bootstrap(action):
+    if sys.version_info[:2] not in ((3, 11), (3, 12)):
+        for name in ("python3.12", "python3.11"):
+            executable = shutil.which(name)
+            if executable and Path(executable).resolve() != Path(sys.executable).resolve():
+                return subprocess.call([executable, "-Es", str(Path(__file__).resolve()), *sys.argv[1:]],
+                                       env=isolated_env())
+        raise SystemExit("Use Python 3.12 or 3.11. On macOS try brew install python@3.12 "
+                         "then python3.12 ltx_ready.py setup. On Windows use py -3.12.")
+    if action == "setup" and not PYTHON.exists():
+        subprocess.run([sys.executable, "-I", "-m", "venv", str(ENV)], check=True, env=isolated_env())
     if not PYTHON.exists():
-        venv.create(ENV, with_pip=True)
-    pip = [str(PYTHON), "-m", "pip", "install"]
+        raise SystemExit("Run ltx_ready.py setup first with this Python version.")
+    if Path(sys.prefix).resolve() != ENV.resolve() or not (sys.flags.ignore_environment and sys.flags.no_user_site):
+        return subprocess.call([str(PYTHON), "-Es", str(Path(__file__).resolve()), *sys.argv[1:]],
+                               env=isolated_env())
+    cfg = (ENV / "pyvenv.cfg").read_text().lower().replace(" ", "")
+    if "include-system-site-packages=false" not in cfg.splitlines():
+        raise SystemExit("Expected a private virtual environment without system packages.")
+    return None
+
+
+def setup():
+    pip = [str(PYTHON), "-I", "-m", "pip", "--isolated", "install"]
     index = []
     if os.name == "nt" and shutil.which("nvidia-smi"):
         index = ["--index-url", "https://download.pytorch.org/whl/cu126"]
@@ -37,7 +64,8 @@ def setup():
     subprocess.run(pip + ["diffusers==0.36.0", "transformers==4.57.3", "accelerate==1.16.0",
                           "sentencepiece", "protobuf", "pillow", "numpy<2", "psutil", "opencv-python-headless<4.12",
                           "safetensors>=0.5", "huggingface-hub>=0.34,<1"], check=True)
-    subprocess.run([str(PYTHON), "smoke_ltx_compact.py"], check=True)
+    subprocess.run([str(PYTHON), "-I", "-m", "pip", "check"], check=True)
+    subprocess.run([str(PYTHON), "-Es", "smoke_ltx_compact.py"], check=True, env=isolated_env())
 
 
 def probe():
@@ -123,7 +151,7 @@ def benchmark(report, folder):
     spec.write_text(json.dumps(job, indent=2))
     start = time.monotonic()
     peak = 0
-    env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+    env = dict(isolated_env(), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
     with (folder / "local.log").open("w") as log:
         process = subprocess.Popen([sys.executable, "studio.py", "motion", "generate", str(spec),
                                     "--output", str(out)], stdout=log, stderr=log, env=env)
@@ -156,11 +184,13 @@ def main():
     parser.add_argument("--reviewed-licenses", action="store_true")
     args = parser.parse_args()
     os.chdir(BASE)
+    status = bootstrap(args.action)
+    if status is not None:
+        return status
     if args.action == "setup":
         setup()
-    if PYTHON.exists() and Path(sys.prefix).resolve() != ENV.resolve():
-        cmd = ["check"] if args.action == "setup" else sys.argv[1:]
-        return subprocess.call([str(PYTHON), __file__, *cmd])
+        args.action = "check"
+    print("Fixed model: compact-095 (LTX 0.9.5). Automatic selection covers the device only.")
     ROOT.mkdir(parents=True, exist_ok=True)
     os.environ.update(STUDIO_LTX_ROOT=str(ROOT), HF_HUB_DISABLE_TELEMETRY="1")
     folder = Path(tempfile.mkdtemp(prefix="ltx-report-", dir=BASE))

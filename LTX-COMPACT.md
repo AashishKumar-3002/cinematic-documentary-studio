@@ -6,7 +6,7 @@ Use python3 on macOS or py -3.12 on Windows in place of python below.
     python ltx_ready.py setup
     python ltx_ready.py check
 
-Setup installs Python dependencies into .venv-ltx and runs the offline miniature test.
+Setup installs Python dependencies into .venv-ltx-<version> and runs the offline miniature test.
 The Windows NVIDIA path selects PyTorch CUDA 12.6 when nvidia-smi is visible.
 Check the reported device before proceeding. A CPU result on a GPU machine needs investigation.
 Setup downloads packages only. Review the model terms first.
@@ -21,7 +21,7 @@ Install resolves both current revisions to commit IDs and records them in studio
 The default location is ~/.studio/ltx/compact-095. Set STUDIO_LTX_ROOT to the parent directory
 when calling studio.py directly. Use the same Python environment, model compact-095, int8 false,
 chunk 9 and device auto. The launcher supplies the root automatically. The basic route still
-supports regular bundles. Avoid committing .venv-ltx, ltx-report-* or model directories.
+supports regular bundles. Avoid committing .venv-ltx-<version>, ltx-report-* or model directories.
 
 The test uses unscaled E4M3FN T5-XXL weights from a separate repository. Compatibility and
 prompt fidelity with trained LTX remain experimental. This loader assumes matching T5 keys,
@@ -42,3 +42,8 @@ Offline tests after setup, using the environment's Python:
 
     python -m unittest test_ltx_ready
     python smoke_ltx_compact.py
+
+The launcher chooses a device for compact-095 only. It does not rank model families.
+On Python 3.13 it looks for python3.12 or python3.11 on PATH. Each supported
+version uses its own environment. Earlier .venv-ltx directories are left untouched.
+Setup checks package consistency before the miniature inference test.

@@ -56,3 +56,25 @@ class ReadyTest(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(ValueError, "timing"):
                             ready.benchmark(report, folder)
+
+
+class IsolationTest(unittest.TestCase):
+    def test_pythonpath_shadow(self):
+        import os
+        import subprocess
+        with TemporaryDirectory() as temp:
+            Path(temp, "studio_shadow_test.py").write_text("raise RuntimeError('global package')")
+            with patch.dict(os.environ, {"PYTHONPATH": temp, "PIP_TARGET": temp}):
+                env = ready.isolated_env()
+                self.assertNotIn("PYTHONPATH", env)
+                self.assertNotIn("PIP_TARGET", env)
+                subprocess.run([sys.executable, "-Es", "-c",
+                                "import importlib.util as u; assert u.find_spec('studio_shadow_test') is None"],
+                               env=env, check=True)
+
+    def test_relaunch(self):
+        with patch.object(ready.sys, "version_info", (3, 13)), \
+             patch.object(ready.shutil, "which", return_value="/other/python3.12"), \
+             patch.object(ready.subprocess, "call", return_value=0) as run:
+            self.assertEqual(ready.bootstrap("setup"), 0)
+            self.assertEqual(run.call_args.args[0][:2], ["/other/python3.12", "-Es"])
