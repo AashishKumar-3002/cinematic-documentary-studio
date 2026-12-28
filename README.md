@@ -2,6 +2,10 @@
 
 Rushes is the local creative workspace in this repository. Bring a chapter, script or idea, choose a studio, and prepare a production brief for your coding agent. Review the resulting cuts and keep timecoded feedback with the project. The browser also includes an image-sequence editor that exports silent WebM video.
 
+## Produce a video locally
+
+Run `python studio.py engines` to see available tools. The [offline production guide](docs/LOCAL_CUT.md) covers mixed footage, cutout animation, drawings, stills and sound across all director studios. Render the hardest shot first, then reuse unchanged takes across revisions. No provider account, usage meter or generation cap is built into this path.
+
 ## Launch Rushes
 
 Install Git and Python 3.11 or newer, then run these commands. On macOS or Linux, use `python3` if that is how your interpreter is installed.

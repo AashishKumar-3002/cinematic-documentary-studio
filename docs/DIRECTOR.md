@@ -66,7 +66,7 @@ python studio.py queue
 
 Validation can run offline. Export requires current script approval. It writes direction.csv, build/packets.json and build/review.html. The packets separate reference locks, first-frame composition, timed motion, exclusions, audio and edit. The review page lets you inspect planned frame ranges, jump to cues and compare a selected local video. Browser seeking is approximate. Verify critical frames in the actual decoded export. A passing check cannot establish performance, historical accuracy, licence coverage, visual continuity or editorial quality.
 
-Keep production.json authoritative for generated CSV columns. Manual CSV changes block regeneration until reconciled and moved aside. Final-cut submissions require a current export and include the plan and CSV in addition to the cut. Submit the actual cut and any other material needed for review. Changes to tracked review inputs make dependent decisions stale. Recheck other dependencies such as changed reference images manually. Old projects retain the original gate behavior.
+Keep production.json authoritative for generated CSV columns. Manual CSV changes block regeneration until reconciled and moved aside. Follow [Offline production](LOCAL_CUT.md) for the delivery settings, takes, proof and local assembly. Directed final cuts require a current export, reviewed takes and matching master. Older directed cuts without this evidence become stale. Projects without a director keep their existing gates.
 
 ## Spend effort where it changes the film
 
@@ -77,7 +77,7 @@ Keep production.json authoritative for generated CSV columns. Manual CSV changes
 | Titles, interfaces, graphs, maps | HyperFrames, Remotion or direct compositing with real text. | A specific unsupported plate or effect is essential. |
 | Editing and delivery | Work from approved takes, local FFmpeg, captions and sound checks. | Identify the exact missing capability before selecting another service. |
 
-Paid or hosted generation is optional. Before connecting, check consent to upload, account limits, current cost, access and the smallest viable test. Record a cap and stop conditions. Translate only the fields a selected backend actually supports. Save input references, model/version, seed when available, settings and accepted take IDs. Never assume local inference is available or equal in quality. No model downloads, authentication, credits or service calls are part of these commands.
+Use free local routes. If a tool is missing, identify a local alternative that preserves the action or report the gap. Never silently downgrade a shot to a hold. No generation service, account or model download is required for local assembly.
 
 ## Design references
 

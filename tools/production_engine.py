@@ -79,6 +79,9 @@ def gate_status(folder, manifest):
             unchanged = fingerprint(folder, entry['artifacts']) == entry['artifacts']
         except (FileNotFoundError, ValueError):
             unchanged = False
+        if gate == "final-cut" and "director" in manifest:
+            from tools.local_cut import RECEIPT
+            unchanged = unchanged and RECEIPT in entry["artifacts"]
         if not unchanged or not upstream_current:
             state = 'stale'
         statuses[gate] = {**entry, 'state': state}
@@ -96,6 +99,15 @@ def save_manifest(path, manifest):
         pending.replace(path)
     finally:
         pending.unlink(missing_ok=True)
+
+
+def check_export(folder, manifest, script):
+    info = manifest.get('director', {})
+    snapshot = fingerprint(folder, ['production.json', 'direction.csv'])
+    if (info.get('script_version') != script
+            or info.get('plan_sha256') != snapshot['production.json']
+            or info.get('direction_sha256') != snapshot['direction.csv']):
+        raise ValueError('Run shots --export for the current plan and approved script first.')
 
 
 def record_gate(root, slug, gate, action, version, artifacts, note):
@@ -118,13 +130,10 @@ def record_gate(root, slug, gate, action, version, artifacts, note):
             if gate == 'script':
                 artifacts = [*artifacts, 'brief.md', 'script.md']
             elif gate == 'final-cut':
-                info = manifest['director']
-                snapshot = fingerprint(folder, ['production.json', 'direction.csv'])
-                if (info.get('script_version') != statuses['script']['version']
-                        or info.get('plan_sha256') != snapshot['production.json']
-                        or info.get('direction_sha256') != snapshot['direction.csv']):
-                    raise ValueError('Run shots --export for the current plan and approved script first.')
-                artifacts = [*artifacts, *snapshot]
+                from tools.local_cut import final_artifacts
+                version_id = statuses['script']['version']
+                check_export(folder, manifest, version_id)
+                artifacts = [*artifacts, *final_artifacts(folder, version_id, artifacts)]
         for later in GATES[GATES.index(gate) + 1:]:
             later_entries = history.get(later, [])
             if later_entries and later_entries[-1]['state'] != 'stale':

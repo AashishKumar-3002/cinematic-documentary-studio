@@ -436,6 +436,7 @@ function attachPlayer(project, index) {
 }
 function preview(project) {
   const cuts = project.cuts || [];
+  const shotCount = cuts.filter(c => /^shot-\d+\.mp4$/.test(c.name)).length;
   const index = Math.max(0,cuts.findIndex(c=>c.url===preferredCuts.get(project.id)));
   const title = escapeText(project.title || project.id);
   const picker = cuts.length>1
@@ -470,7 +471,10 @@ function preview(project) {
       preview(project);
     };
   }
-  $('assignment').innerHTML = `<h3>Next task</h3><p>${escapeText(project.next_action || project.error || 'Set a task in the project.')}</p>
+  $('assignment').innerHTML = `${project.direction?.studio ? `<h3>Local production</h3>
+    <p>${shotCount} shot previews · ${cuts.some(c => c.name === 'master.mp4') ? 'Master available' : 'No assembled master'}</p>
+    <p>Check the plan with <code>python studio.py produce ${escapeText(project.id)} plan</code></p>` : ''}
+    <h3>Next task</h3><p>${escapeText(project.next_action || project.error || 'Set a task in the project.')}</p>
     <button class="textButton" data-project="${escapeText(project.id)}">Edit task ↗</button>`;
 }
 function selectProject(id) {
