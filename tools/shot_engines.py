@@ -16,8 +16,8 @@ from tools import engine_runtime
 
 ALL = ("hold", "motion", "performance")
 ROUTES = {"still": ("hold",), **dict.fromkeys(
-    ("clip", "frames", "layers", "puppet", "rig3d", "bloodshot", "blender", "hyperframes", "remotion", "threejs"), ALL)}
-EXTERNAL = set(ROUTES) - {"still", "clip", "frames", "layers", "puppet"}
+    ("ltx", "clip", "frames", "layers", "puppet", "rig3d", "bloodshot", "blender", "hyperframes", "remotion", "threejs"), ALL)}
+EXTERNAL = set(ROUTES) - {"ltx", "still", "clip", "frames", "layers", "puppet"}
 MIB = 1024 ** 2
 
 
@@ -71,7 +71,20 @@ def registry(root):
     for name, needs in ROUTES.items():
         runtime = tools.get(name, tools["ffmpeg"])
         reason = None
-        if name == "rig3d":
+        if name == "ltx":
+            runtime = sys.executable
+            missing = [p for p in ("torch", "diffusers", "transformers", "accelerate", "sentencepiece", "PIL")
+                       if not importlib.util.find_spec(p)]
+            if missing:
+                reason = "Missing optional LTX packages: " + ", ".join(missing)
+            else:
+                from tools.local_video_ai import inventory
+                try:
+                    if not any("error" not in row for row in inventory()):
+                        reason = "No compatible local LTX model. See motion models."
+                except (ValueError, OSError) as exc:
+                    reason = str(exc)
+        elif name == "rig3d":
             runtime = tools["blender"]
             if not runtime:
                 reason = "Install Blender to render procedural armatures."
