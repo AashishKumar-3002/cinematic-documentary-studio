@@ -60,3 +60,16 @@ python studio.py motion inbetween first.png last.png --cpu --output middle.png
 Bind expects an isolated static upright humanoid T-pose facing Blender -Y. Blender 4.3.2 was tested. The 18-bone template estimates joints from bounds and gives each vertex up to four weights. Check shoulders and hips in Pose Mode. This produces an editable rig only. It does not retarget the captured motion onto the GLB.
 
 Put rife-ncnn-vulkan with its local weights on PATH. Use equal-size images. The CPU option was tested on Linux. Omit it for the native default. Review generated frames for ghosting. Model files and executables are separate downloads. Check their licenses before distribution. Stable Video Diffusion remains an experimental, unverified option.
+
+## Phase 2.2 · Prepare artwork
+
+```sh
+python studio.py motion prepare source.png --model pose.task --classes selfie_multiclass_256x256.tflite --actor Sol --output parts
+python studio.py motion prepare parts/foreground.png --joints parts/joints.json --actor Sol --output revised
+```
+
+Use local MediaPipe Pose Landmarker and optional Selfie Multiclass 256×256 weights with the packages above. The pose model supplies a body mask for opaque images. The optional six-class model replaces that mask and exports separate hair, skin, face, clothing and accessory PNGs for editing. Limb separation uses distance to detected bones. One visible body with separated limbs works best.
+
+Check review.png and quality.json before passing parts/skins.json to preview. Both sides have distinct sprites. Reuse the same folder across shots. The fingerprint identifies the prepared pixels only. Edit joints.json using normalized x,y from the top left. With a pose model, partial overrides are allowed. Without it, provide the complete map and transparency. Eye and lip points are optional. Review face points manually on stylized characters.
+
+For small missing areas, add --repair mask.png to the second command with white holes on black at foreground resolution. OpenCV estimates nearby colors up to 10% of the foreground. It cannot infer unseen anatomy. Inspect repaired areas and fix the PNGs manually when needed.

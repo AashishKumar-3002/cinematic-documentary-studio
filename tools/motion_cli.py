@@ -30,13 +30,17 @@ def register(subs):
         command.add_argument("--fps", default="24")
         if task != "check":
             command.add_argument("--output", type=Path, required=True)
-    for task in ("split", "track", "sync", "bind"):
+    for task in ("prepare", "split", "track", "sync", "bind"):
         command = actions.add_parser(task)
         command.add_argument("source", type=Path)
         command.add_argument("--output", type=Path, required=True)
-        if task in ("split", "track"):
+        if task in ("prepare", "split", "track"):
             command.add_argument("--model", type=Path, required=task == "track")
             command.add_argument("--actor", default="Lead")
+        if task == "prepare":
+            command.add_argument("--classes", type=Path)
+            command.add_argument("--repair", type=Path)
+            command.add_argument("--joints", type=Path)
         if task == "track":
             command.add_argument("--fps", default="24")
     tween = actions.add_parser("inbetween", help="Generate one midpoint from two local drawings via RIFE")
@@ -189,17 +193,24 @@ def execute(root, args):
             return dict(frames=len(frames), actors=list(frames[0]["actors"]), props=list(frames[0]["props"]))
     output = args.output.resolve()
     ext = {"capture": ".json", "bake": ".blend", "inbetween": ".png"}.get(args.task, ".mp4")
-    ext = {"split": "", "track": ".json", "sync": ".json", "bind": ".blend"}.get(args.task, ext)
+    ext = {"prepare": "", "split": "", "track": ".json", "sync": ".json", "bind": ".blend"}.get(
+        args.task, ext
+    )
     check(output.suffix.lower() == ext and not output.exists(), f"Choose a fresh {ext} output.")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         temp = Path(tmp)
         target = temp / ("result" + ext)
-        if args.task in ("split", "track", "sync", "bind"):
+        if args.task in ("prepare", "split", "track", "sync", "bind"):
             from tools import pose_capture
 
             check(args.source.is_file(), "Input file missing.")
-            if args.task == "split":
+            if args.task == "prepare":
+                from tools.prepare_actor import prepare
+
+                target.mkdir()
+                prepare(args, target)
+            elif args.task == "split":
                 target.mkdir()
                 pose_capture.split(args.source, args.model, target, args.actor)
             elif args.task == "track":

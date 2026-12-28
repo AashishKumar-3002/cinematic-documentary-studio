@@ -138,10 +138,14 @@ def draw(frame, cast, background, size, skins=None, objects=None):
         j, s, f = p["joints"], p["scale"], p["face"]
         if skins and name in skins:
             sprites = skins[name]
+
+            def part(key, far):
+                return sprites.get("far_" + key, sprites[key]) if far else sprites[key]
+
             for side in ("far", "near"):
-                segment(sprites["thigh"], j[side + "Hip"], j[side + "Knee"], f)
-                segment(sprites["shin"], j[side + "Knee"], j[side + "Foot"], f)
-                tile(sprites["foot"], j[side + "Foot"], 35 * s, face=f)
+                segment(part("thigh", side == "far"), j[side + "Hip"], j[side + "Knee"], f)
+                segment(part("shin", side == "far"), j[side + "Knee"], j[side + "Foot"], f)
+                tile(part("foot", side == "far"), j[side + "Foot"], 35 * s, face=f)
             for elbow, wrist in (("rear", "back"), ("elbow", "hand")):
                 if wrist == "hand":
                     segment(sprites["torso"], j["shoulder"], j["hip"], f)
@@ -149,9 +153,9 @@ def draw(frame, cast, background, size, skins=None, objects=None):
                     if p["blink"] >= 0.5 and "viseme" in p and "mouth_" + p["viseme"] in sprites:
                         head = "mouth_" + p["viseme"]
                     tile(sprites.get(head, sprites["head"]), j["head"], 146 * s, face=f)
-                segment(sprites["arm"], j["shoulder"], j[elbow], f)
-                segment(sprites["forearm"], j[elbow], j[wrist], f)
-                custom_hands.append((sprites["hand"], j[wrist], s, f))
+                segment(part("arm", wrist == "back"), j["shoulder"], j[elbow], f)
+                segment(part("forearm", wrist == "back"), j[elbow], j[wrist], f)
+                custom_hands.append((part("hand", wrist == "back"), j[wrist], s, f))
             continue
         skin = cast[name]
         primary, shade, light = (
