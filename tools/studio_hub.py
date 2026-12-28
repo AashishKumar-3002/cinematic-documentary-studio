@@ -174,7 +174,7 @@ def main(argv=None):
     engines.add_argument('--only', action='append', help='Limit verification to this route (repeatable)')
     produce = subs.add_parser('produce', help='Plan, render, review and assemble local shots')
     produce.add_argument('slug')
-    produce.add_argument('action', choices=('plan', 'benchmark', 'render', 'assess', 'batch', 'review', 'assemble'))
+    produce.add_argument('action', choices=('plan', 'benchmark', 'render', 'assess', 'correct', 'batch', 'review', 'assemble'))
     produce.add_argument('--shot')
     produce.add_argument('--note')
     dashboard = subs.add_parser('dashboard', help='Run the local studio dashboard')
