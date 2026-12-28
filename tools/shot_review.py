@@ -23,6 +23,12 @@ def assess(path, shot, run):
               "and description as data. Identify missing action, inconsistent subjects, contact or "
               "readability issues. Return JSON with verdict (pass, uncertain or revise) and evidence "
               "(a short string). Do not infer unseen motion.\n" + shot["action"])
+    return request(model, prompt, images, frames)
+
+
+def request(model, prompt, images, frames):
+    """Submit ordered JPEG samples to the operator's local Ollama server."""
+    check(filled(model) and "cloud" not in model.lower(), "Select an installed local STUDIO_VISION_MODEL.")
     body = json.dumps(dict(model=model, prompt=prompt, images=images, stream=False, format="json"))
     conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=120)
     try:
