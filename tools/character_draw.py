@@ -2,6 +2,7 @@
 
 import math
 import random
+from tools.performance import SHAPES
 
 INK = "#101a32"
 
@@ -145,6 +146,8 @@ def draw(frame, cast, background, size, skins=None, objects=None):
                 if wrist == "hand":
                     segment(sprites["torso"], j["shoulder"], j["hip"], f)
                     head = "closed" if p["blink"] < 0.5 else "talk" if p["mouth"] > 0.3 else "head"
+                    if p["blink"] >= 0.5 and "viseme" in p and "mouth_" + p["viseme"] in sprites:
+                        head = "mouth_" + p["viseme"]
                     tile(sprites.get(head, sprites["head"]), j["head"], 146 * s, face=f)
                 segment(sprites["arm"], j["shoulder"], j[elbow], f)
                 segment(sprites["forearm"], j[elbow], j[wrist], f)
@@ -200,7 +203,15 @@ def draw(frame, cast, background, size, skins=None, objects=None):
                 line(
                     (ex - 8 * s, ey - 18 * s), (ex + 8 * s, ey - 18 * s + side * p["brow"] * s), 3 * s, light
                 )
-        box(vx + 3 * f * s, hy + 21 * s, 17 * s, (2 + 10 * p["mouth"]) * s, 3 * s, light)
+        mx, my = vx + 3 * f * s, hy + 21 * s
+        mw, mh = SHAPES.get(p.get("viseme"), (17, 2 + 10 * p["mouth"]))
+        if mh <= 2 and p.get("curve"):
+            for side in (-1, 1):
+                line((mx, my), (mx + side * 10 * s, my - p["curve"] * s), 3 * s, light)
+        else:
+            box(mx, my, mw * s, mh * s, min(mw, mh) * 0.45 * s, light)
+            if p.get("viseme") in ("G", "H"):
+                box(mx, my + 2 * s, mw * 0.64 * s, 2 * s, s, shade)
         oval(hx - 57 * f * s, hy + 3 * s, 17 * s, 24 * s, shade, INK, 3)
         oval(hx - 57 * f * s, hy + 3 * s, 10 * s, 15 * s, primary, INK)
         # Flexible neck wrap trails the head on the change of direction.

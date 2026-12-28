@@ -70,7 +70,9 @@ def sources(shot):
     if route in ("puppet","rig3d"):
         voices = take.get("voices",{})
         check(isinstance(voices,dict), "Map actor IDs to WAV stems.")
-        names = [take.get("src"),take.get("cast"),*voices.values()]
+        speech = take.get("speech",{})
+        check(isinstance(speech,dict) and (route=="puppet" or not speech),"Speech cues need the puppet route.")
+        names = [take.get("src"),take.get("cast"),*voices.values(),*speech.values()]
         if route == "puppet":
             skins,objects = take.get("skins",{}),take.get("objects",{})
             check(isinstance(skins,dict) and isinstance(objects,dict),"Use named skins and objects.")

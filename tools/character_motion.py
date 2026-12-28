@@ -1,5 +1,6 @@
 """Screen-space character animation. Positive Y points down. All intervals include both ends."""
 
+from bisect import bisect_right
 import math
 import re
 import sys
@@ -7,17 +8,19 @@ import wave
 from array import array
 
 from tools.director import check, filled
+from tools import performance
 
 
 def sample(keys, t):
     if t <= keys[0][0]:
         return keys[0][1:]
-    for a, b in zip(keys, keys[1:]):
-        if t <= b[0]:
-            u = (t - a[0]) / (b[0] - a[0])
-            u = u * u * (3 - 2 * u)
-            return [x + (y - x) * u for x, y in zip(a[1:], b[1:])]
-    return keys[-1][1:]
+    if t >= keys[-1][0]:
+        return keys[-1][1:]
+    right = bisect_right(keys, t, key=lambda key: key[0])
+    a, b = keys[right-1], keys[right]
+    u = (t - a[0]) / (b[0] - a[0])
+    u = u * u * (3 - 2 * u)
+    return [x + (y - x) * u for x, y in zip(a[1:], b[1:])]
 
 
 def validate_keys(keys, n, width, label):
@@ -82,7 +85,7 @@ def preset(name, t):
             "back": [-27 - 47 * math.cos(p), 132],
             "shift": [0, 4 * math.sin(2 * p)],
         }
-    return {}
+    return performance.gesture(name, t)
 
 
 def footstep(t, side, stride):
@@ -96,9 +99,9 @@ def footstep(t, side, stride):
     ]
 
 
-def actor_pose(actor, t, n, scale, face, audio):
+def actor_pose(actor, t, n, scale, face, audio, cues):
     phase = t / max(1, n - 1)
-    defaults = preset(actor.get("motion"), phase)
+    defaults = preset(actor.get("motion"), phase) | cues
 
     def track(key, fallback, when=t):
         return sample(actor[key], when) if key in actor else defaults.get(key, fallback)
@@ -112,14 +115,14 @@ def actor_pose(actor, t, n, scale, face, audio):
         ox, oy = anchor or (x, ground)
         return [ox + face * scale * offset[0], oy + scale * offset[1]]
 
-    hip = local([dx * 0.45, -110 + dy])
-    shoulder = local([dx, -194 + dy])
+    hip = local(track("pelvis", [dx * 0.45, -110 + dy]))
+    shoulder = local(track("chest", [dx, -194 + dy]))
     head = local(track("head", [0, 0]), local([0, -75], shoulder))
     joints = dict(hip=hip, shoulder=shoulder, head=head)
     for side, sign in (("near", 1), ("far", -1)):
         shift = footstep(phase, side, 96) if walk else [0, 0]
         base = [x - face * scale * phase * 96, ground] if walk else [x, ground]
-        ankle = local([sign * 24 + shift[0], shift[1]], base)
+        ankle = local(track(side + "Foot", [sign * 24 + shift[0], shift[1]]), base)
         parent = local([sign * 14, 0], hip)
         joints[side + "Hip"] = parent
         joints[side + "Foot"] = ankle
@@ -127,14 +130,16 @@ def actor_pose(actor, t, n, scale, face, audio):
     joints["hand"] = local(track("hand", [54, 122]), shoulder)
     joints["back"] = local(track("back", [-50, 129]), shoulder)
     blink = min([1] + [abs(t - b) / 2 for b in actor.get("blink", [])])
+    lid, brow, curve, gaze = cues["expression"]
     return {
+        "curve": curve,
         "joints": joints,
         "scale": scale,
         "face": face,
-        "blink": blink,
-        "eyes": track("eyes", [2, 0]),
+        "blink": blink * lid,
+        "eyes": track("eyes", [2, gaze]),
         "mouth": audio[t] if audio else track("mouth", [0])[0],
-        "brow": track("brow", [0])[0],
+        "brow": track("brow", [brow])[0],
     }
 
 
@@ -157,10 +162,25 @@ def solve(scene, cast, n, voices=None):
         )
         scale, face = cast[name].get("scale", 1), actor.get("face", 1)
         check(type(scale) in (int, float) and 0.1 <= scale <= 6 and face in (-1, 1), "Invalid scale or face.")
-        check(actor.get("motion", "idle") in ("idle", "nod", "walk", "wave", "reach"), "Unknown motion.")
+        check(
+            actor.get("motion", "idle") in ("idle", "nod", "walk", "wave", "reach", *performance.GESTURES),
+            "Unknown motion.",
+        )
         check(isinstance(actor.get("origin"), list), "Missing actor origin.")
         validate_keys([[0, *actor["origin"]]], n, 2, "origin")
-        for key in ("shift", "head", "eyes", "hand", "back", "mouth", "brow"):
+        for key in (
+            "shift",
+            "head",
+            "eyes",
+            "hand",
+            "back",
+            "mouth",
+            "brow",
+            "pelvis",
+            "chest",
+            "nearFoot",
+            "farFoot",
+        ):
             if key in actor:
                 validate_keys(actor[key], n, 1 if key in ("mouth", "brow") else 2, key)
         check(
@@ -168,8 +188,9 @@ def solve(scene, cast, n, voices=None):
             and all(type(v) is int and 0 <= v < n for v in actor.get("blink", [])),
             "Invalid blink.",
         )
+        schedule = performance.timeline(actor, n)
         for t, f in enumerate(frames):
-            f["actors"][name] = actor_pose(actor, t, n, scale, face, (voices or {}).get(name))
+            f["actors"][name] = actor_pose(actor, t, n, scale, face, (voices or {}).get(name), schedule[t])
     occupied = set()
     for key, prop in props.items():
         check(isinstance(prop, dict), "Expected a prop object.")
@@ -241,7 +262,13 @@ def load_take(folder, take, count, fps):
         and take.get("objects", {}).keys() <= scene.get("props", {}).keys(),
         "Skin and object IDs must match the scene.",
     )
-    return solve(scene, cast, count, voices), cast
+    frames = solve(scene, cast, count, voices)
+    for name, path in take.get("speech", {}).items():
+        check(name in scene["actors"], "Unknown speaker.")
+        for f, shape in zip(frames, performance.visemes(read(inside(folder, path)), count, fps)):
+            f["actors"][name]["viseme"] = shape
+            f["actors"][name]["mouth"] = (performance.SHAPES[shape][1] - 2) / 14
+    return frames, cast
 
 
 def bake(folder, take, count, fps, size, blender, temp):

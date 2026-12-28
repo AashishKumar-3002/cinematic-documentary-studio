@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import sys
 import shutil
 import tempfile
 from fractions import Fraction
@@ -19,13 +20,27 @@ def register(subs):
     actions = parser.add_subparsers(dest="task", required=True)
     for task in ("preview", "bake", "check"):
         command = actions.add_parser(task)
+        command.add_argument("--skins", type=Path)
+        command.add_argument("--speaker")
+        command.add_argument("--cues", type=Path)
+        command.add_argument("--audio", type=Path)
         command.add_argument("--scene", type=Path, default=DEMO / "pass.json")
         command.add_argument("--cast", type=Path, default=DEMO / "cast.json")
         command.add_argument("--count", type=int, default=144)
         command.add_argument("--fps", default="24")
         if task != "check":
             command.add_argument("--output", type=Path, required=True)
+    for task in ("split", "track", "sync", "bind"):
+        command = actions.add_parser(task)
+        command.add_argument("source", type=Path)
+        command.add_argument("--output", type=Path, required=True)
+        if task in ("split", "track"):
+            command.add_argument("--model", type=Path, required=task == "track")
+            command.add_argument("--actor", default="Lead")
+        if task == "track":
+            command.add_argument("--fps", default="24")
     tween = actions.add_parser("inbetween", help="Generate one midpoint from two local drawings via RIFE")
+    tween.add_argument("--cpu", action="store_true")
     tween.add_argument("first", type=Path)
     tween.add_argument("last", type=Path)
     tween.add_argument("--output", type=Path, required=True)
@@ -137,6 +152,36 @@ def execute(root, args):
             src=args.scene.name,
             cast=args.cast.resolve().relative_to(folder).as_posix(),
         )
+        if args.skins:
+            check(args.task != "bake", "Skins are for 2D renders.")
+            parent = args.skins.resolve().parent
+            check(parent.is_relative_to(folder), "Keep skins in the scene folder.")
+            manifest = json.loads(args.skins.read_text(encoding="utf8"))
+            check(
+                isinstance(manifest, dict)
+                and all(
+                    isinstance(parts, dict) and all(isinstance(v, str) for v in parts.values())
+                    for parts in manifest.values()
+                ),
+                "Invalid skin manifest.",
+            )
+            take["skins"] = {
+                name: {
+                    part: local_cut.inside(parent, path).relative_to(folder).as_posix()
+                    for part, path in parts.items()
+                }
+                for name, parts in manifest.items()
+            }
+            local_cut.sources({"id": "preview", "take": take})
+        check(bool(args.speaker) == bool(args.cues), "Pair --speaker with --cues.")
+        if args.cues:
+            check(
+                args.speaker and args.cues.resolve().is_relative_to(folder),
+                "Provide --speaker and keep cues beside the scene.",
+            )
+            take["speech"] = {args.speaker: args.cues.resolve().relative_to(folder).as_posix()}
+        check(not args.audio or args.task == "preview", "Audio mixing is available in preview.")
+        check(not args.cues or args.task != "bake", "Speech shapes are supported by 2D rendering.")
         fps = rate(args.fps)
         check(args.count > 0, "Choose a positive frame count.")
         if args.task == "check":
@@ -144,12 +189,56 @@ def execute(root, args):
             return dict(frames=len(frames), actors=list(frames[0]["actors"]), props=list(frames[0]["props"]))
     output = args.output.resolve()
     ext = {"capture": ".json", "bake": ".blend", "inbetween": ".png"}.get(args.task, ".mp4")
+    ext = {"split": "", "track": ".json", "sync": ".json", "bind": ".blend"}.get(args.task, ext)
     check(output.suffix.lower() == ext and not output.exists(), f"Choose a fresh {ext} output.")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         temp = Path(tmp)
         target = temp / ("result" + ext)
-        if args.task == "inbetween":
+        if args.task in ("split", "track", "sync", "bind"):
+            from tools import pose_capture
+
+            check(args.source.is_file(), "Input file missing.")
+            if args.task == "split":
+                target.mkdir()
+                pose_capture.split(args.source, args.model, target, args.actor)
+            elif args.task == "track":
+                scene = pose_capture.track(args.source, args.model, rate(args.fps), args.actor)
+                count = scene["actors"][args.actor]["pelvis"][-1][0] + 1
+                print(f"Use --count {count} for this scene.", file=sys.stderr)
+                character_motion.solve(scene, {args.actor: {}}, count)
+                target.write_text(json.dumps(scene, indent=2), encoding="utf8")
+            elif args.task == "sync":
+                from tools.performance import visemes
+
+                binary = shutil.which("rhubarb")
+                check(binary, "Install Rhubarb Lip Sync on PATH.")
+                shot_engines.invoke(
+                    [binary, "-r", "phonetic", "-f", "json", "-o", target, args.source.resolve()], temp
+                )
+                data = json.loads(target.read_text(encoding="utf8"))
+                visemes(data, 1, 24)
+                target.write_text(json.dumps({"mouthCues": data["mouthCues"]}, indent=2), encoding="utf8")
+            else:
+                check(args.source.suffix.lower() == ".glb", "Use a static GLB.")
+                blender = shot_engines.registry(root)["tools"]["blender"]
+                check(blender, "Install Blender.")
+                shot_engines.invoke(
+                    [
+                        blender,
+                        "-b",
+                        "--factory-startup",
+                        "--python-exit-code",
+                        "1",
+                        "-P",
+                        Path(__file__).with_name("bind_humanoid.py"),
+                        "--",
+                        args.source.resolve(),
+                        target,
+                    ],
+                    temp,
+                )
+        elif args.task == "inbetween":
             from PIL import Image
 
             binary = shutil.which("rife-ncnn-vulkan")
@@ -158,7 +247,16 @@ def execute(root, args):
                 size = left.size
                 check(size == right.size, "Use matching drawing sizes.")
             shot_engines.invoke(
-                [binary, "-0", args.first.resolve(), "-1", args.last.resolve(), "-o", target],
+                [
+                    binary,
+                    *(["-g", "-1"] if args.cpu else []),
+                    "-0",
+                    args.first.resolve(),
+                    "-1",
+                    args.last.resolve(),
+                    "-o",
+                    target,
+                ],
                 Path(binary).resolve().parent,
             )
             with Image.open(target) as frame:
@@ -199,6 +297,31 @@ def execute(root, args):
             target, _ = local_cut.render(
                 folder, {"in": 0, "out": args.count, "take": take}, {"size": [1280, 720]}, fps, temp
             )
+            if args.audio:
+                local_cut.run(
+                    "ffmpeg",
+                    "-i",
+                    target,
+                    "-protocol_whitelist",
+                    "file",
+                    "-i",
+                    args.audio.resolve(),
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "1:a:0",
+                    "-c:v",
+                    "copy",
+                    "-c:a",
+                    "aac",
+                    "-af",
+                    "apad",
+                    "-t",
+                    str(float(args.count / fps)),
+                    temp / "speech.mp4",
+                )
+                target = temp / "speech.mp4"
+                local_cut.verify(target, fps, args.count, True, True)
         else:
             blender = shot_engines.registry(root)["tools"]["blender"]
             check(blender, "Blender unavailable.")
