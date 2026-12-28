@@ -41,6 +41,8 @@ def metadata(name, digest=False):
 
 def inspect_directory(directory, name, digest):
     index = json.loads((directory / "model_index.json").read_text(encoding="utf8"))
+    if isinstance(index, dict) and index.get("tokenizer") == ["transformers", "T5Tokenizer"]:
+        index = dict(index, tokenizer=COMPONENTS["tokenizer"])
     check(
         isinstance(index, dict) and all(index.get(k) == v for k, v in COMPONENTS.items()),
         "Expected standard LTX Diffusers components.",
@@ -147,14 +149,25 @@ def load_model(take, info, low_memory):
         if device == "cpu"
         else torch.bfloat16 if device == "cuda" and torch.cuda.is_bf16_supported() else torch.float16
     )
-    if free is not None and device in ("cpu", "mps"):
+    directory = model_root() / info["name"]
+    compact = (directory / "studio-compact.json").is_file()
+    options = {}
+    if compact:
+        from tools.ltx_compact import encode, require_memory
+        check(not take.get("int8"), "The compact encoder already uses FP8 storage.")
+        require_memory(device)
+        prompts = encode(directory, take, dtype)
+        options.update(text_encoder=None, tokenizer=None)
+    elif free is not None and device in ("cpu", "mps"):
         check(
             info["bytes"] < free * 1048576 * 0.85,
             "Model on disk exceeds the host memory budget. Select a smaller candidate.",
         )
     pipe = LTXConditionPipeline.from_pretrained(
-        str(model_root() / info["name"]), local_files_only=True, use_safetensors=True, torch_dtype=dtype
+        str(model_root() / info["name"]), local_files_only=True, use_safetensors=True, torch_dtype=dtype, **options
     )
+    if compact:
+        pipe.studio_prompts = {k: v.to(device) for k, v in prompts.items()}
     pipe.vae.enable_tiling()
     if take.get("int8"):
         torch.ao.quantization.quantize_dynamic(
@@ -165,7 +178,7 @@ def load_model(take, info, low_memory):
             "INT8 conversion failed.",
         )
     if device == "cuda":
-        if low_memory:
+        if low_memory or compact:
             pipe.enable_sequential_cpu_offload()
         else:
             pipe.enable_model_cpu_offload()
@@ -220,8 +233,9 @@ def infer(take, info, folder, temp, size, count, fps, low_memory):
         seed = take.get("seed", 0) + start
         with torch.inference_mode():
             result = pipe(
-                prompt=take["prompt"],
-                negative_prompt=take.get("negative", ""),
+                **getattr(pipe, "studio_prompts", dict(
+                    prompt=take["prompt"], negative_prompt=take.get("negative", "")
+                )),
                 conditions=conditions or None,
                 width=size[0],
                 height=size[1],
@@ -337,7 +351,7 @@ def install(name, repo, revision, license_name):
     check(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name), "Use a simple local name.")
     check(re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", repo), "Use owner/repository.")
     check(re.fullmatch(r"[a-f0-9]{40}", revision), "Pin the full model commit SHA.")
-    check(license_name in ("LICENSE", "LICENSE.md", "LICENSE.txt"), "Choose a supported licence filename.")
+    check(license_name in ("LICENSE", "LICENSE.md", "LICENSE.txt", "ltx-video-2b-v0.9.5.license.txt"), "Choose a supported licence filename.")
     root = model_root()
     target = root / name
     check(not target.exists(), "Model already installed. Use a new name.")

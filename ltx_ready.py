@@ -1,0 +1,191 @@
+"""Run from the studio root. Only setup and install use the network."""
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import venv
+
+from tools.ltx_compact import blockers
+
+BASE = Path(__file__).resolve().parent
+ROOT = Path(os.environ.get("STUDIO_LTX_ROOT", "~/.studio/ltx")).expanduser().resolve()
+ENV = BASE / ".venv-ltx"
+PYTHON = ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+MODEL = "compact-095"
+VIDEO = "Lightricks/LTX-Video-0.9.5"
+TEXT = "comfyanonymous/flux_text_encoders"
+FP8 = "t5xxl_fp8_e4m3fn.safetensors"
+LICENSE = "ltx-video-2b-v0.9.5.license.txt"
+
+
+def setup():
+    if not PYTHON.exists():
+        venv.create(ENV, with_pip=True)
+    pip = [str(PYTHON), "-m", "pip", "install"]
+    index = []
+    if os.name == "nt" and shutil.which("nvidia-smi"):
+        index = ["--index-url", "https://download.pytorch.org/whl/cu126"]
+    elif sys.platform.startswith("linux") and not shutil.which("nvidia-smi"):
+        index = ["--index-url", "https://download.pytorch.org/whl/cpu"]
+    subprocess.run(pip + ["torch==2.8.0"] + index, check=True)
+    subprocess.run(pip + ["diffusers==0.36.0", "transformers==4.57.3", "accelerate==1.16.0",
+                          "sentencepiece", "protobuf", "pillow", "numpy<2", "psutil", "opencv-python-headless<4.12",
+                          "safetensors>=0.5", "huggingface-hub>=0.34,<1"], check=True)
+    subprocess.run([str(PYTHON), "smoke_ltx_compact.py"], check=True)
+
+
+def probe():
+    import psutil
+    import torch
+
+    ram = psutil.virtual_memory()
+    device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    gpu = torch.cuda.mem_get_info()[0] >> 20 if device == "cuda" else None
+    disk = shutil.disk_usage(ROOT).free >> 20
+    installed = (ROOT / MODEL / "studio-compact.json").is_file()
+    issues = blockers(device, ram.available >> 20, None if installed else disk, gpu)
+    for name in ("ffmpeg", "ffprobe"):
+        if not shutil.which(name):
+            issues.append(f"Install {name} on PATH")
+    return dict(os=platform.system(), arch=platform.machine(), python=platform.python_version(),
+                torch=str(torch.__version__), device=device, ram_mib=ram.total >> 20,
+                available_mib=ram.available >> 20, cuda_free_mib=gpu, disk_free_mib=disk,
+                installed=installed, blockers=issues)
+
+
+def wanted(name):
+    if name in ("model_index.json", LICENSE, "text_encoder/config.json"):
+        return True
+    parts = name.split("/")
+    return (len(parts) == 2 and parts[0] in ("scheduler", "transformer", "vae", "tokenizer")
+            and name.endswith((".json", ".model", ".txt", ".safetensors")))
+
+
+def install():
+    from huggingface_hub import HfApi, hf_hub_download
+    from tools.local_video_ai import inspect_directory
+    from tools.ltx_compact import encode
+    import torch
+
+    target = ROOT / MODEL
+    if target.exists():
+        raise ValueError("Model directory already exists. Refusing to overwrite.")
+    api = HfApi()
+    revisions = {}
+    files = []
+    for repo in (VIDEO, TEXT):
+        info = api.model_info(repo, files_metadata=True)
+        revisions[repo] = info.sha
+        for item in info.siblings:
+            name = item.rfilename
+            if (wanted(name) if repo == VIDEO else name == FP8):
+                if not item.size or ".." in name or "\\" in name:
+                    raise ValueError("Unexpected Hub metadata")
+                files.append((repo, name, item.size))
+    required = sum(size for _, _, size in files)
+    if required + (3 << 30) > shutil.disk_usage(ROOT).free:
+        raise ValueError("Insufficient space for selected files and staging")
+    if not {LICENSE, FP8, "model_index.json"}.issubset({n for _, n, _ in files}):
+        raise ValueError("Unexpected upstream bundle")
+    print("Resolved commits and download bytes", revisions, required, flush=True)
+    with tempfile.TemporaryDirectory(dir=ROOT, prefix=".ltx-") as temp:
+        stage = Path(temp) / "model"
+        for repo, name, size in sorted(files, key=lambda f: f[2]):
+            path = Path(hf_hub_download(repo_id=repo, filename=name, revision=revisions[repo],
+                                        local_dir=stage))
+            if path.stat().st_size != size:
+                raise ValueError("Incomplete download")
+        (stage / FP8).rename(stage / "text_encoder/compact.safetensors")
+        (stage / LICENSE).rename(stage / "LICENSE")
+        shutil.rmtree(stage / ".cache", ignore_errors=True)
+        (stage / "studio-compact.json").write_text(json.dumps(revisions))
+        inspect_directory(stage, MODEL, False)
+        encode(stage, {"prompt": "Warm light"}, torch.float32)
+        stage.rename(target)
+    return revisions
+
+
+def benchmark(report, folder):
+    import psutil
+    if not report["installed"]:
+        raise ValueError("Run install before benchmark")
+    out = folder / "render"
+    job = dict(size=[320, 192], fps="24", frames=9, take=dict(route="ltx", model=MODEL,
+               prompt="A red paper kite lifts in the wind above sunlit green hills, fixed camera.",
+               seed=42, steps=12, chunk=9, device=report["device"]))
+    spec = folder / "job.json"
+    spec.write_text(json.dumps(job, indent=2))
+    start = time.monotonic()
+    peak = 0
+    env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+    with (folder / "local.log").open("w") as log:
+        process = subprocess.Popen([sys.executable, "studio.py", "motion", "generate", str(spec),
+                                    "--output", str(out)], stdout=log, stderr=log, env=env)
+        while process.poll() is None:
+            try:
+                peak = max(peak, psutil.Process(process.pid).memory_info().rss)
+            except psutil.Error:
+                pass
+            time.sleep(.15)
+    report.update(seconds=round(time.monotonic()-start, 3), sampled_parent_peak_mib=peak >> 20,
+                  exit_code=process.returncode)
+    if process.returncode or not (out / "generation.json").is_file():
+        raise ValueError("Generation failed. Inspect local.log locally.")
+    videos = list(out.glob("*.mp4"))
+    if len(videos) != 1:
+        raise ValueError("Expected one MP4")
+    stream = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-count_frames",
+        "-select_streams", "v:0", "-show_entries", "stream=width,height,nb_read_frames,avg_frame_rate",
+        "-of", "json", str(videos[0])]))["streams"][0]
+    report["stream"] = stream
+    from fractions import Fraction
+    if (stream["width"], stream["height"], int(stream["nb_read_frames"]),
+        Fraction(stream["avg_frame_rate"])) != (320, 192, 9, 24):
+        raise ValueError("Unexpected benchmark geometry or timing")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["setup", "check", "install", "benchmark"])
+    parser.add_argument("--reviewed-licenses", action="store_true")
+    args = parser.parse_args()
+    os.chdir(BASE)
+    if args.action == "setup":
+        setup()
+    if PYTHON.exists() and Path(sys.prefix).resolve() != ENV.resolve():
+        cmd = ["check"] if args.action == "setup" else sys.argv[1:]
+        return subprocess.call([str(PYTHON), __file__, *cmd])
+    ROOT.mkdir(parents=True, exist_ok=True)
+    os.environ.update(STUDIO_LTX_ROOT=str(ROOT), HF_HUB_DISABLE_TELEMETRY="1")
+    folder = Path(tempfile.mkdtemp(prefix="ltx-report-", dir=BASE))
+    report = {"action": args.action}
+    try:
+        report.update(probe())
+        if report["blockers"]:
+            raise ValueError("Preflight blocked")
+        if args.action == "install":
+            if not args.reviewed_licenses:
+                raise ValueError("Review both model licenses before --reviewed-licenses")
+            report["revisions"] = install()
+            report["installed"] = True
+        elif args.action == "benchmark":
+            benchmark(report, folder)
+        report["status"] = "passed"
+    except Exception as exc:
+        report.update(status="failed", error_type=type(exc).__name__)
+        print(str(exc), file=sys.stderr)
+    finally:
+        data = json.dumps(report, indent=2)
+        (folder / "report.json").write_text(data)
+        print(data, folder)
+    return int(report["status"] != "passed")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

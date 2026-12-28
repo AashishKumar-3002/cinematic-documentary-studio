@@ -1,0 +1,44 @@
+# Compact LTX experiment for PR 11
+
+Run from the studio checkout with Python 3.11 or 3.12 and FFmpeg plus FFprobe on PATH.
+Use python3 on macOS or py -3.12 on Windows in place of python below.
+
+    python ltx_ready.py setup
+    python ltx_ready.py check
+
+Setup installs Python dependencies into .venv-ltx and runs the offline miniature test.
+The Windows NVIDIA path selects PyTorch CUDA 12.6 when nvidia-smi is visible.
+Check the reported device before proceeding. A CPU result on a GPU machine needs investigation.
+Setup downloads packages only. Review the model terms first.
+
+- https://huggingface.co/Lightricks/LTX-Video-0.9.5/blob/main/ltx-video-2b-v0.9.5.license.txt
+- https://huggingface.co/comfyanonymous/flux_text_encoders
+
+    python ltx_ready.py install --reviewed-licenses
+    python ltx_ready.py benchmark
+
+Install resolves both current revisions to commit IDs and records them in studio-compact.json.
+The default location is ~/.studio/ltx/compact-095. Set STUDIO_LTX_ROOT to the parent directory
+when calling studio.py directly. Use the same Python environment, model compact-095, int8 false,
+chunk 9 and device auto. The launcher supplies the root automatically. The basic route still
+supports regular bundles. Avoid committing .venv-ltx, ltx-report-* or model directories.
+
+The test uses unscaled E4M3FN T5-XXL weights from a separate repository. Compatibility and
+prompt fidelity with trained LTX remain experimental. This loader assumes matching T5 keys,
+tokenizer and geometry. The CPU materializes one block in float32 at a time. Only prompt
+embeddings and masks survive text encoding. CUDA always uses sequential offload in compact
+mode. Metal uses the tiled video decoder with half precision and shared host memory.
+No alternate model is silently substituted. A failed model installation removes staging files.
+
+The RAM and disk thresholds are estimates for a 9-frame, 320x192, 24 fps probe.
+They do not guarantee inference will fit. Close memory-intensive apps if the check blocks.
+The output directory ltx-report-* contains report.json, the benchmark job, local.log and,
+on success, render/generated.mp4. Share only report.json for diagnosis. Logs can contain paths.
+Peak RSS is sampled for the generation subprocess only. It excludes dedicated video memory,
+child processes and the launcher. Time includes model inspection and encoding. The benchmark
+checks dimensions, decoded frames and FPS. Inspect the clip separately for artistic quality.
+
+Offline tests after setup, using the environment's Python:
+
+    python -m unittest test_ltx_ready
+    python smoke_ltx_compact.py
