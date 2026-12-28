@@ -1,4 +1,4 @@
-"""Run from the studio root. Only setup and install use the network."""
+"""Run from the studio root. Setup, install and explicitly authorized auto provisioning use the network."""
 import argparse
 import json
 import os
@@ -68,23 +68,30 @@ def setup():
     subprocess.run([str(PYTHON), "-Es", "smoke_ltx_compact.py"], check=True, env=isolated_env())
 
 
-def probe(model=MODEL):
-    import psutil
+def probe(model=MODEL, action="check", small=True):
     import torch
-
-    ram = psutil.virtual_memory()
+    from tools.ltx_resources import assess, snapshot
     device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
-    gpu = torch.cuda.mem_get_info()[0] >> 20 if device == "cuda" else None
     disk = shutil.disk_usage(ROOT).free >> 20
-    installed = (ROOT / model / "model_index.json").is_file()
-    issues = blockers(device, ram.available >> 20, None if installed else disk, gpu)
+    directory = ROOT / model
+    installed = (directory / "model_index.json").is_file()
+    mem = snapshot(device)
+    result = assess(directory, device, mem, small)
+    issues = result.pop("blockers")
     for name in ("ffmpeg", "ffprobe"):
         if not shutil.which(name):
             issues.append(f"Install {name} on PATH")
+    if disk < 512:
+        issues.append("Reserve 512 MiB for preview output")
+    setup_issues = [] if disk >= 18000 else ["Reserve 18000 MiB for installation"]
+    if mem["pressure"] == "critical":
+        setup_issues.append("Wait for memory pressure to drop before installation")
+    # A diagnostic check can succeed even if generation is currently unavailable.
+    blocked = setup_issues if action == "install" else [] if action == "check" else issues
     return dict(os=platform.system(), arch=platform.machine(), python=platform.python_version(),
-                torch=str(torch.__version__), device=device, ram_mib=ram.total >> 20,
-                available_mib=ram.available >> 20, cuda_free_mib=gpu, disk_free_mib=disk,
-                model=model, installed=installed, blockers=issues)
+                torch=str(torch.__version__), device=device, disk_free_mib=disk, **mem, **result,
+                model=model, installed=installed, blockers=blocked, install_blockers=setup_issues,
+                render_blockers=issues, render_ready=installed and not issues)
 
 
 def wanted(name):
@@ -98,8 +105,7 @@ def wanted(name):
 def install():
     from huggingface_hub import HfApi, hf_hub_download
     from tools.local_video_ai import inspect_directory
-    from tools.ltx_compact import encode
-    import torch
+
 
     target = ROOT / MODEL
     if target.exists():
@@ -134,7 +140,8 @@ def install():
         shutil.rmtree(stage / ".cache", ignore_errors=True)
         (stage / "studio-compact.json").write_text(json.dumps(revisions))
         inspect_directory(stage, MODEL, False)
-        encode(stage, {"prompt": "Warm light"}, torch.float32)
+        from tools.ltx_resources import weight_mib
+        weight_mib(stage, ["transformer", "vae", "text_encoder"], 2)
         stage.rename(target)
     return revisions
 
@@ -144,7 +151,7 @@ def benchmark(report, folder):
     if not report["installed"]:
         raise ValueError("Run install before benchmark")
     out = folder / "render"
-    job = dict(size=[320, 192], fps="24", frames=9, take=dict(route="ltx", model=report.get("model", MODEL),
+    job = dict(size=report.get("preview_size", [320, 192]), fps="24", frames=9, take=dict(route="ltx", model=report.get("model", MODEL),
                prompt="A red paper kite lifts in the wind above sunlit green hills, fixed camera.",
                seed=42, steps=12, chunk=9, device=report["device"]))
     spec = folder / "job.json"
@@ -174,19 +181,83 @@ def benchmark(report, folder):
     report["stream"] = stream
     from fractions import Fraction
     if (stream["width"], stream["height"], int(stream["nb_read_frames"]),
-        Fraction(stream["avg_frame_rate"])) != (320, 192, 9, 24):
+        Fraction(stream["avg_frame_rate"])) != (*job["size"], 9, 24):
         raise ValueError("Unexpected benchmark geometry or timing")
+
+
+def auto(report, folder, reviewed, refresh):
+    from tools import ltx_pin, local_video_ai
+    if not refresh and ltx_pin.pin_path(ROOT).is_file():
+        try:
+            selected, _ = local_video_ai.resolved_model({"model": "auto"})
+        except (ValueError, KeyError, OSError) as exc:
+            report["stale_pin"] = str(exc)
+        else:
+            size = json.loads(ltx_pin.pin_path(ROOT).read_text()).get("size", [320, 192])
+            report.update(probe(selected["model"], "generate", size == [256,160]))
+            report.update(reused=selected["model"], preview_size=size)
+            if report["blockers"]:
+                raise ValueError("Pinned preview temporarily blocked. Pin preserved.")
+            return
+    inventory = local_video_ai.inventory()
+    names = [item["name"] for item in inventory if "bytes" in item and item["name"] != "auto"]
+    report["skipped"] = [item["name"] for item in inventory if "error" in item]
+    if not names:
+        report.update(probe(MODEL, "install"))
+        if report["blockers"]:
+            raise ValueError("Installation blocked")
+        if not reviewed:
+            raise ValueError("No installed bundle. Read LTX-COMPACT.md before using --reviewed-licenses.")
+        if report["render_blockers"]:
+            raise ValueError("No eligible trial right now. No weights downloaded.")
+        report["revisions"] = install()
+        names = [MODEL]
+        report["installed"] = True
+    trials = report["trials"] = []
+    successes = []
+    for i, name in enumerate(names):
+        row = {"model": name}
+        trials.append(row)
+        trial = folder / f"trial-{i}"
+        try:
+            row.update(probe(name, "benchmark"))
+            if row["blockers"]:
+                continue
+            trial.mkdir()
+            benchmark(row, trial)
+            receipt = json.loads((trial / "render/generation.json").read_text(encoding="utf8"))
+            if receipt["model"]["name"] != name or receipt["job"]["size"] != row["preview_size"]:
+                raise ValueError("Benchmark receipt mismatch")
+            successes.append((row, trial, receipt))
+        except Exception as exc:
+            row["failure"] = str(exc)
+    if not successes:
+        raise ValueError("No successful benchmark. See trials in report.json. Pin unchanged.")
+    # Prefer the larger validated preview, then compare like-sized jobs by wall time.
+    for row, trial, receipt in sorted(successes, key=lambda x: (
+            -x[0]["preview_size"][0], x[0]["seconds"], x[0]["sampled_parent_peak_mib"])):
+        try:
+            winner = ltx_pin.save(ROOT, row, receipt, ltx_pin.runtime())
+        except (KeyError, ValueError) as exc:
+            row["failure"] = str(exc)
+            continue
+        report.update(pinned=winner, preview=str(trial.name + "/render/generated.mp4"))
+        return
+    raise ValueError("Invalid benchmark evidence. Pin unchanged.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["setup", "check", "install", "benchmark", "generate"])
+    parser.add_argument("action", choices=["setup", "check", "install", "benchmark", "generate", "auto"])
     parser.add_argument("--reviewed-licenses", action="store_true")
+    parser.add_argument("--refresh", action="store_true", help="Repeat auto benchmarks even with a valid pin")
     parser.add_argument("--pin", action="store_true", help="Save a successful benchmark as the local default")
     parser.add_argument("--model", help="Installed LTX bundle to benchmark")
     parser.add_argument("--prompt", help="Generate a preview using the saved default")
     args = parser.parse_args()
     import re
+    if args.refresh and args.action != "auto":
+        parser.error("--refresh requires auto")
     if (args.pin or args.model is not None) and args.action != "benchmark":
         parser.error("--model and --pin require benchmark")
     if args.model is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.model):
@@ -207,20 +278,31 @@ def main():
     report = {"action": args.action}
     try:
         from tools import ltx_pin
+        if args.action == "auto":
+            report["hardware"] = ltx_pin.runtime()
+            auto(report, folder, args.reviewed_licenses, args.refresh)
+            report["status"] = "passed"
+            return 0
         model = args.model or MODEL
         if args.action == "generate":
             selected, _ = ltx_pin.resolve(ROOT, {})
             model = selected["model"]
-        report.update(probe(model))
-        if args.action == "check" and (ROOT / ".ltx-pin.json").is_file():
-            report["saved_default"] = json.loads((ROOT / ".ltx-pin.json").read_text())["model"]
+        pinned_size = [320, 192]
+        if args.action == "generate":
+            pinned_size = json.loads(ltx_pin.pin_path(ROOT).read_text()).get("size", pinned_size)
+        report["hardware"] = ltx_pin.runtime()
+        report.update(probe(model, args.action, args.action != "generate" or pinned_size == [256, 160]))
+        if args.action == "generate":
+            report["preview_size"] = pinned_size
+        if args.action == "check" and ltx_pin.pin_path(ROOT).is_file():
+            report["saved_default"] = json.loads(ltx_pin.pin_path(ROOT).read_text())["model"]
         if report["blockers"]:
             raise ValueError("Preflight blocked")
         if args.action == "install":
             if not args.reviewed_licenses:
                 raise ValueError("Review both model licenses before --reviewed-licenses")
             report["revisions"] = install()
-            report["installed"] = True
+            report.update(probe(MODEL, "check"))
         elif args.action == "benchmark":
             benchmark(report, folder)
             if args.pin:
@@ -229,7 +311,7 @@ def main():
         elif args.action == "generate":
             from tools.local_video_ai import standalone
             spec = folder / "job.json"
-            spec.write_text(json.dumps(dict(size=[320, 192], fps="24", frames=9,
+            spec.write_text(json.dumps(dict(size=pinned_size, fps="24", frames=9,
                 take=dict(route="ltx", prompt=args.prompt))))
             result = standalone(spec, folder / "render")
             report["seconds"] = result["seconds"]

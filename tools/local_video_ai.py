@@ -123,7 +123,7 @@ def schedule(count, chunk):
         start = stop - 1
 
 
-def load_model(take, info, low_memory):
+def load_model(take, info, low_memory, small=False):
     os.environ.update(HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", TRANSFORMERS_OFFLINE="1")
     import torch
     from diffusers import LTXConditionPipeline
@@ -153,10 +153,12 @@ def load_model(take, info, low_memory):
     compact = (directory / "studio-compact.json").is_file()
     options = {}
     if compact:
-        from tools.ltx_compact import encode, require_memory
+        from tools.ltx_compact import encode
+        from tools.ltx_resources import guard
         check(not take.get("int8"), "The compact encoder already uses FP8 storage.")
-        require_memory(device)
+        guard(directory, device, small)
         prompts = encode(directory, take, dtype)
+        guard(directory, device, small)
         options.update(text_encoder=None, tokenizer=None)
     elif free is not None and device in ("cpu", "mps"):
         check(
@@ -188,7 +190,8 @@ def load_model(take, info, low_memory):
 
 
 def infer(take, info, folder, temp, size, count, fps, low_memory):
-    pipe, device = load_model(take, info, low_memory)
+    small = size[0] <= 256 and size[1] <= 160 and count <= 9 and not inputs(take)
+    pipe, device = load_model(take, info, low_memory, small)
     import torch
     from PIL import Image, ImageOps
     from diffusers.pipelines.ltx.pipeline_ltx_condition import LTXVideoCondition

@@ -3,13 +3,11 @@ import gc
 
 
 def blockers(device, available, disk=None, gpu=None):
-    # Conservative admission policy for the 320x192, 9-frame smoke test only.
-    issues = []
-    minimum = {"cpu": 11500, "mps": 8200, "cuda": 6600}[device]
-    if available < minimum:
-        issues.append(f"Need {minimum} MiB available host memory ({minimum - available} MiB more)")
-    if gpu is not None and gpu < 2400:
-        issues.append("Free at least 2400 MiB of CUDA memory")
+    """Conservative fallback for callers without pressure or weight information."""
+    from tools.ltx_resources import plan
+    mem = dict(available_mib=available, kernel_available_mib=None, pressure="unknown",
+               cuda_free_mib=gpu or 0)
+    issues = plan(device, mem, 8192 if device == "cpu" else 4096, True)["blockers"]
     if disk is not None and disk < 18000:
         issues.append("Reserve 18000 MiB for compact installation and staging")
     return issues
