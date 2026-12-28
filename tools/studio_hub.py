@@ -161,6 +161,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest='command', required=True)
     director.register(subs, FORMATS)
+    from tools import motion_cli
+    motion_cli.register(subs)
     engines = subs.add_parser('engines', help='Check offline render routes and dependencies')
     mode = engines.add_mutually_exclusive_group()
     for flag, desc in [('discover', 'Find installed engines and report versions'),
@@ -210,7 +212,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         data = catalog()
-        if args.command == 'engines' or (args.command == 'doctor' and args.deep):
+        if args.command == 'motion':
+            print(json.dumps(motion_cli.execute(ROOT, args), indent=2))
+        elif args.command == 'engines' or (args.command == 'doctor' and args.deep):
             from tools import engine_runtime, engine_checks, local_cut
             if args.command == 'doctor':
                 director.library(ROOT)

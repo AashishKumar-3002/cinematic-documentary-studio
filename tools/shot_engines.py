@@ -16,8 +16,8 @@ from tools import engine_runtime
 
 ALL = ("hold", "motion", "performance")
 ROUTES = {"still": ("hold",), **dict.fromkeys(
-    ("clip", "frames", "layers", "bloodshot", "blender", "hyperframes", "remotion", "threejs"), ALL)}
-EXTERNAL = set(ROUTES) - {"still", "clip", "frames", "layers"}
+    ("clip", "frames", "layers", "puppet", "rig3d", "bloodshot", "blender", "hyperframes", "remotion", "threejs"), ALL)}
+EXTERNAL = set(ROUTES) - {"still", "clip", "frames", "layers", "puppet"}
 MIB = 1024 ** 2
 
 
@@ -71,7 +71,11 @@ def registry(root):
     for name, needs in ROUTES.items():
         runtime = tools.get(name, tools["ffmpeg"])
         reason = None
-        if name == "layers":
+        if name == "rig3d":
+            runtime = tools["blender"]
+            if not runtime:
+                reason = "Install Blender to render procedural armatures."
+        elif name in ("layers", "puppet"):
             runtime = sys.executable if importlib.util.find_spec("PIL") else None
             if not runtime:
                 reason = "Install Pillow into the active Python environment."
@@ -186,6 +190,11 @@ def external(take, folder, temp, runtime, count, fps, run, tools, size):
     src = (folder / take["src"]).resolve()
     out = temp / "external.mp4"
     name = take["route"]
+    if name == "rig3d":
+        from tools.character_motion import bake
+        src = bake(folder, take, count, fps, size, runtime, temp)
+        take = {"route":"blender"}
+        name = "blender"
     env = dict(os.environ, DO_NOT_TRACK="1", HYPERFRAMES_NO_TELEMETRY="1",
                HYPERFRAMES_NO_UPDATE_CHECK="1", PUPPETEER_SKIP_DOWNLOAD="true")
     if name == "bloodshot" and runtime == tools["bloodshot_launcher"]:

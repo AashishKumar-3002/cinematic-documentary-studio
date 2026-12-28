@@ -67,7 +67,21 @@ def settings(plan):
 def sources(shot):
     take = shot["take"]
     route = take["route"]
-    if route == "layers":
+    if route in ("puppet","rig3d"):
+        voices = take.get("voices",{})
+        check(isinstance(voices,dict), "Map actor IDs to WAV stems.")
+        names = [take.get("src"),take.get("cast"),*voices.values()]
+        if route == "puppet":
+            skins,objects = take.get("skins",{}),take.get("objects",{})
+            check(isinstance(skins,dict) and isinstance(objects,dict),"Use named skins and objects.")
+            for parts in skins.values():
+                required = {"head","torso","arm","forearm","hand","thigh","shin","foot"}
+                check(isinstance(parts,dict) and required <= parts.keys(),"Incomplete puppet skin.")
+                names.extend(parts.values())
+            names.extend(objects.values())
+            if "background" in take:
+                names.append(take["background"])
+    elif route == "layers":
         layers = take.get("layers")
         check(isinstance(layers, list) and layers and all(isinstance(x, dict) for x in layers),
               "Supply layers in back-to-front order.")
@@ -162,8 +176,13 @@ def render(folder, shot, cfg, fps, temp, external=None):
     count = shot["out"] - shot["in"]
     route = take["route"]
     w, h = cfg["size"]
-    if route in ("layers", "frames"):
-        if route == "layers":
+    if route in ("layers", "frames", "puppet"):
+        if route == "puppet":
+            from tools.character_motion import load_take
+            from tools.character_draw import render_sequence
+            frames,cast = load_take(folder,take,count,fps)
+            render_sequence(frames,cast,temp,(w,h),folder,take)
+        elif route == "layers":
             draw(folder, take["layers"], (w, h), count, temp)
         else:
             for i, name in enumerate(take["frames"]):
