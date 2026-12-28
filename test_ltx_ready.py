@@ -78,3 +78,40 @@ class IsolationTest(unittest.TestCase):
              patch.object(ready.subprocess, "call", return_value=0) as run:
             self.assertEqual(ready.bootstrap("setup"), 0)
             self.assertEqual(run.call_args.args[0][:2], ["/other/python3.12", "-Es"])
+
+
+class PinTests(unittest.TestCase):
+    def setUp(self):
+        from tools import ltx_pin
+        self.api = ltx_pin
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.system = dict(device="mps", gpu="M4")
+        self.receipt = dict(model=dict(name="compact-095", sha256="abc"), device="mps",
+            job=dict(size=[320,192], frames=9, take=dict(model="compact-095", device="mps", steps=12, chunk=9)))
+        self.report = dict(exit_code=0, stream={"nb_read_frames":"9"}, seconds=21)
+        self.api.save(self.root, self.report, self.receipt, self.system)
+
+    def test_reuse(self):
+        with patch.object(self.api, "runtime", return_value=self.system):
+            for prompt in ["rain", "snow"]:
+                take, digest = self.api.resolve(self.root, dict(prompt=prompt))
+                self.assertEqual((take["model"], take["device"], take["prompt"], digest),
+                                 ("compact-095","mps",prompt,"abc"))
+
+    def test_failed_replacement(self):
+        before = (self.root/".ltx-pin.json").read_bytes()
+        with self.assertRaises(ValueError):
+            self.api.save(self.root, dict(self.report, exit_code=1), self.receipt, self.system)
+        self.assertEqual(before, (self.root/".ltx-pin.json").read_bytes())
+
+    def test_different_device(self):
+        with patch.object(self.api, "runtime", return_value=dict(device="cuda")):
+            with self.assertRaises(ValueError):
+                self.api.resolve(self.root, {"model":"auto"})
+            explicit = dict(model="other")
+            self.assertIs(self.api.resolve(self.root, explicit)[0], explicit)
+
+    def test_mac_shortfall(self):
+        self.assertIn("4768 MiB more", ready.blockers("mps",3432)[0])

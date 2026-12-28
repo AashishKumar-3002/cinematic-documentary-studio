@@ -47,3 +47,25 @@ The launcher chooses a device for compact-095 only. It does not rank model famil
 On Python 3.13 it looks for python3.12 or python3.11 on PATH. Each supported
 version uses its own environment. Earlier .venv-ltx directories are left untouched.
 Setup checks package consistency before the miniature inference test.
+
+## Benchmark once and reuse a local default
+
+After installation, run the following from this checkout.
+
+    python3.12 ltx_ready.py benchmark --pin
+    python3.12 ltx_ready.py generate --prompt "A paper kite climbs above a green hill"
+
+To test another installed compatible LTX bundle, run benchmark with --model NAME.
+Without --pin the existing choice stays unchanged. The installer still provisions
+compact-095 only. There is no automatic comparison across video model families.
+The benchmark tests technical execution at 320x192 for nine frames, 24 fps and
+12 steps. Inspect render/generated.mp4 before using this choice in a project.
+
+The pin is local to STUDIO_LTX_ROOT (default ~/.studio/ltx), in .ltx-pin.json.
+Use separate local roots per computer. In a production take with route ltx or a
+motion generate job, omit model or set it to auto to use the default. Named models
+override it. Run studio.py with the same virtual environment and STUDIO_LTX_ROOT.
+Explicit steps and chunk override the measured defaults. Bigger jobs may need more RAM.
+The studio verifies the bundle digest and runtime before reuse. A stale pin requires
+another successful benchmark. Free memory is checked at runtime and never pinned.
+The CLI check command reports current resources without running the benchmark.

@@ -94,7 +94,7 @@ def inventory():
 
 def inputs(take):
     check(filled(take.get("prompt")), "Missing generation prompt.")
-    check(filled(take.get("model")), "Choose an installed model.")
+    check("model" not in take or filled(take["model"]), "Choose an installed model.")
     for key, default, low, high in (
         ("seed", 0, 0, 2**31 - 1),
         ("steps", 30, 1, 200),
@@ -265,6 +265,15 @@ def infer(take, info, folder, temp, size, count, fps, low_memory):
     )
 
 
+def resolved_model(take):
+    from tools.ltx_pin import resolve
+    resolved, expected = resolve(model_root(), take)
+    info = metadata(resolved["model"], True)
+    if expected is not None:
+        check(info["sha256"] == expected, "Pinned weights changed. Run benchmark --pin again.")
+    return resolved, info
+
+
 def generate(folder, take, work, size, count, fps):
     inputs(take)
     check(type(count) is int and count >= 2, "Need at least two frames.")
@@ -277,7 +286,7 @@ def generate(folder, take, work, size, count, fps):
         "guide" not in take or count % 8 == 1 and count <= take.get("chunk", 81),
         "Guide requires a single 8k+1 chunk.",
     )
-    info = metadata(take["model"], True)
+    take, info = resolved_model(take)
     started = time.monotonic()
     for retry in (False, True):
         try:
@@ -300,7 +309,7 @@ def generate(folder, take, work, size, count, fps):
                     path,
                 )
                 local_cut.verify(path, fps, count, True)
-                return path, dict(metrics, model=info, seconds=round(time.monotonic() - started, 3))
+                return path, dict(metrics, model=info, resolved_take=take, seconds=round(time.monotonic() - started, 3))
         except (ImportError, AttributeError, TypeError, KeyError, NotImplementedError) as exc:
             raise ValueError(f"Check LTX dependencies and model compatibility: {exc}") from exc
         except (RuntimeError, MemoryError) as exc:

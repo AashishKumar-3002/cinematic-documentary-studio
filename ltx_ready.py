@@ -68,7 +68,7 @@ def setup():
     subprocess.run([str(PYTHON), "-Es", "smoke_ltx_compact.py"], check=True, env=isolated_env())
 
 
-def probe():
+def probe(model=MODEL):
     import psutil
     import torch
 
@@ -76,7 +76,7 @@ def probe():
     device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     gpu = torch.cuda.mem_get_info()[0] >> 20 if device == "cuda" else None
     disk = shutil.disk_usage(ROOT).free >> 20
-    installed = (ROOT / MODEL / "studio-compact.json").is_file()
+    installed = (ROOT / model / "model_index.json").is_file()
     issues = blockers(device, ram.available >> 20, None if installed else disk, gpu)
     for name in ("ffmpeg", "ffprobe"):
         if not shutil.which(name):
@@ -84,7 +84,7 @@ def probe():
     return dict(os=platform.system(), arch=platform.machine(), python=platform.python_version(),
                 torch=str(torch.__version__), device=device, ram_mib=ram.total >> 20,
                 available_mib=ram.available >> 20, cuda_free_mib=gpu, disk_free_mib=disk,
-                installed=installed, blockers=issues)
+                model=model, installed=installed, blockers=issues)
 
 
 def wanted(name):
@@ -144,7 +144,7 @@ def benchmark(report, folder):
     if not report["installed"]:
         raise ValueError("Run install before benchmark")
     out = folder / "render"
-    job = dict(size=[320, 192], fps="24", frames=9, take=dict(route="ltx", model=MODEL,
+    job = dict(size=[320, 192], fps="24", frames=9, take=dict(route="ltx", model=report.get("model", MODEL),
                prompt="A red paper kite lifts in the wind above sunlit green hills, fixed camera.",
                seed=42, steps=12, chunk=9, device=report["device"]))
     spec = folder / "job.json"
@@ -180,9 +180,19 @@ def benchmark(report, folder):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["setup", "check", "install", "benchmark"])
+    parser.add_argument("action", choices=["setup", "check", "install", "benchmark", "generate"])
     parser.add_argument("--reviewed-licenses", action="store_true")
+    parser.add_argument("--pin", action="store_true", help="Save a successful benchmark as the local default")
+    parser.add_argument("--model", help="Installed LTX bundle to benchmark")
+    parser.add_argument("--prompt", help="Generate a preview using the saved default")
     args = parser.parse_args()
+    import re
+    if (args.pin or args.model is not None) and args.action != "benchmark":
+        parser.error("--model and --pin require benchmark")
+    if args.model is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.model):
+        parser.error("Use a local model name")
+    if args.action == "generate" and not (args.prompt or "").strip():
+        parser.error("generate requires --prompt")
     os.chdir(BASE)
     status = bootstrap(args.action)
     if status is not None:
@@ -190,13 +200,20 @@ def main():
     if args.action == "setup":
         setup()
         args.action = "check"
-    print("Fixed model: compact-095 (LTX 0.9.5). Automatic selection covers the device only.")
+
     ROOT.mkdir(parents=True, exist_ok=True)
     os.environ.update(STUDIO_LTX_ROOT=str(ROOT), HF_HUB_DISABLE_TELEMETRY="1")
     folder = Path(tempfile.mkdtemp(prefix="ltx-report-", dir=BASE))
     report = {"action": args.action}
     try:
-        report.update(probe())
+        from tools import ltx_pin
+        model = args.model or MODEL
+        if args.action == "generate":
+            selected, _ = ltx_pin.resolve(ROOT, {})
+            model = selected["model"]
+        report.update(probe(model))
+        if args.action == "check" and (ROOT / ".ltx-pin.json").is_file():
+            report["saved_default"] = json.loads((ROOT / ".ltx-pin.json").read_text())["model"]
         if report["blockers"]:
             raise ValueError("Preflight blocked")
         if args.action == "install":
@@ -206,6 +223,17 @@ def main():
             report["installed"] = True
         elif args.action == "benchmark":
             benchmark(report, folder)
+            if args.pin:
+                receipt = json.loads((folder / "render/generation.json").read_text(encoding="utf8"))
+                report["pinned"] = ltx_pin.save(ROOT, report, receipt, ltx_pin.runtime())
+        elif args.action == "generate":
+            from tools.local_video_ai import standalone
+            spec = folder / "job.json"
+            spec.write_text(json.dumps(dict(size=[320, 192], fps="24", frames=9,
+                take=dict(route="ltx", prompt=args.prompt))))
+            result = standalone(spec, folder / "render")
+            report["seconds"] = result["seconds"]
+            print(result["video"])
         report["status"] = "passed"
     except Exception as exc:
         report.update(status="failed", error_type=type(exc).__name__)

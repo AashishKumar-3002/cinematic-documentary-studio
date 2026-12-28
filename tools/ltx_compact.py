@@ -7,7 +7,7 @@ def blockers(device, available, disk=None, gpu=None):
     issues = []
     minimum = {"cpu": 11500, "mps": 8200, "cuda": 6600}[device]
     if available < minimum:
-        issues.append(f"Free at least {minimum} MiB of host memory")
+        issues.append(f"Need {minimum} MiB available host memory ({minimum - available} MiB more)")
     if gpu is not None and gpu < 2400:
         issues.append("Free at least 2400 MiB of CUDA memory")
     if disk is not None and disk < 18000:

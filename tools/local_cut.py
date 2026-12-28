@@ -366,7 +366,10 @@ def record(folder, plan, shot, script, index=0):
     selected = choice(shot, index)["take"]
     if selected["route"] == "ltx":
         from tools import local_video_ai
-        context.append(local_video_ai.metadata(selected["model"], True)["sha256"])
+        resolved, info = local_video_ai.resolved_model(selected)
+        context.append(info["sha256"])
+        if resolved is not selected:
+            context.append(resolved)
     if config:
         context.append(config)
     digest = hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
