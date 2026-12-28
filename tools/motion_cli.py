@@ -64,6 +64,8 @@ def register(subs):
     for region in ("face", "background"):
         visual.add_argument("--" + region, type=float, nargs=4, metavar=("X", "Y", "W", "H"))
     visual.add_argument("--pose-model", type=Path)
+    visual.add_argument("--subjects", action="store_true", help="Run bundled MediaPipe Solutions detectors")
+    visual.add_argument("--locked-camera", action="store_true", help="Enable foot slide hints with --subjects")
     visual.add_argument("--vision", action="store_true")
     visual.add_argument("--intent", default="")
     pair = actions.add_parser("compare", help="Make a silent left/right motion comparison")
