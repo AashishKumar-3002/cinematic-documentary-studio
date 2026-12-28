@@ -167,3 +167,26 @@ aligned references when supplied. A style-only reference is measured separately.
 Read the model's evidence alongside the warnings. Null vision or pose fields mean
 that assessment was not run. Reports include frame samples and should stay private
 for sensitive material. Regeneration and final-cut decisions remain separate.
+
+### Optional subject and model checks
+
+For a separate Solutions environment install `mediapipe==0.10.21` (includes
+OpenCV contrib) and use `--subjects`. This uses bundled short-range face,
+single-body and hand models. Add `--locked-camera` for possible toe sliding.
+The JSON includes face boxes, headroom, horizontal offset, approximate shot
+size and coverage. Low foreground colour separation is a cue for inspection.
+Look-room uses nose position. Face, hair and wardrobe patches use relative
+texture and colour. Track IDs are greedy local associations with limited
+cross-cut matching, not verified identities. Occlusion, crowds, pose changes
+and stylized drawings can break tracking. A new label may mean a lost track.
+Body angles skip low visibility points and multiple detected faces.
+Finger stretch and foot sliding are projected geometry hints. Neither contact,
+missing digits nor physical correctness can be inferred reliably from them.
+
+With `--vision` and no explicit model (or `STUDIO_VISION_MODEL=auto`), query
+the local Ollama inventory. Try up to three small installed vision models,
+filtering by estimated host memory and skipping remote entries. Explicit model
+selection pins one trusted local model. Use a local-only Ollama configuration.
+Review checks structured defect frame IDs and confidence ranges. Confidence
+is model-reported, not calibrated. Invalid responses trigger another candidate.
+When none succeeds the result is uncertain. Always inspect the samples.
