@@ -1,38 +1,30 @@
 """Offline shot renderer and conform for directed projects. No provider or job queue."""
 from fractions import Fraction
 import hashlib
-import importlib.util
+import time
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import shutil
 import tempfile
 
-from tools import director, production_engine as engine
+from tools import shot_engines as backends, shot_review, director, production_engine as engine
 from tools.director import check, filled, read
 from tools.studio_runtime import find_tool
 
-ROUTES = {
-    "still": ("hold",),
-    "clip": ("hold", "motion", "performance"),
-    "frames": ("hold", "motion", "performance"),
-    "layers": ("hold", "motion", "performance"),
-}
+ROUTES = backends.ROUTES
 MASTER = "build/local/master.mp4"
 RECEIPT = "build/local/conform.json"
 
 
 def capabilities(root=None):
-    tools = {name: find_tool(name, False) for name in ("ffmpeg", "ffprobe")}
-    inventory = {}
+    report = backends.registry(root or Path.cwd())
     if root:
-        from tools.dashboard import inventory as discover
-        inventory = {name: item["purpose"] for name, item in discover(root).items() if item["found"]}
-    return {"tools": tools, "detected": inventory, "offline": True, "routes": {
-        key: {"supports": needs, "available": bool(all(tools.values()) and
-              (key != "layers" or importlib.util.find_spec("PIL")))}
-        for key, needs in ROUTES.items()}}
+        from tools.dashboard import inventory
+        report["detected"] = {k: v["purpose"] for k, v in inventory(root).items() if v["found"]}
+    return report
 
 
 def inside(folder, name):
@@ -60,7 +52,8 @@ def settings(plan):
         key = shot["id"]
         check(isinstance(take, dict), f"{key} needs a take.")
         route, need = take.get("route"), take.get("need")
-        check(filled(route) and need in ROUTES.get(route, ()), f"{key}: {route} cannot deliver {need}.")
+        check(filled(route) and need in backends.ALL, f"{key}: specify a route and need.")
+        list(backends.candidates(take))
         if need != "hold":
             moving.append(key)
     proof = cfg.get("proof")
@@ -87,6 +80,9 @@ def sources(shot):
               "Supply one image path per exposure. Repeat paths for holds.")
     else:
         names = [take.get("src")]
+    deps = take.get("dependencies", [])
+    check(isinstance(deps, list), "List supporting files in dependencies.")
+    names = [*names, *deps]
     check(all(filled(n) for n in names), f'{shot["id"]} needs source paths.')
     return list(dict.fromkeys(names))
 
@@ -126,7 +122,11 @@ def draw(folder, layers, size, count, temp):
 
 
 def run(tool, *args):
-    result = subprocess.run([find_tool(tool), "-v", "error", *args], capture_output=True)
+    try:
+        result = subprocess.run([find_tool(tool), "-v", "error", *args], capture_output=True,
+                                timeout=int(os.getenv("STUDIO_TIMEOUT", "3600")))
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(f"{tool} timed out. Check STUDIO_TIMEOUT.") from exc
     check(result.returncode == 0, result.stderr.decode(errors="replace")[-1000:] or f"{tool} failed")
     return result.stdout
 
@@ -140,18 +140,24 @@ def verify(path, fps, count, moving=False, sound=False):
         audio = next((s for s in data["streams"] if s["codec_type"] == "audio"), {})
         check(abs(float(audio.get("duration", 0)) - float(count / fps)) <= max(.05, 1 / float(fps)),
               "Audio mix does not cover the cut.")
+    metrics = {"frames": count, "fps": str(fps)}
     if moving:
         raw = run("ffmpeg", "-i", path, "-vf", "scale=48:27,format=gray", "-f", "rawvideo", "-")
         pixels = 48 * 27
+        changes = [sum(abs(a-b) for a, b in zip(raw[i-pixels:i], raw[i:i+pixels])) / pixels
+                   for i in range(pixels, len(raw), pixels)]
+        metrics["changed_pairs"] = sum(d > 0.5 for d in changes)
+        metrics["max_luma_step"] = round(max(changes, default=0), 3)
         check(any(sum(abs(a-b) for a, b in zip(raw[:pixels], raw[i:i+pixels])) > pixels // 2
                   for i in range(pixels, len(raw), pixels)), "No visible change in motion shot.")
+    return metrics
 
 
 def str_rate(fps):
     return f"{fps.numerator}/{fps.denominator}"
 
 
-def render(folder, shot, cfg, fps, temp):
+def render(folder, shot, cfg, fps, temp, external=None):
     take = shot["take"]
     count = shot["out"] - shot["in"]
     route = take["route"]
@@ -170,7 +176,7 @@ def render(folder, shot, cfg, fps, temp):
                     shutil.copyfile(src, dest)
         args = ["-framerate", str(fps), "-i", temp / "%08d.png"]
     else:
-        src = inside(folder, take["src"])
+        src = external or inside(folder, take["src"])
         args = ["-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm,avi"]
         if route == "still":
             check(src.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"), "Use a still image.")
@@ -184,12 +190,104 @@ def render(folder, shot, cfg, fps, temp):
     vf = f"fps={fps},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
     run("ffmpeg", "-nostdin", *args, "-an", "-vf", vf, "-frames:v", str(count),
         "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", target)
-    verify(target, fps, count, take["need"] != "hold")
-    return target
+    return target, verify(target, fps, count, take["need"] != "hold")
 
 
-def record(folder, plan, shot, script):
-    names = sources(shot)
+def choice(shot, index):
+    options = list(backends.candidates(shot["take"]))
+    check(type(index) is int and 0 <= index < len(options), "Unknown take candidate.")
+    return {**shot, "take": options[index]}
+
+
+def shortlist(folder, shot, inventory):
+    rows = []
+    for i, take in enumerate(backends.candidates(shot["take"])):
+        names = sources({**shot, "take": take})
+        missing = [n for n in names if not inside(folder, n).is_file()]
+        reason = backends.blocked(take, inventory)
+        if not reason and missing:
+            reason = f"Missing source: {missing[0]}"
+        rows.append({"index": i, "route": take["route"], "missing": missing,
+                     "reason": reason, "quality": take.get("quality", 0)})
+    return rows
+
+
+def dispatch(folder, plan, index, script, inventory, temp, fps, benchmark):
+    shot = plan["shots"][index]
+    cfg = plan["delivery"]
+    rows = shortlist(folder, shot, inventory)
+    machine = backends.machine_key(inventory)
+    stats = inside(folder, f"build/local/bench-{machine}-{index}.json")
+    history = read(stats) if stats.exists() else {}
+    for row in rows:
+        if row["reason"]:
+            continue
+        i = row["index"]
+        path = inventory["routes"][row["route"]]["runtime"]
+        try:
+            row["runtime"] = backends.runtime_id(path)
+        except OSError as exc:
+            row["reason"] = str(exc)
+            continue
+        old = history.get(str(i), {})
+        if (old.get("runtime") == row["runtime"] and type(old.get("seconds")) in (float, int)
+                and not old.get("reason")):
+            try:
+                if old.get("source") == record(folder, plan, shot, script, i):
+                    row["previous_seconds"] = old["seconds"]
+            except (ValueError, OSError) as exc:
+                row["reason"] = str(exc)
+    rows.sort(key=lambda r: (-r["quality"], r.get("previous_seconds", float("inf")), r["index"]))
+    attempts = []
+    target = None
+    for row in rows:
+        i = row["index"]
+        attempts.append(row)
+        if row["reason"]:
+            continue
+        selected = choice(shot, i)
+        take = selected["take"]
+        work = temp / str(i)
+        work.mkdir()
+        finish = backends.monitor(row) if benchmark else None
+        start = time.monotonic()
+        try:
+            before = record(folder, plan, shot, script, i)
+            external = None
+            if take["route"] in backends.EXTERNAL:
+                external = backends.external(take, folder, work, row["runtime"][0],
+                                             shot["out"] - shot["in"], fps, run)
+            result, row["checks"] = render(folder, selected, cfg, fps, work, external)
+            if os.getenv("STUDIO_VISION_RETRY") == "1":
+                row["vision"] = shot_review.assess(result, selected, run)
+                check(row["vision"]["verdict"] != "revise", "Local model requested a revision.")
+            check(before == record(folder, plan, shot, script, i), "Source changed during render.")
+            row["bytes"] = result.stat().st_size
+            row["source"] = before
+            target = result
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            row["reason"] = str(exc)[-650:]
+        finally:
+            row["seconds"] = round(time.monotonic() - start, 4)
+            if finish:
+                finish()
+        if not benchmark and not row["reason"]:
+            break
+        shutil.rmtree(work)
+    report = {"shot": shot["id"], "machine": machine, "attempts": attempts,
+              "hardware": inventory["hardware"]}
+    engine.save_manifest(inside(folder, f"build/local/attempts-{index}.json"), report)
+    if benchmark:
+        engine.save_manifest(stats, {str(row["index"]): row for row in attempts})
+        return None, report
+    if target is None:
+        raise ValueError("No successful route. " + " | ".join(
+            f'{r["route"]}: {r["reason"]}' for r in attempts))
+    return target, report
+
+
+def record(folder, plan, shot, script, index=0):
+    names = sources(choice(shot, index))
     for name in names:
         path = inside(folder, name)
         check(path.is_file() and not path.resolve().is_relative_to(folder / "build/local"),
@@ -210,7 +308,7 @@ def reviewed(folder, plan, index, script, approved=True):
     path = inside(folder, receipt)
     check(path.is_file(), f'Render {shot["id"]} first.')
     data = read(path)
-    check(data.get("source") == record(folder, plan, shot, script) and
+    check(data.get("source") == record(folder, plan, shot, script, data.get("selected", 0)) and
           data.get("output") == engine.fingerprint(folder, [video]), f'Stale take: {shot["id"]}')
     if approved:
         check(filled(data.get("review")), f'Review {shot["id"]} at speed before continuing.')
@@ -272,10 +370,11 @@ def execute(root, slug, action, key=None, note=None):
     ids = [s["id"] for s in shots]
     proof = ids.index(cfg["proof"])
     if action == "plan":
-        return {**capabilities(root), "proof": cfg["proof"], "shots": [
+        inventory = capabilities(root)
+        return {**inventory, "proof": cfg["proof"], "shots": [
             {"id": s["id"], "need": s["take"]["need"], "route": s["take"]["route"],
              "preview": files(i)[0], "cue_frame": s["cue"] - s["in"],
-             "missing": [n for n in sources(s) if not inside(folder, n).is_file()]} for i, s in enumerate(shots)]}
+             "candidates": shortlist(folder, s, inventory)} for i, s in enumerate(shots)]}
     gate = engine.gate_status(folder, manifest)["script"]
     check(gate["state"] == "approved", "Current script sign-off required.")
     script = gate["version"]
@@ -306,10 +405,12 @@ def execute(root, slug, action, key=None, note=None):
             reviewed(folder, plan, proof, script)
         shot = shots[index]
         video, receipt = files(index)
-        if action == "render":
-            source = record(folder, plan, shot, script)
-            target = render(folder, shot, cfg, fps, Path(tmp))
-            check(source == record(folder, plan, shot, script), "Source changed during render.")
+        if action in ("render", "benchmark"):
+            target, report = dispatch(folder, plan, index, script, backends.registry(root),
+                                      Path(tmp), fps, action == "benchmark")
+            if action == "benchmark":
+                return report
+            winner = report["attempts"][-1]
             cue = shot["cue"] - shot["in"]
             start = max(0, min(cue - 2, shot["out"] - shot["in"] - 5))
             strip = Path(tmp) / "cue.jpg"
@@ -317,11 +418,19 @@ def execute(root, slug, action, key=None, note=None):
                 f"trim=start_frame={start},scale=256:-2,tile=5x1", "-frames:v", "1", "-q:v", "2", strip)
             strip.replace(inside(folder, video).with_suffix(".jpg"))
             target.replace(inside(folder, video))
-            data = {"source": source, "output": engine.fingerprint(folder, [video])}
+            data = {"source": winner["source"], "selected": winner["index"],
+                    "routing": report, "output": engine.fingerprint(folder, [video])}
+        elif action == "assess":
+            data = reviewed(folder, plan, index, script, False)
+            result = shot_review.assess(inside(folder, video), shot, run)
+            check(data == reviewed(folder, plan, index, script, False), "Take changed during assessment.")
+            engine.save_manifest(inside(folder, video).with_suffix(".vision.json"),
+                                 {**result, "output": data["output"]})
+            return result
         else:
             check(action == "review" and filled(note), "Record what passed with --note.")
             data = reviewed(folder, plan, index, script, False)
             data["review"] = note
         engine.save_manifest(inside(folder, receipt), data)
-        return {"shot": key, "file": video, "cue_strip": str(Path(video).with_suffix(".jpg")),
+        return {"shot": key, "file": video, "routing": data.get("routing"), "cue_strip": str(Path(video).with_suffix(".jpg")),
                 "reviewed": "review" in data}

@@ -164,7 +164,7 @@ def main(argv=None):
     subs.add_parser('engines', help='Check offline render routes and dependencies')
     produce = subs.add_parser('produce', help='Plan, render, review and assemble local shots')
     produce.add_argument('slug')
-    produce.add_argument('action', choices=('plan', 'render', 'batch', 'review', 'assemble'))
+    produce.add_argument('action', choices=('plan', 'benchmark', 'render', 'assess', 'batch', 'review', 'assemble'))
     produce.add_argument('--shot')
     produce.add_argument('--note')
     dashboard = subs.add_parser('dashboard', help='Run the local studio dashboard')

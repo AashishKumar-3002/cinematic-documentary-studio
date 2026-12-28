@@ -220,3 +220,68 @@ class DirectorTests(unittest.TestCase):
         self.export()
         with self.assertRaisesRegex(ValueError, "No visible change"):
             self.produce("render", "H02")
+
+    def auto_plan(self, candidates):
+        self.setup_local()
+        self.media()
+        self.plan["shots"][1]["take"] = {"route": "auto", "need": "motion", "candidates": candidates}
+        self.export()
+
+    @staticmethod
+    def exposures(first="a", second="b"):
+        return {"route": "frames", "frames": [first+".png", second+".png"] * 18}
+
+    def test_unavailable_bloodshot_and_failed_render(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", {"STUDIO_BLOODSHOT_BINARY": ""}):
+            self.auto_plan([{"route": "bloodshot", "film": "needle", "src": "needle.blood"},
+                            self.exposures("a", "a"), self.exposures()])
+            result = self.produce("render", "H02")
+            attempts = result["routing"]["attempts"]
+            self.assertIn("STUDIO_BLOODSHOT_BINARY", attempts[0]["reason"])
+            self.assertIn("No visible change", attempts[1]["reason"])
+            self.assertEqual(attempts[-1]["checks"]["changed_pairs"], 35)
+            self.produce("review", "H02", "Alternating exposures visible.")
+            self.produce("batch")
+            self.assertTrue((self.folder / "build/local/attempts-1.json").exists())
+
+    def test_benchmark_cache_and_preference(self):
+        self.auto_plan([self.exposures(), self.exposures("b", "a")])
+        result = self.produce("benchmark", "H02")
+        self.assertEqual(len(result["attempts"]), 2)
+        self.assertFalse((self.folder / local_cut.files(1)[0]).exists())
+        stats = next((self.folder / "build/local").glob("bench-*.json"))
+        entries = director.read(stats)
+        entries["0"]["seconds"], entries["1"]["seconds"] = 20, 1
+        engine.save_manifest(stats, entries)
+        output = self.produce("render", "H02")
+        self.assertEqual(output["routing"]["attempts"][0]["index"], 1)
+        self.produce("review", "H02", "Blue first.")
+        self.produce("benchmark", "H02")
+        self.produce("batch")
+
+    def test_no_downgrade_and_resource_floor(self):
+        self.auto_plan([{"route": "still", "src": "a.png"}])
+        with self.assertRaisesRegex(ValueError, "cannot deliver motion"):
+            self.produce("plan")
+        self.plan["shots"][1]["take"]["candidates"] = [dict(self.exposures(), min_vram_mb=10**9)]
+        self.export()
+        with self.assertRaisesRegex(ValueError, "vram"):
+            self.produce("render", "H02")
+
+    def test_local_vision_is_advisory(self):
+        from unittest.mock import patch
+        import json
+        self.auto_plan([self.exposures(), self.exposures("b", "a")])
+        with patch.dict("os.environ", {"STUDIO_VISION_MODEL": "fixture", "STUDIO_VISION_RETRY": "1"}), \
+                patch("tools.shot_review.http.client.HTTPConnection") as client:
+            response = client.return_value.getresponse.return_value
+            response.status = 200
+            response.read.side_effect = [json.dumps({"response": json.dumps(
+                dict(verdict=v, evidence="test frames"))}) for v in ("revise", "pass", "uncertain")]
+            out = self.produce("render", "H02")
+            self.assertEqual(out["routing"]["attempts"][-1]["index"], 1)
+            self.assertEqual(self.produce("assess", "H02")["verdict"], "uncertain")
+            self.assertEqual(client.call_args.args, ("127.0.0.1", 11434))
+            with self.assertRaisesRegex(ValueError, "Review H02"):
+                self.produce("batch")

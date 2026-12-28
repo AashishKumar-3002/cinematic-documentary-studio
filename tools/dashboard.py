@@ -10,7 +10,7 @@ import shutil
 import threading
 from types import SimpleNamespace
 
-from tools import director, production_engine, studio_runtime
+from tools import director, production_engine, studio_runtime, shot_engines
 
 
 def project_cuts(root, folder, manifest):
@@ -143,7 +143,11 @@ def workspace(root):
         description = re.search(r"^description:\s*(.+)", header, re.M)
         text = description.group(1).strip('"') if description else item["type"]
         skills[name] = re.split(r"(?<=\.)\s+", text, maxsplit=1)[0]
-    return dict(projects=projects, studios=studios, craft=craft, skills=skills,
+    backend = shot_engines.registry(root)
+    routing = {name: {"available": row["available"], "reason": row["reason"]}
+               for name, row in backend["routes"].items()}
+    return dict(hardware=backend["hardware"], routing=routing,
+                projects=projects, studios=studios, craft=craft, skills=skills,
                 tools=tools, workflows=catalog["workflows"], packs=catalog["packs"])
 
 

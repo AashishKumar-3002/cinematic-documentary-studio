@@ -1,5 +1,7 @@
 # Make a video offline
 
+For automatic fallback, benchmarks and additional backends, see [engine routing](PHASE1.md).
+
 Start a project in Rushes or with [studio.py direct](DIRECTOR.md). All director studios use the same renderer. A product spot can combine a recorded demonstration with a drawn overlay baked into a clip. A documentary can combine a map animation, still photos and interviews. Animation can mix held drawings with articulated action. Pick a route for each shot.
 
 Run `python studio.py engines`. FFmpeg with libx264 and FFprobe handle picture and sound. Pillow is needed only for layers. Detected tools are options for preparing sources. Discovery checks installation paths, so test each selected tool on a real shot. Local rendering has no provider, account, generation cap or paid fallback. Allow disk space for temporary PNGs, previews and a master. No text-to-video model is included.
