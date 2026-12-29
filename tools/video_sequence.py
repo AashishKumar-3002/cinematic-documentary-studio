@@ -115,6 +115,9 @@ def main(ready, argv):
     sequence.add_argument("--at", type=float, help="Select this time from --video, in seconds")
     sequence.add_argument("--region", type=float, nargs=4, help="Default region in the selected reference")
     sequence.add_argument("--travel", type=float, help="Default movement limit for that region")
+    sequence.add_argument("--motion-region", action="append", nargs=4, type=float,
+                          metavar=("LEFT","TOP","RIGHT","BOTTOM"),
+                          help="Keep generated motion inside this output box. Repeat for multiple areas.")
     sequence.add_argument("--takes", type=int, help="Target passing takes per shot, default 1")
     sequence.add_argument("--redo", action="append", default=[], metavar="SHOT")
     sequence.add_argument("--review-only", action="store_true",
@@ -169,7 +172,8 @@ def main(ready, argv):
                 ("image", args.image, None) if args.image else None)
             return run(args.plan, args.out, renderer, ready.ROOT, fallback=source,
                        redo=args.redo, dry_run=args.dry_run, region=args.region, travel=args.travel,
-                       review_only=args.review_only, checks=checks, vision=args.vision, takes=args.takes)
+                       review_only=args.review_only, checks=checks, vision=args.vision, takes=args.takes,
+                       motion_regions=args.motion_region)
         if args.style or args.look:
             if not args.prompt:
                 raise ValueError("Style and palette options require a prompt draft")

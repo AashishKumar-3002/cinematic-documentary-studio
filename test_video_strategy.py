@@ -44,3 +44,35 @@ class Corrections(unittest.TestCase):
         self.assertEqual(s.direction["prompt"], "A figure.")
         with self.assertRaises(ValueError):
             strategy.resolve(s, "input.png", dict(plan, corrections=["unknown"]))
+
+
+class MotionRegions(unittest.TestCase):
+    def test_reject_moving_camera_or_end(self):
+        from tools.video_regions import validate
+        for camera, end in [("pan-left", False), ("locked", True)]:
+            with self.assertRaises(ValueError):
+                validate([[0,0,.5,1]], dict(camera=camera), end)
+
+    def test_composite_preserves_source_and_audio(self):
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        from PIL import Image
+        from tools import video_regions, video_reference
+        from tools.video_characters import digest
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            base, src, dest = folder/"base.png", folder/"source.mp4", folder/"result.mp4"
+            Image.new("RGB", (160,96), "blue").save(base)
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=160x96:r=24",
+                            "-f", "lavfi", "-i", "anullsrc", "-t", "1", "-c:v", "libx264",
+                            "-c:a", "aac", str(src)], check=True)
+            before = digest(src)
+            video_regions.composite(src, base, dest, (160,96), [[.5,0,1,1]])
+            self.assertEqual(digest(src), before)
+            im = video_reference.frame(dest, .75)
+            self.assertGreater(im.getpixel((20,50))[2], 235)
+            self.assertGreater(im.getpixel((120,50))[0], 235)
+            audio = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "a:0",
+                                             "-show_entries", "stream=codec_name", str(dest)])
+            self.assertIn(b"aac", audio)

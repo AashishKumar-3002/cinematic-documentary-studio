@@ -9,11 +9,11 @@ import tempfile
 
 from tools import local_cut, video_characters as assets, video_continuity as continuity
 from tools import video_semantics, video_checks, video_direction, video_keyframes, video_reference
-from tools import video_strategy as strategy
+from tools import video_regions, video_strategy as strategy
 from tools.video_registry import linked
 
 OPTIONS = {"image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
-           "camera", "end", "region", "travel", "frames", "seed", "retries", "checks", "takes", "continuity", "anchors"}
+           "camera", "end", "region", "travel", "frames", "seed", "retries", "checks", "takes", "continuity", "anchors", "motion_regions"}
 
 
 def write(path, data):
@@ -68,6 +68,7 @@ class Shot:
     takes: int
     continuity: dict | None
     anchors: str
+    motion_regions: list
 
     def describe(self):
         return dict(id=self.name, direction=self.direction, source=self.source, frames=self.frames,
@@ -130,10 +131,12 @@ def prepare(item, parent, root, fallback):
     checks = video_checks.validate(item.get("checks", {}))
     group = video_checks.continuity_policy(item["continuity"], checks) if "continuity" in item else None
     anchors = strategy.validate_anchor(item.get("anchors", "auto"), direction, "end" in files)
-    return Shot(name, direction, source, files, frames, seed, retries, region, travel, checks, takes, group, anchors)
+    regions = video_regions.validate(item.get("motion_regions", []), direction, "end" in files)
+    return Shot(name, direction, source, files, frames, seed, retries, region, travel, checks,
+                takes, group, anchors, regions)
 
 
-def parse(plan, root, fallback=None, *, region=None, travel=None, checks=None, takes=None):
+def parse(plan, root, fallback=None, *, region=None, travel=None, checks=None, takes=None, motion_regions=None):
     plan = plan.resolve()
     data = read(plan)
     defaults = data.get("defaults", {})
@@ -141,6 +144,8 @@ def parse(plan, root, fallback=None, *, region=None, travel=None, checks=None, t
             or not isinstance(defaults,dict) or set(defaults) - OPTIONS
             or not isinstance(data.get("shots"),list) or not data["shots"]):
         raise ValueError("Use a version 1 sequence with defaults and a nonempty shots array")
+    if motion_regions is not None:
+        defaults["motion_regions"] = motion_regions
     if takes is not None:
         defaults["takes"] = takes
     if checks:
@@ -274,9 +279,12 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
         policy["continuity"] = dict(shot.continuity, anchor=anchor)
     if shot.anchors != "auto":
         policy["anchors"] = shot.anchors
+    if shot.motion_regions:
+        policy["motion_regions"] = shot.motion_regions
     previous = selection(cache)
     compatible = (previous and previous.get("checks", {}) == shot.checks
                   and previous.get("anchors", "auto") == shot.anchors
+                  and previous.get("motion_regions", []) == shot.motion_regions
                   and previous.get("vision") == vision
                   and previous.get("continuity") == policy.get("continuity"))
     attempts = []
@@ -300,9 +308,18 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
         if path is None:
             review = dict(passed=False, events={"low_motion": dict(first_frame=0, count=1)})
         else:
+            original = path
+            if shot.motion_regions:
+                key = fingerprint(dict(raw=assets.digest(original), regions=shot.motion_regions,
+                                       ref=evidence["reference"], version=1))
+                path = video_regions.composite(original, ref, trial / f"regions-{key}.mp4",
+                                               size, shot.motion_regions)
             review = continuity.examine(path, reference=ref, end=end,
                        region=region, travel=shot.travel, direction=shot.direction, checks=shot.checks,
                        continuity=policy.get("continuity"), expected=dict(size=size, frames=shot.frames))
+            if shot.motion_regions:
+                review["composite"] = dict(source=original.relative_to(trial).as_posix(),
+                                           source_sha256=assets.digest(original), method="maskedmerge")
             if vision:
                 video_semantics.evaluate(path, shot.direction["prompt"], review, vision)
         if review.get("vision"):
@@ -381,13 +398,15 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
 
 
 def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, region=None, travel=None,
-        review_only=False, checks=None, vision=None, takes=None):
-    shots = parse(plan, root, fallback, region=region, travel=travel, checks=checks, takes=takes)
+        review_only=False, checks=None, vision=None, takes=None, motion_regions=None):
+    shots = parse(plan, root, fallback, region=region, travel=travel, checks=checks, takes=takes,
+                  motion_regions=motion_regions)
     if set(redo) - shots.keys():
         raise ValueError("Unknown --redo shot")
     if dry_run:
         print(json.dumps([dict(**s.describe(), retries=s.retries, takes=s.takes,
-                               checks=s.checks, vision=vision, continuity=s.continuity, anchors=s.anchors)
+                               checks=s.checks, vision=vision, continuity=s.continuity, anchors=s.anchors,
+                               motion_regions=s.motion_regions)
                           for s in shots.values()], indent=2))
         return 0
     if review_only and not (out / "sequence.json").is_file():
