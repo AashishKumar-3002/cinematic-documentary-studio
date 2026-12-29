@@ -12,7 +12,7 @@ from tools import video_semantics, video_checks, video_direction, video_keyframe
 from tools import video_guidance, video_regions, video_strategy as strategy
 from tools.video_registry import linked
 
-OPTIONS = {"guidance", "image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
+OPTIONS = {"continue_from", "guidance", "image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
            "camera", "end", "region", "travel", "frames", "seed", "retries", "checks", "takes", "continuity", "anchors", "motion_regions"}
 
 
@@ -97,7 +97,11 @@ def prepare(item, parent, root, fallback):
     files = {key: input_path(parent, item[key]) for key in ("image","video","look","end") if key in item}
     region = item.get("region")
     source = {}
-    if "character" in item:
+    if "continue_from" in item:
+        if sources:
+            raise ValueError("A continuation takes its opening image from the preceding shot")
+        source["continue_from"] = assets.identifier(item["continue_from"])
+    elif "character" in item:
         data, files["image"] = assets.load(root, item["character"])
         source.update(character=data)
         region = item.get("region", data["region"])
@@ -115,7 +119,7 @@ def prepare(item, parent, root, fallback):
         if at is not None and (type(at) not in (float,int) or not math.isfinite(at) or at < 0):
             raise ValueError("Use a nonnegative frame time")
         source["at"] = at
-    elif "image" not in files:
+    elif "image" not in files and "continue_from" not in source:
         source["keyframe"] = video_direction.prepare(item.get("keyframe", prompt), style=item.get("style"),
             look=files.get("look"), pose=item.get("pose"))["prompt"]
     for key in ("image", "end"):
@@ -173,6 +177,9 @@ def parse(plan, root, fallback=None, *, region=None, travel=None, checks=None, t
         shot = prepare({**defaults, **item}, plan.parent, root, fallback)
         if shot.name in shots:
             raise ValueError(f"Duplicate shot {shot.name}")
+        parent = shot.source.get("continue_from")
+        if parent and (not shots or next(reversed(shots)) != parent):
+            raise ValueError(f"{shot.name} must continue the immediately preceding shot")
         if shot.continuity:
             key = shot.continuity["group"]
             names = shot.continuity["regions"]
@@ -517,11 +524,23 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
     if any(out.iterdir()) and (not index.is_file() or linked(index)
             or read(index).get("format") != "studio-sequence-v1"):
         raise ValueError("Use an empty directory or an existing studio sequence")
-    report = dict(format="studio-sequence-v1", status="running", shots={})
+    report = dict(format="studio-sequence-v1", status="running", order=list(shots), shots={})
     write(index, report)
     anchors = {}
     try:
         for name, shot in shots.items():
+            parent = shot.source.get("continue_from")
+            if parent:
+                prior = report["shots"][parent]
+                if prior["status"] not in ("accepted", "reused"):
+                    report["shots"][name] = dict(status="blocked", missing_predecessor=parent)
+                    print(name, "waiting for accepted predecessor", parent, flush=True)
+                    write(index, report)
+                    continue
+                from tools.video_scene import boundary
+                path = local_cut.inside(out.resolve(), prior["video"])
+                shot.source["previous_sha256"] = prior["sha256"]
+                shot.files["image"] = boundary(path, prior["sha256"], shots[parent].frames-1, out, review_only)
             group = shot.continuity and shot.continuity["group"]
             if group in anchors and anchors[group] is None:
                 report["shots"][name] = dict(status="blocked", missing_anchor=group)
@@ -530,6 +549,8 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
                 continue
             result = report["shots"][name] = render_shot(
                 shot, out, renderer, name in redo, review_only, vision, anchors.get(group), max_renders, history)
+            if parent:
+                result["continue_from"] = parent
             if group and group not in anchors:
                 anchors[group] = (dict(shot=name, sha256=result["sha256"],
                                        signature=result["continuity"]["signature"])
