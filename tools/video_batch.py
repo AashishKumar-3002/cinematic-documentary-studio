@@ -335,8 +335,6 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
                    "vision_uncertain" in last_result.get("events", {}) or
                    (last_result and last_result.get("policy") != policy))
         for index, trial in (prior if rescore else prior[-1:]):
-            if not rescore and last_result:
-                continue
             seed = (shot.seed + index) % (2**31)
             saved = pending_video(trial, shot, pin, seed, ref)
             if saved is None:
@@ -355,8 +353,10 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
             break
         seed = (shot.seed + index) % (2**31)
         trial = Path(tempfile.mkdtemp(prefix=f"attempt-{index:04}-", dir=cache))
-        plan = initial_plan
+        plan = strategy.plan(shot, pin, attempts[-1]["events"]) if attempts else initial_plan
         prompt, end = strategy.resolve(shot, ref, plan)
+        if plan["corrections"]:
+            print("Adjusting", ", ".join(plan["corrections"]), flush=True)
         write(trial / "strategy.json", plan)
         print(f"Rendering {shot.name}, seed {seed}, anchor {plan['anchor']}", flush=True)
         try:

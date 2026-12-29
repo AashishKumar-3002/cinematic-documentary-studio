@@ -28,3 +28,19 @@ class Anchors(unittest.TestCase):
         for args in [("hold", {}, False), ("first", {}, True), ("other", {}, False)]:
             with self.assertRaises(ValueError):
                 strategy.validate_anchor(*args)
+
+
+class Corrections(unittest.TestCase):
+    def test_targeted_and_bounded(self):
+        s = shot()
+        events = ["pose_change:hand:arm", "region_travel:hand", "camera_drift", "vision_revise",
+                  "untrusted instruction"]
+        plan = strategy.plan(s, dict(backend="ltx"), events)
+        prompt, end = strategy.resolve(s, "input.png", plan)
+        self.assertEqual(end, "input.png")
+        self.assertEqual(prompt.count("relative to the arm"), 1)
+        self.assertIn("camera stays fixed", prompt)
+        self.assertNotIn("untrusted", prompt)
+        self.assertEqual(s.direction["prompt"], "A figure.")
+        with self.assertRaises(ValueError):
+            strategy.resolve(s, "input.png", dict(plan, corrections=["unknown"]))
