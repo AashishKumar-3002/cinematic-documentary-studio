@@ -279,7 +279,7 @@ def run_trial(report, folder, job, base):
     env = dict(isolated_env(), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                STUDIO_BENCHMARK_EVIDENCE="1")
     with (folder / "local.log").open("w") as log:
-        process = subprocess.Popen([sys.executable, "studio.py", "motion", "generate", str(spec),
+        process = subprocess.Popen([sys.executable, str(BASE / "studio.py"), "motion", "generate", str(spec),
                                     "--output", str(out)], stdout=log, stderr=log, env=env)
         while process.poll() is None:
             try:
@@ -486,7 +486,7 @@ def render_prompt(args, report, folder):
 
 
 def main():
-    if sys.argv[1:2] in (["keyframe"], ["character"], ["review"]):
+    if len(sys.argv) > 1 and sys.argv[1] in ("keyframe", "character", "review", "sequence"):
         status = bootstrap(sys.argv[1])
         if status is not None:
             return status
@@ -496,7 +496,7 @@ def main():
         from tools.video_maintenance import run
         return run(sys.argv[1:], BASE, ROOT)
     parser = argparse.ArgumentParser(description=__doc__,
-        epilog="See also video.py keyframe --help, character, review, models and cleanup")
+        epilog="See also video.py sequence --help, keyframe, character, review, models and cleanup")
     data = catalog.load()
     parser.add_argument("action", choices=["setup", "check", "install", "benchmark", "generate", "auto", "catalog"])
     parser.add_argument("--role", choices=list(data["roles"]), default=catalog.DEFAULT_ROLE)

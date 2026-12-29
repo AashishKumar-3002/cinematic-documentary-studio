@@ -8,7 +8,7 @@ from PIL import Image, ImageOps
 
 
 def still(path, size=None):
-    with Image.open(path) as source:
+    with Image.open(path, formats=("JPEG", "PNG", "WEBP", "TIFF", "BMP", "GIF")) as source:
         if getattr(source, "n_frames", 1) != 1 or min(source.size) < 32:
             raise ValueError("Supply a single still at least 32 pixels on each side")
         image = ImageOps.exif_transpose(source).convert("RGBA")

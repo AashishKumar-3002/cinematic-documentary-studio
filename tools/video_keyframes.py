@@ -1,6 +1,7 @@
 """Generate a draft locally, or select a sharp, stable frame from an existing shot."""
 import json
 import math
+from fractions import Fraction
 from pathlib import Path
 import subprocess
 
@@ -25,14 +26,17 @@ def choose(video, at=None):
         return ref.frame(video, at), dict(seconds=at, method="manual")
     meta = json.loads(subprocess.check_output([
         "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-        "stream=duration:format=duration", "-of", "json", str(Path(video).resolve())]))
+        "stream=duration,avg_frame_rate:format=duration", "-of", "json", str(Path(video).resolve())]))
     if not meta.get("streams"):
         raise ValueError("Expected a video stream")
     duration = float(meta["streams"][0].get("duration") or meta["format"].get("duration", 0))
     if not math.isfinite(duration) or duration <= 0:
         raise ValueError("Cannot determine duration. Specify --at.")
+    fps = meta["streams"][0].get("avg_frame_rate", "0/0")
+    interval = 1/float(Fraction(fps)) if fps not in ("0/0", "0/1") else .04
     samples = []
-    for t in np.linspace(0, max(0, duration * .95 - .04), min(12, max(1, math.ceil(duration * 8)))):
+    times = np.linspace(0, max(0, duration * .95 - interval), min(12, max(1, math.ceil(duration * 8))))
+    for t in np.unique(times):
         t = round(float(t), 6)
         gray, detail = score(ref.frame(video, t))
         samples.append((t, gray, detail))

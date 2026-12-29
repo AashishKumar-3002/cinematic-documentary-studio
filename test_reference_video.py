@@ -181,3 +181,150 @@ class Continuity(Files):
         first = np.random.default_rng(7).uniform(0,255,(54,96,3))
         self.assertEqual(camera_shift(first, np.roll(first, 4, axis=1)), [4,0])
         self.assertIsNone(camera_shift(first, first))
+
+
+class Sequence(Files):
+    def setUp(self):
+        super().setUp()
+        from tools import video_batch
+        from unittest.mock import Mock
+        self.batch = video_batch
+        self.plan = self.root / "plan.json"
+        self.out = self.root / "out"
+        self.renderer = Mock()
+        self.renderer.pin.return_value = dict(size=[160,96], model="fixture", sha256="a", bits=4)
+        self.good = movie(self.root / "good.mp4", [picture(10+i) for i in range(9)])
+        self.bad = movie(self.root / "bad.mp4", [picture(110)]*9)
+        self.plan_data = dict(version=1, defaults=dict(image="subject.png", frames=9, camera="locked"),
+            shots=[dict(id="one", prompt="first"), dict(id="two", prompt="second")])
+
+    def execute(self, **kwargs):
+        self.plan.write_text(json.dumps(self.plan_data))
+        return self.batch.run(self.plan, self.out, self.renderer, self.root, **kwargs)
+
+    def report(self):
+        return self.batch.read(self.out/"sequence.json")["shots"]
+
+    def outputs(self, *clips):
+        iterator = iter(clips)
+        def draw(folder, role, prompt, **kwargs):
+            folder.mkdir(parents=True)
+            target = folder / "generated.mp4"
+            clip = next(iterator)
+            if isinstance(clip, Exception):
+                raise clip
+            shutil.copyfile(clip, target)
+            return target
+        self.renderer.draw.side_effect = draw
+
+    def test_selective_retry_resume_and_edits(self):
+        self.outputs(self.good, self.bad, self.good)
+        self.assertEqual(self.execute(), 0)
+        before = self.report()
+        self.assertEqual([r["seed"] for r in before["two"]["attempts"]], [0,1])
+        self.assertEqual(self.execute(), 0)
+        self.assertEqual(self.renderer.draw.call_count, 3)
+        self.assertEqual(self.report()["one"]["status"], "reused")
+        self.plan_data["shots"][1]["motion"] = "moves gently"
+        self.outputs(self.good)
+        self.assertEqual(self.execute(), 0)
+        self.assertEqual(self.renderer.draw.call_count, 4)
+        self.assertEqual(self.report()["one"]["video"], before["one"]["video"])
+        self.assertNotEqual(self.report()["two"]["video"], before["two"]["video"])
+        self.outputs(self.bad, self.bad)
+        self.assertEqual(self.execute(redo=["one"]), 2)
+        self.assertEqual(self.report()["one"]["status"], "retained")
+        self.assertEqual(self.report()["one"]["video"], before["one"]["video"])
+        self.assertEqual(self.report()["two"]["status"], "reused")
+
+    def test_no_motion_failure_and_corrupted_cache(self):
+        from tools.local_cut import NoVisibleMotion
+        self.outputs(NoVisibleMotion("frozen"), self.bad, self.good)
+        self.assertEqual(self.execute(), 2)
+        report = self.report()
+        self.assertNotIn("video", report["one"])
+        self.assertEqual(report["two"]["status"], "accepted")
+        (self.out / report["two"]["video"]).write_bytes(b"changed")
+        self.outputs(self.good, self.good)
+        self.assertEqual(self.execute(), 0)
+        self.assertEqual(self.report()["one"]["seed"], 2)
+        self.assertEqual(self.report()["two"]["status"], "accepted")
+
+    def test_memory_is_not_a_quality_retry(self):
+        from tools.ltx_resources import MemoryDeferred
+        self.outputs(MemoryDeferred("later"))
+        with self.assertRaises(MemoryDeferred):
+            self.execute()
+        self.assertEqual(self.renderer.draw.call_count, 1)
+        self.assertEqual(self.batch.read(self.out/"sequence.json")["status"], "interrupted")
+
+    def test_validate_all_before_inference(self):
+        for mistake in [dict(image="../other.png"),dict(style="typo"),dict(seed=-1),
+                        dict(id="one"),dict(frames=24),dict(end="missing"),dict(travel=.1)]:
+            self.plan_data["shots"][1] = dict(dict(id="two", prompt="second"), **mistake)
+            with self.assertRaises(ValueError):
+                self.execute()
+        self.renderer.pin.assert_not_called()
+        self.assertFalse(self.out.exists())
+
+    def test_character_and_shared_keyframe(self):
+        from tools.video_characters import register
+        register(self.root, "square", self.image, "red square")
+        self.plan_data["defaults"] = dict(frames=9, style="anime")
+        self.plan_data["shots"] = [dict(id="one", character="square", prompt="motion"),
+            dict(id="two", keyframe="make a draft", prompt="left"),
+            dict(id="three", keyframe="make a draft", prompt="right")]
+        self.outputs(self.good, self.good, self.good, self.good)
+        self.assertEqual(self.execute(), 0)
+        self.assertEqual(self.renderer.draw.call_count, 4)
+        self.assertIn("red square",self.renderer.draw.call_args_list[0].args[2])
+        self.assertEqual(self.execute(), 0)
+        self.assertEqual(self.renderer.draw.call_count, 4)
+
+    def test_cli_through_real_job_and_receipt(self):
+        from tools import video_sequence, local_video_ai
+        import ltx_ready
+        import os
+        self.plan_data["shots"] = [dict(id="one",prompt="deliberate motion")]
+        self.plan.write_text(json.dumps(self.plan_data))
+        def generate(folder, take, work, size, count, fps):
+            self.assertTrue((folder / take["first"]).is_file())
+            self.assertEqual((size, count, take["role"]), ([160,96],9,"image-to-video"))
+            result = work / "generated.mp4"
+            shutil.copyfile(self.good, result)
+            return result, dict(seconds=1)
+        with patch.dict(os.environ), patch.object(ltx_ready,"ROOT",self.root), \
+                patch.object(video_sequence.Renderer,"pin",return_value=self.renderer.pin.return_value), \
+                patch.object(ltx_ready,"execution_probe",return_value=dict(blockers=[])), \
+                patch.object(local_video_ai,"generate",side_effect=generate):
+            self.assertEqual(video_sequence.main(ltx_ready,["sequence",str(self.plan),"--out",str(self.out)]),0)
+        self.assertTrue((self.out/self.report()["one"]["video"]).with_name("generation.json").is_file())
+
+    def test_sequence_video_fallback_and_changed_pin(self):
+        self.plan_data["defaults"].pop("image")
+        self.plan_data["shots"] = [dict(id="one", prompt="test")]
+        self.outputs(self.good, self.good)
+        fallback = ("video",self.good,0)
+        self.assertEqual(self.execute(fallback=fallback),0)
+        self.renderer.pin.return_value.update(seconds=123)
+        self.assertEqual(self.execute(fallback=fallback),0)
+        self.assertEqual(self.renderer.draw.call_count,1)
+        self.renderer.pin.return_value.update(sha256="changed")
+        self.assertEqual(self.execute(fallback=fallback),0)
+        self.assertEqual(self.renderer.draw.call_count,2)
+
+    def test_subject_constraint_rejects_motion_and_stops_at_limit(self):
+        self.plan_data["shots"] = [dict(id="one",prompt="fixed subject")]
+        self.outputs(self.good,self.good)
+        self.assertEqual(self.execute(region=[.04,.1,.38,.9],travel=.01),2)
+        self.assertEqual(self.renderer.draw.call_count,2)
+        self.assertIn("subject_travel", self.report()["one"]["attempts"][-1]["events"])
+
+    def test_dry_run_does_not_render_or_write(self):
+        import io
+        from contextlib import redirect_stdout
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(self.execute(dry_run=True),0)
+        self.assertEqual(len(json.loads(output.getvalue())),2)
+        self.assertFalse(self.out.exists())
+        self.renderer.pin.assert_not_called()

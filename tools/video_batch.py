@@ -1,0 +1,266 @@
+"""Resumable, offline job runner. Reuse only reviewed, byte-identical outputs."""
+from dataclasses import dataclass
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import tempfile
+
+from tools import local_cut, video_characters as assets, video_continuity as continuity
+from tools import video_direction, video_keyframes, video_reference
+from tools.video_registry import linked
+
+OPTIONS = {"image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
+           "camera", "end", "region", "travel", "frames", "seed", "retries"}
+
+
+def write(path, data):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf8", dir=path.parent, delete=False) as tmp:
+        json.dump(data, tmp, indent=2, allow_nan=False)
+    try:
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
+def read(path):
+    data = json.loads(path.read_text(encoding="utf8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected a JSON object in {path}")
+    return data
+
+
+def directory(path):
+    if linked(path):
+        raise ValueError("Refusing linked output directory")
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def fingerprint(data):
+    encoded = json.dumps(data, sort_keys=True, allow_nan=False).encode()
+    return hashlib.sha256(encoded).hexdigest()[:32]
+
+
+def input_path(folder, name):
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Expected a project-relative input path")
+    path = local_cut.inside(folder, name)
+    if not path.is_file():
+        raise ValueError(f"Missing input {path}")
+    return path
+
+
+@dataclass
+class Shot:
+    name: str
+    direction: dict
+    source: dict
+    files: dict
+    frames: int
+    seed: int
+    retries: int
+    region: list | None
+    travel: float | None
+
+    def describe(self):
+        return dict(id=self.name, direction=self.direction, source=self.source, frames=self.frames,
+                    seed=self.seed, region=self.region, travel=self.travel,
+                    inputs={k: assets.digest(v) for k,v in self.files.items()})
+
+
+def prepare(item, parent, root, fallback):
+    name = assets.identifier(item.get("id"))
+    if set(item) - OPTIONS - {"id", "prompt"}:
+        raise ValueError(f"Unknown shot fields in {name}")
+    prompt = item.get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError(f"Missing prompt for {name}")
+    frames, seed, retries = item.get("frames",25), item.get("seed",0), item.get("retries",1)
+    if type(frames) is not int or frames < 9 or frames % 8 != 1:
+        raise ValueError("Use 8k+1 frames, minimum 9")
+    if type(seed) is not int or not 0 <= seed < 2**31 or type(retries) is not int or retries < 0:
+        raise ValueError("Use a 31-bit nonnegative seed and nonnegative integer retries")
+    sources = set(item) & {"image","video","character","keyframe"}
+    if len(sources) > 1 or ("at" in item and "video" not in item):
+        raise ValueError("Use one source per shot. Only video accepts at.")
+    files = {key: input_path(parent, item[key]) for key in ("image","video","look","end") if key in item}
+    region = item.get("region")
+    source = {}
+    if "character" in item:
+        data, files["image"] = assets.load(root, item["character"])
+        source.update(character=data)
+        region = item.get("region", data["region"])
+        if data["description"]:
+            prompt = data["description"] + ". " + prompt
+    elif not sources and fallback:
+        kind, path, at = fallback
+        if not path.is_file():
+            raise ValueError(f"Missing {kind} file {path}")
+        files[kind] = path.resolve()
+        if at is not None:
+            item["at"] = at
+    if "video" in files:
+        at = item.get("at")
+        if at is not None and (type(at) not in (float,int) or not math.isfinite(at) or at < 0):
+            raise ValueError("Use a nonnegative frame time")
+        source["at"] = at
+    elif "image" not in files:
+        source["keyframe"] = video_direction.prepare(item.get("keyframe", prompt), style=item.get("style"),
+            look=files.get("look"), pose=item.get("pose"))["prompt"]
+    for key in ("image", "end"):
+        if key in files:
+            video_reference.still(files[key])
+    if region is not None:
+        region = assets.box(region)
+    travel = item.get("travel")
+    if travel is not None and (not region or type(travel) not in (int,float) or not 0 <= travel <= 1):
+        raise ValueError("travel requires a region and a fraction from 0 to 1")
+    direction = video_direction.prepare(prompt, style=item.get("style"), look=files.get("look"),
+        pose=item.get("pose"), motion=item.get("motion"), camera=item.get("camera"))
+    return Shot(name, direction, source, files, frames, seed, retries, region, travel)
+
+
+def parse(plan, root, fallback=None, *, region=None, travel=None):
+    plan = plan.resolve()
+    data = read(plan)
+    defaults = data.get("defaults", {})
+    if (set(data) - {"version","defaults","shots"} or data.get("version") != 1
+            or not isinstance(defaults,dict) or set(defaults) - OPTIONS
+            or not isinstance(data.get("shots"),list) or not data["shots"]):
+        raise ValueError("Use a version 1 sequence with defaults and a nonempty shots array")
+    if region is not None:
+        defaults["region"] = region
+    if travel is not None:
+        defaults["travel"] = travel
+    shots = {}
+    for item in data["shots"]:
+        if not isinstance(item, dict):
+            raise ValueError("Each shot must be a JSON object")
+        shot = prepare({**defaults, **item}, plan.parent, root, fallback)
+        if shot.name in shots:
+            raise ValueError(f"Duplicate shot {shot.name}")
+        shots[shot.name] = shot
+    return shots
+
+
+def reference(shot, folder, renderer, pins):
+    if "image" in shot.files:
+        return shot.files["image"]
+    draft = shot.source.get("keyframe")
+    key = fingerprint(dict(prompt=draft, seed=shot.seed if draft else None, at=shot.source.get("at"),
+                           model=pins.get("cinematic"),
+                           video=assets.digest(shot.files["video"]) if not draft else None))
+    cache = directory(folder / ".keyframes")
+    target = cache / key
+    if linked(target):
+        raise ValueError("Linked keyframe folder")
+    if not target.exists():
+        # Keep draft failure evidence without making it a valid cache entry.
+        run = Path(tempfile.mkdtemp(prefix="draft-", dir=cache))
+        png = video_keyframes.create(run / "result", video=shot.files.get("video"),
+                at=shot.source.get("at"), prompt=draft, renderer=renderer, seed=shot.seed)
+        write(png.parent / "digest.json", dict(sha256=assets.digest(png)))
+        png.parent.rename(target)
+        run.rmdir()
+    path = target / "reference.png"
+    if linked(path) or assets.digest(path) != read(target / "digest.json")["sha256"]:
+        raise ValueError("Cached keyframe changed. Use a new output directory.")
+    return path
+
+
+def selection(cache):
+    manifest = cache / "selected.json"
+    if not manifest.is_file() or linked(manifest):
+        return None
+    record = read(manifest)
+    path = cache / record["video"]
+    if (Path(record["video"]).is_absolute() or ".." in Path(record["video"]).parts
+            or not path.resolve().is_relative_to(cache.resolve()) or not path.is_file()
+            or not record["review"]["passed"] or assets.digest(path) != record["sha256"]):
+        return None
+    return record
+
+
+def render_shot(shot, out, renderer, redo):
+    pins = {"image-to-video": renderer.pin("image-to-video")}
+    if "keyframe" in shot.source:
+        pins["cinematic"] = renderer.pin("cinematic")
+    # Timing and sampled memory can change after an equivalent rebenchmark.
+    pins = {role: {k: v for k, v in pin.items() if k not in ("seconds", "peak_mib")}
+            for role, pin in pins.items()}
+    ref = reference(shot, out, renderer, pins)
+    size = pins["image-to-video"]["size"]
+    region = continuity.fitted_region(ref, shot.region, size) if shot.region else None
+    evidence = dict(version=1, shot=shot.describe(), reference=assets.digest(ref), pins=pins)
+    cache = directory(directory(out / shot.name) / fingerprint(evidence))
+    write(cache / "inputs.json", evidence)
+    previous = selection(cache)
+    attempts = []
+
+    def success(record, status):
+        return dict(status=status, video=(cache/record["video"]).relative_to(out).as_posix(),
+                    seed=record["seed"], sha256=record["sha256"], attempts=attempts)
+
+    if previous and not redo:
+        return success(previous, "reused")
+    number = len(list(cache.glob("attempt-*")))
+    for offset in range(shot.retries + 1):
+        seed = (shot.seed + number + offset) % (2**31)
+        trial = Path(tempfile.mkdtemp(prefix=f"attempt-{number+offset:04}-", dir=cache))
+        print(f"Rendering {shot.name}, seed {seed}", flush=True)
+        try:
+            path = renderer.draw(trial / "work", "image-to-video", shot.direction["prompt"],
+                                 reference=ref, end=shot.files.get("end"), frames=shot.frames, seed=seed)
+        except local_cut.NoVisibleMotion:
+            review = dict(passed=False, events={"low_motion": dict(first_frame=0, count=1)})
+        else:
+            review = continuity.examine(path, reference=ref, end=shot.files.get("end"),
+                       region=region, travel=shot.travel, direction=shot.direction,
+                       expected=dict(size=size, frames=shot.frames))
+        write(trial / "review.json", review)
+        attempts.append(dict(seed=seed, events=list(review["events"]),
+                             review=(trial/"review.json").relative_to(out).as_posix()))
+        if review["passed"]:
+            record = dict(seed=seed, review=review, sha256=assets.digest(path),
+                          video=path.relative_to(cache).as_posix())
+            write(cache / "selected.json", record)
+            return success(record, "accepted")
+    # A failed explicit replacement never erases the known-good take.
+    if previous:
+        return success(previous, "retained")
+    return dict(status="rejected", attempts=attempts)
+
+
+def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, region=None, travel=None):
+    shots = parse(plan, root, fallback, region=region, travel=travel)
+    if set(redo) - shots.keys():
+        raise ValueError("Unknown --redo shot")
+    if dry_run:
+        print(json.dumps([dict(**s.describe(), retries=s.retries) for s in shots.values()], indent=2))
+        return 0
+    out = directory(out.absolute())
+    index = out / "sequence.json"
+    if any(out.iterdir()) and (not index.is_file() or linked(index)
+            or read(index).get("format") != "studio-sequence-v1"):
+        raise ValueError("Use an empty directory or an existing studio sequence")
+    report = dict(format="studio-sequence-v1", status="running", shots={})
+    write(index, report)
+    try:
+        for name, shot in shots.items():
+            result = report["shots"][name] = render_shot(shot, out, renderer, name in redo)
+            write(index, report)
+            if "video" in result:
+                print(name, result["status"], out / result["video"], flush=True)
+            else:
+                print(name, "needs review", out / result["attempts"][-1]["review"], flush=True)
+    except Exception as exc:
+        report.update(status="interrupted", error=str(exc), interrupted_shot=name)
+        write(index, report)
+        raise
+    passed = all(item["status"] in ("accepted","reused") for item in report["shots"].values())
+    report.update(status="passed" if passed else "needs_review")
+    write(index, report)
+    print(index)
+    return 0 if passed else 2

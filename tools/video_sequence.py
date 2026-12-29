@@ -101,6 +101,17 @@ def main(ready, argv):
     review.add_argument("--travel", type=float, help="Maximum horizontal or vertical displacement as a frame fraction")
     review.add_argument("--camera", choices=sorted(video_direction.CAMERAS))
     review.add_argument("--look", type=Path)
+    sequence = commands.add_parser("sequence", help="Render a resumable local shot plan")
+    sequence.add_argument("plan", type=Path)
+    fallback = sequence.add_mutually_exclusive_group()
+    fallback.add_argument("--image", type=Path, help="First frame for shots without a source")
+    fallback.add_argument("--video", type=Path, help="Pick a keyframe for shots without a source")
+    sequence.add_argument("--at", type=float, help="Select this time from --video, in seconds")
+    sequence.add_argument("--region", type=float, nargs=4, help="Default region in the selected reference")
+    sequence.add_argument("--travel", type=float, help="Default movement limit for that region")
+    sequence.add_argument("--redo", action="append", default=[], metavar="SHOT")
+    sequence.add_argument("--dry-run", action="store_true", help="Validate inputs and print resolved directions")
+    runtime_options(sequence)
     args = parser.parse_args(argv)
     if getattr(args, "wait", 0) < 0:
         parser.error("--wait must be nonnegative")
@@ -123,6 +134,15 @@ def main(ready, argv):
             print(json.dumps(result, indent=2))
             return 0
         renderer = Renderer(ready, args.out, args.bits, args.wait)
+        if args.command == "sequence":
+            from tools.video_batch import run
+            os.environ["STUDIO_BENCHMARK_EVIDENCE"] = "1"
+            if args.at is not None and not args.video:
+                parser.error("--at requires --video")
+            source = ("video", args.video, args.at) if args.video else (
+                ("image", args.image, None) if args.image else None)
+            return run(args.plan, args.out, renderer, ready.ROOT, fallback=source,
+                       redo=args.redo, dry_run=args.dry_run, region=args.region, travel=args.travel)
         if args.style or args.look:
             if not args.prompt:
                 raise ValueError("Style and palette options require a prompt draft")

@@ -69,9 +69,7 @@ def camera_shift(first, rgb):
 
 def fitted_region(path, region, size):
     """Map normalized coordinates through the same centred crop as the worker."""
-    from PIL import Image
-    with Image.open(path) as image:
-        w, h = image.size
+    w, h = ref.still(path).size
     scale = max(size[0]/w, size[1]/h)
     ratios = (w*scale/size[0], h*scale/size[1])
     return box([min(1., max(0., .5 + (value - .5) * ratios[i%2]))
