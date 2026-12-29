@@ -46,7 +46,7 @@ class Renderer:
         self.pins[role] = pin
         return pin
 
-    def draw(self, folder, role, prompt, *, seed, reference=None, frames=None):
+    def draw(self, folder, role, prompt, *, seed, reference=None, frames=None, end=None):
         pin = self.pin(role)
         row = self.ready.execution_probe(pin["model"], "generate", pin["size"] == [256,160],
                                          self.deadline())
@@ -56,6 +56,9 @@ class Renderer:
         if reference:
             video_reference.still(reference, pin["size"]).save(folder / "reference.png")
             take["first"] = "reference.png"
+        if end:
+            video_reference.still(end, pin["size"]).save(folder / "end.png")
+            take["last"] = "end.png"
         job = folder / "job.json"
         job.write_text(json.dumps(dict(size=pin["size"], fps="24", frames=frames or pin["frames"],
                                        take=take), indent=2), encoding="utf8")

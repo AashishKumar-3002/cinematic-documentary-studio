@@ -32,7 +32,17 @@ def colour_error(profile, rgb):
     return float(np.mean(np.abs(np.asarray(profile) - colour_profile(rgb))))
 
 
-def prepare(prompt, *, style=None, look=None):
+CAMERAS = {
+    "locked": "Fixed tripod shot. Keep the background, viewpoint and framing stationary.",
+    "pan-left": "The camera pans smoothly to the left at a constant rate.",
+    "pan-right": "The camera pans smoothly to the right at a constant rate.",
+    "push-in": "A slow dolly toward the subject with natural parallax.",
+    "pull-back": "The camera gradually dollies away to reveal the setting.",
+    "track": "Track the subject at a steady distance, keeping it in frame.",
+}
+
+
+def prepare(prompt, *, style=None, look=None, camera=None, motion=None, pose=None):
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError("Provide a shot description")
     parts = [prompt.strip()]
@@ -49,6 +59,17 @@ def prepare(prompt, *, style=None, look=None):
         result["palette"] = palette(image)
         result["colour_profile"] = colour_profile(thumbnail(image)).tolist()
         parts.append("Keep this colour palette throughout the shot: " + ", ".join(result["palette"]) + ".")
+    if camera is not None:
+        if not isinstance(camera, str) or camera not in CAMERAS:
+            raise ValueError("Unknown camera direction")
+        parts.append(CAMERAS[camera])
+        result["camera"] = camera
+    for key, label, instruction in (("pose", "Starting pose", pose), ("motion", "Action", motion)):
+        if instruction is not None:
+            if not isinstance(instruction, str) or not instruction.strip():
+                raise ValueError("Provide a nonempty " + key)
+            result[key] = instruction.strip()
+            parts.append(f"{label}: {instruction.strip()}")
     result["prompt"] = " ".join(parts)
     return result
 

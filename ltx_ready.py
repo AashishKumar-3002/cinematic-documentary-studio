@@ -455,11 +455,14 @@ def render_prompt(args, report, folder):
     data = json.loads(ltx_pin.pin_path(ROOT, role=args.role).read_text())
     size = data.get("size",[320,192])
     spec = folder / "job.json"
-    take = dict(route="ltx", prompt=args.prompt, role=args.role, bits=args.bits)
+    take = dict(route="ltx", prompt=args.prompt, role=args.role, bits=args.bits, seed=args.seed)
     if args.image:
         from tools.video_reference import still
         still(args.image, size).save(folder / "reference.png")
         take["first"] = "reference.png"
+        if args.end_image:
+            still(args.end_image, size).save(folder / "end.png")
+            take["last"] = "end.png"
     spec.write_text(json.dumps(dict(size=size, fps="24", frames=args.frames or data.get("frames", 9), take=take)))
     result = standalone(spec, folder / "render")
     report["render_seconds"] = result["seconds"]
@@ -492,6 +495,11 @@ def main():
     parser.add_argument("--engine", choices=("mlx", "nf4", "av"), help="Install an optional renderer with setup")
     from tools import video_direction
     video_direction.flags(parser)
+    parser.add_argument("--camera", choices=sorted(video_direction.CAMERAS))
+    parser.add_argument("--motion", help="Describe the action over this shot")
+    parser.add_argument("--pose", help="Starting pose")
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--end-image", type=Path, help="Target the last frame of an image-guided shot")
     reference = parser.add_mutually_exclusive_group()
     reference.add_argument("--image", type=Path, help="First frame for image-to-video")
     reference.add_argument("--character", help="ID registered with video.py character add")
@@ -546,8 +554,15 @@ def main():
         args.role = "image-to-video"
     if args.prompt and args.role == "image-to-video" and not args.image:
         parser.error("Provide --image for image-to-video")
-    if (args.style or args.look) and not args.prompt:
-        parser.error("Style and palette options require --prompt")
+    directed = any(v is not None for v in (args.style, args.look, args.camera, args.motion, args.pose))
+    if (directed or args.seed) and not args.prompt:
+        parser.error("Direction options require --prompt")
+    if not 0 <= args.seed < 2**31:
+        parser.error("Seed must be between 0 and 2147483647")
+    if args.end_image:
+        args.end_image = args.end_image.resolve()
+        if not args.image or not args.end_image.is_file() or (args.frames and args.frames % 8 != 1):
+            parser.error("Use an existing --end-image with --image or --character and 8k+1 frames")
     if args.look:
         args.look = args.look.resolve()
     if args.model == "auto":
@@ -556,10 +571,10 @@ def main():
         parser.error("Use a local model name")
     if args.action == "generate" and not (args.prompt or "").strip():
         parser.error("generate requires --prompt")
-    os.chdir(BASE)
     status = bootstrap(args.action)
     if status is not None:
         return status
+    os.chdir(BASE)
     if args.action == "setup":
         import importlib.util
         if not args.engine or not importlib.util.find_spec("diffusers"):
@@ -587,8 +602,9 @@ def main():
         report["character"] = character
     try:
         from tools import ltx_pin, local_video_ai
-        if args.style or args.look:
-            report["direction"] = video_direction.prepare(args.prompt, style=args.style, look=args.look)
+        if directed:
+            report["direction"] = video_direction.prepare(args.prompt, style=args.style, look=args.look,
+                                                          camera=args.camera, motion=args.motion, pose=args.pose)
             args.prompt = report["direction"]["prompt"]
         system = report["hardware"] = ltx_pin.runtime()
         # Capture exact totals for admission without changing legacy pin identity.

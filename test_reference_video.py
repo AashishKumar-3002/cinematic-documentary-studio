@@ -116,3 +116,31 @@ class Style(Files):
         self.assertGreater(vd.colour_error(a["colour_profile"], ref.thumbnail(picture(background="white"))), 40)
         with self.assertRaises(ValueError):
             vd.prepare("shot", style="typo")
+
+
+class Direction(Files):
+    def test_motion_and_pose(self):
+        from tools.video_direction import prepare
+        direct = prepare("vase", camera="locked", pose="upright", motion="leaves flutter")
+        for text in ["vase", "Fixed tripod", "upright", "leaves flutter"]:
+            self.assertIn(text, direct["prompt"])
+        for bad in [dict(camera="zoom-ish"), dict(motion=" "), dict(pose=23)]:
+            with self.assertRaises(ValueError):
+                prepare("scene", **bad)
+
+    def test_native_dual_anchors(self):
+        from tools import local_cut, native_mlx, video_catalog
+        from fractions import Fraction
+        model = next(m for m in video_catalog.load()["models"] if m["adapter"]=="mlx-native")
+        take = dict(prompt="leaves flutter", seed=42, first=self.image.name, last="end.png")
+        picture(60).save(self.root/take["last"])
+        with patch("platform.system",return_value="Darwin"), patch("platform.machine",return_value="arm64"), \
+                patch.object(native_mlx,"executable",return_value="mlx"), \
+                patch.object(native_mlx.ltx_resources,"snapshot",return_value=dict(
+                    ram_mib=16384, available_mib=9000, pressure="normal")), \
+                patch.object(local_cut,"verify"), patch.object(subprocess,"run") as run:
+            native_mlx.render(self.root,model,take,self.root,self.root,[512,320],49,Fraction(24))
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[-8:], ["--image", str(self.image.resolve()), "0", "1.0",
+                                    "--image", str((self.root/"end.png").resolve()), "48", "1.0"])
+        self.assertEqual(cmd[cmd.index("--seed")+1], "42")
