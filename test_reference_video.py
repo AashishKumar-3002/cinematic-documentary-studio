@@ -328,3 +328,80 @@ class Sequence(Files):
         self.assertEqual(len(json.loads(output.getvalue())),2)
         self.assertFalse(self.out.exists())
         self.renderer.pin.assert_not_called()
+
+
+class FrameSync(unittest.TestCase):
+    def test_passthrough_by_binary(self):
+        from tools.studio_runtime import frame_passthrough
+        from types import SimpleNamespace
+        for name, help_text, expected in [
+                ("modern", b"-fps_mode[:stream] ", ("-fps_mode", "passthrough")),
+                ("both", b"-vsync <>\n-fps_mode ", ("-fps_mode", "passthrough")),
+                ("old", b"-vsync <> ", ("-vsync", "0")),
+                ("limited", b"", ("-fps_mode", "passthrough"))]:
+            with self.subTest(name=name), patch.object(subprocess, "run",
+                    return_value=SimpleNamespace(returncode=0, stdout=help_text)) as probe:
+                self.assertEqual(frame_passthrough(name), expected)
+                self.assertEqual(frame_passthrough(name), expected)
+                probe.assert_called_once()
+
+
+class ResumeReview(Files):
+    def setUp(self):
+        super().setUp()
+        import os
+        import ltx_ready
+        from tools import local_video_ai, video_sequence, video_continuity
+        self.video = movie(self.root/"original.mp4", [picture(10+i) for i in range(9)])
+        self.out = self.root/"output"
+        self.plan = self.root/"sequence.json"
+        self.plan.write_text(json.dumps(dict(version=1, shots=[dict(id="one", image=self.image.name,
+            frames=9, prompt="moving", seed=42)])))
+        self.run_cli = lambda *args: video_sequence.main(ltx_ready, [
+            "sequence", str(self.plan), "--out", str(self.out), *args])
+        self.pin = dict(size=[160,96], model="fixture", sha256="verified", bits=4)
+        def generate(folder, take, work, size, count, fps):
+            result = work / "generated.mp4"
+            shutil.copyfile(self.video, result)
+            return result, dict(seconds=1, model=dict(name="fixture", sha256="verified"))
+        self.enterContext(patch.dict(os.environ))
+        self.enterContext(patch.object(ltx_ready, "ROOT", self.root))
+        self.enterContext(patch.object(video_sequence.Renderer, "pin", return_value=self.pin))
+        self.enterContext(patch.object(ltx_ready, "execution_probe", return_value=dict(blockers=[])))
+        self.inference = self.enterContext(patch.object(local_video_ai, "generate", side_effect=generate))
+        with patch.object(video_continuity, "examine", side_effect=ValueError("FFmpeg failed")):
+            self.assertEqual(self.run_cli(), 1)
+        self.original = next(self.out.glob("one/*/attempt-*/work/render/generated.mp4"))
+        self.assertEqual(self.inference.call_count, 1)
+
+    def test_automatic_resume(self):
+        self.assertEqual(self.run_cli(), 0)
+        result = json.loads((self.out/"sequence.json").read_text())["shots"]["one"]
+        self.assertEqual(self.out/result["video"], self.original)
+        self.assertEqual(result["seed"], 42)
+        self.assertEqual(self.inference.call_count, 1)
+
+    def test_review_only_never_retries(self):
+        from tools import video_continuity
+        with patch.object(video_continuity, "examine", return_value=dict(passed=False, events={"drift":{}})):
+            self.assertEqual(self.run_cli("--review-only"), 2)
+        self.assertEqual(self.inference.call_count, 1)
+        self.assertEqual(self.run_cli("--review-only"), 0)
+        self.assertEqual(self.inference.call_count, 1)
+
+    def test_changed_video_or_reference_is_rejected(self):
+        data = self.original.read_bytes()
+        self.original.write_bytes(data + b"changed")
+        self.assertEqual(self.run_cli("--review-only"), 1)
+        self.original.write_bytes(data)
+        (self.original.parents[1]/"reference.png").write_bytes(b"changed")
+        self.assertEqual(self.run_cli("--review-only"), 1)
+        self.assertEqual(self.inference.call_count, 1)
+
+    def test_failed_review_retries_with_next_seed(self):
+        from tools import video_continuity
+        with patch.object(video_continuity, "examine", side_effect=[
+                dict(passed=False, events={"drift":{}}),dict(passed=True, events={})]):
+            self.assertEqual(self.run_cli(), 0)
+        self.assertEqual(self.inference.call_count, 2)
+        self.assertEqual(self.inference.call_args.args[1]["seed"], 43)

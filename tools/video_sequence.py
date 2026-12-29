@@ -14,11 +14,12 @@ from tools.ltx_resources import MemoryDeferred
 
 class Renderer:
     """Resolve per-role pins, benchmarking installed candidates only when needed."""
-    def __init__(self, ready, folder, bits, wait):
+    def __init__(self, ready, folder, bits, wait, *, review_only=False):
         self.ready = ready
         self.folder = folder
         self.bits = bits
         self.wait = wait
+        self.review_only = review_only
         self.pins = {}
 
     def deadline(self):
@@ -31,6 +32,8 @@ class Renderer:
         try:
             ltx_pin.resolve(root, dict(role=role, bits=self.bits))
         except (ValueError, OSError, KeyError):
+            if self.review_only:
+                raise ValueError(f"Missing matching {role} pin. Review only skips benchmarks.") from None
             import psutil
             system = ltx_pin.runtime()
             hardware = dict(system, ram_mib=psutil.virtual_memory().total >> 20)
@@ -47,6 +50,8 @@ class Renderer:
         return pin
 
     def draw(self, folder, role, prompt, *, seed, reference=None, frames=None, end=None):
+        if self.review_only:
+            raise ValueError("Review only cannot generate a missing draft or shot")
         pin = self.pin(role)
         row = self.ready.execution_probe(pin["model"], "generate", pin["size"] == [256,160],
                                          self.deadline())
@@ -110,6 +115,8 @@ def main(ready, argv):
     sequence.add_argument("--region", type=float, nargs=4, help="Default region in the selected reference")
     sequence.add_argument("--travel", type=float, help="Default movement limit for that region")
     sequence.add_argument("--redo", action="append", default=[], metavar="SHOT")
+    sequence.add_argument("--review-only", action="store_true",
+                          help="Finish interrupted reviews without benchmarking, rendering or retrying")
     sequence.add_argument("--dry-run", action="store_true", help="Validate inputs and print resolved directions")
     runtime_options(sequence)
     args = parser.parse_args(argv)
@@ -133,16 +140,20 @@ def main(ready, argv):
                 result = assets.list_all(ready.ROOT)
             print(json.dumps(result, indent=2))
             return 0
-        renderer = Renderer(ready, args.out, args.bits, args.wait)
+        renderer = Renderer(ready, args.out, args.bits, args.wait,
+                            review_only=getattr(args, "review_only", False))
         if args.command == "sequence":
             from tools.video_batch import run
             os.environ["STUDIO_BENCHMARK_EVIDENCE"] = "1"
+            if args.review_only and (args.redo or args.dry_run):
+                parser.error("--review-only cannot be combined with --redo or --dry-run")
             if args.at is not None and not args.video:
                 parser.error("--at requires --video")
             source = ("video", args.video, args.at) if args.video else (
                 ("image", args.image, None) if args.image else None)
             return run(args.plan, args.out, renderer, ready.ROOT, fallback=source,
-                       redo=args.redo, dry_run=args.dry_run, region=args.region, travel=args.travel)
+                       redo=args.redo, dry_run=args.dry_run, region=args.region, travel=args.travel,
+                       review_only=args.review_only)
         if args.style or args.look:
             if not args.prompt:
                 raise ValueError("Style and palette options require a prompt draft")

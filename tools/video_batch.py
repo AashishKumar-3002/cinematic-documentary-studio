@@ -145,7 +145,7 @@ def parse(plan, root, fallback=None, *, region=None, travel=None):
     return shots
 
 
-def reference(shot, folder, renderer, pins):
+def reference(shot, folder, renderer, pins, review_only=False):
     if "image" in shot.files:
         return shot.files["image"]
     draft = shot.source.get("keyframe")
@@ -157,6 +157,8 @@ def reference(shot, folder, renderer, pins):
     if linked(target):
         raise ValueError("Linked keyframe folder")
     if not target.exists():
+        if review_only:
+            raise ValueError(f"Missing cached keyframe for {shot.name}. No new render started.")
         # Keep draft failure evidence without making it a valid cache entry.
         run = Path(tempfile.mkdtemp(prefix="draft-", dir=cache))
         png = video_keyframes.create(run / "result", video=shot.files.get("video"),
@@ -183,19 +185,53 @@ def selection(cache):
     return record
 
 
-def render_shot(shot, out, renderer, redo):
+def pending_video(trial, shot, pin, seed):
+    """Reuse only the committed output of standalone(), never a worker scratch file."""
+    work = trial / "work"
+    render = work / "render"
+    video = render / "generated.mp4"
+    receipt = render / "generation.json"
+    job = work / "job.json"
+    names = ["job.json", "reference.png"]
+    if "end" in shot.files:
+        names.append("end.png")
+    paths = [trial, work, render, video, receipt, *(work / name for name in names)]
+    if any(linked(path) for path in paths) or not video.is_file() or not receipt.is_file():
+        return None
+    try:
+        data = read(receipt)
+        spec = read(job)
+        take = spec["take"]
+        if (spec != data["job"] or spec["size"] != pin["size"] or spec["frames"] != shot.frames
+                or spec["fps"] != "24" or take["role"] != "image-to-video"
+                or take["prompt"] != shot.direction["prompt"] or take["seed"] != seed
+                or take["bits"] != pin["bits"] or take["first"] != "reference.png"
+                or take.get("last") != ("end.png" if "end" in shot.files else None)
+                or data["model"]["name"] != pin["model"] or data["model"]["sha256"] != pin["sha256"]
+                or data["inputs"] != local_cut.engine.fingerprint(work.resolve(), names)
+                or data["output"] != {"generated.mp4": assets.digest(video)}):
+            return None
+    except (KeyError, TypeError, ValueError, OSError):
+        return None
+    return video
+
+
+def render_shot(shot, out, renderer, redo, review_only=False):
     pins = {"image-to-video": renderer.pin("image-to-video")}
     if "keyframe" in shot.source:
         pins["cinematic"] = renderer.pin("cinematic")
     # Timing and sampled memory can change after an equivalent rebenchmark.
     pins = {role: {k: v for k, v in pin.items() if k not in ("seconds", "peak_mib")}
             for role, pin in pins.items()}
-    ref = reference(shot, out, renderer, pins)
+    ref = reference(shot, out, renderer, pins, review_only)
     size = pins["image-to-video"]["size"]
     region = continuity.fitted_region(ref, shot.region, size) if shot.region else None
     evidence = dict(version=1, shot=shot.describe(), reference=assets.digest(ref), pins=pins)
+    if review_only and not (out / shot.name / fingerprint(evidence) / "inputs.json").is_file():
+        raise ValueError(f"No matching inputs for {shot.name}. Use the original plan, source and options.")
     cache = directory(directory(out / shot.name) / fingerprint(evidence))
-    write(cache / "inputs.json", evidence)
+    if not review_only:
+        write(cache / "inputs.json", evidence)
     previous = selection(cache)
     attempts = []
 
@@ -205,15 +241,34 @@ def render_shot(shot, out, renderer, redo):
 
     if previous and not redo:
         return success(previous, "reused")
-    number = len(list(cache.glob("attempt-*")))
-    for offset in range(shot.retries + 1):
-        seed = (shot.seed + number + offset) % (2**31)
-        trial = Path(tempfile.mkdtemp(prefix=f"attempt-{number+offset:04}-", dir=cache))
-        print(f"Rendering {shot.name}, seed {seed}", flush=True)
-        try:
-            path = renderer.draw(trial / "work", "image-to-video", shot.direction["prompt"],
-                                 reference=ref, end=shot.files.get("end"), frames=shot.frames, seed=seed)
-        except local_cut.NoVisibleMotion:
+    # The previous CLI already wrote generation.json before starting review.
+    # Its input fingerprint includes the reference, direction and pinned model.
+    prior = {int(p.name.split("-")[1]): p for p in cache.glob("attempt-*-*")
+             if p.name.split("-")[1].isdigit() and p.is_dir() and not linked(p)}
+    number = max(prior, default=-1) + 1
+    pending = None
+    if prior and not redo:
+        latest = prior[number-1]
+        if review_only or not (latest / "review.json").exists():
+            pending = pending_video(latest, shot, pins["image-to-video"],
+                                    (shot.seed + number - 1) % (2**31))
+    if review_only and not pending:
+        raise ValueError(f"No verified render to review for {shot.name}. No new render started.")
+    start = number - 1 if pending else number
+    for offset in range(1 if review_only else shot.retries + 1):
+        seed = (shot.seed + start + offset) % (2**31)
+        if pending and offset == 0:
+            trial, path = latest, pending
+            print(f"Resuming review of {shot.name}, seed {seed}: {path}", flush=True)
+        else:
+            trial = Path(tempfile.mkdtemp(prefix=f"attempt-{start+offset:04}-", dir=cache))
+            print(f"Rendering {shot.name}, seed {seed}", flush=True)
+            try:
+                path = renderer.draw(trial / "work", "image-to-video", shot.direction["prompt"],
+                                     reference=ref, end=shot.files.get("end"), frames=shot.frames, seed=seed)
+            except local_cut.NoVisibleMotion:
+                path = None
+        if path is None:
             review = dict(passed=False, events={"low_motion": dict(first_frame=0, count=1)})
         else:
             review = continuity.examine(path, reference=ref, end=shot.files.get("end"),
@@ -233,13 +288,16 @@ def render_shot(shot, out, renderer, redo):
     return dict(status="rejected", attempts=attempts)
 
 
-def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, region=None, travel=None):
+def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, region=None, travel=None,
+        review_only=False):
     shots = parse(plan, root, fallback, region=region, travel=travel)
     if set(redo) - shots.keys():
         raise ValueError("Unknown --redo shot")
     if dry_run:
         print(json.dumps([dict(**s.describe(), retries=s.retries) for s in shots.values()], indent=2))
         return 0
+    if review_only and not (out / "sequence.json").is_file():
+        raise ValueError("Use an existing sequence directory with --review-only")
     out = directory(out.absolute())
     index = out / "sequence.json"
     if any(out.iterdir()) and (not index.is_file() or linked(index)
@@ -249,7 +307,7 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
     write(index, report)
     try:
         for name, shot in shots.items():
-            result = report["shots"][name] = render_shot(shot, out, renderer, name in redo)
+            result = report["shots"][name] = render_shot(shot, out, renderer, name in redo, review_only)
             write(index, report)
             if "video" in result:
                 print(name, result["status"], out / result["video"], flush=True)

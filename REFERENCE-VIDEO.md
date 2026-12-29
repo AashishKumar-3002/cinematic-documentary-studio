@@ -131,6 +131,23 @@ a separate result. A failed explicit redo retains the prior good selection.
 Exit codes are 0 for success, 2 for a visual review flag or CLI usage error,
 75 for memory deferral and 1 for other handled errors.
 
+### Recover a completed render after a review interruption
+
+If decoding stopped after a render, keep the attempt directory intact and
+repeat the original sequence command with `--review-only` appended. Use the
+same input, pin, output directory and settings. For example, after running
+the example above:
+
+    python3.12 video.py sequence generation/sequence.example.json --video input.mp4 --at 1.6 --out output/breeze --review-only
+
+This mode never benchmarks, renders or retries. It verifies the saved job,
+model, input and MP4 hashes, then reviews the existing take. A passing
+take is selected as usual. A flagged take returns exit code 2 and retains
+the MP4. The durable file is `work/render/generated.mp4` under the attempt,
+even if the worker originally printed a temporary path. A normal rerun also
+tries to finish an interrupted review before spending another seed. Normal
+runs can generate a replacement if the review flags a take.
+
 ## Offline checks
 
     python -m unittest test_reference_video test_video_catalog test_ltx_ready test_video_models test_video_registry tools.tests.test_local_video_ai

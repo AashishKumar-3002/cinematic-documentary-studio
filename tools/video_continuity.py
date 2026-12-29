@@ -8,14 +8,16 @@ import subprocess
 import numpy as np
 
 from tools import video_reference as ref
+from tools.studio_runtime import find_tool, frame_passthrough
 from tools.video_characters import box
 from tools.video_direction import colour_error, colour_profile
 
 
 @contextmanager
 def decode(video):
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", str(Path(video).resolve()),
-           "-map", "0:v:0", "-vsync", "0", "-vf", "scale=96:54:flags=area",
+    ffmpeg = find_tool("ffmpeg")
+    cmd = [ffmpeg, "-nostdin", "-v", "error", "-i", str(Path(video).resolve()),
+           "-map", "0:v:0", *frame_passthrough(ffmpeg), "-vf", "scale=96:54:flags=area",
            "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
     with subprocess.Popen(cmd, stdout=subprocess.PIPE) as process:
         try:
@@ -79,7 +81,7 @@ def fitted_region(path, region, size):
 def examine(video, *, reference=None, end=None, region=None, direction=None, expected=None, travel=None):
     """Report signal-level failures. Review the original video for performance and intent."""
     direction = direction or {}
-    info = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
+    info = json.loads(subprocess.check_output([find_tool("ffprobe"), "-v", "error", "-select_streams", "v:0",
         "-show_entries", "stream=width,height,avg_frame_rate", "-of", "json", str(Path(video).resolve())]))
     if not info.get("streams"):
         raise ValueError("No video stream")
