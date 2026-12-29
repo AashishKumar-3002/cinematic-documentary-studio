@@ -60,14 +60,40 @@ does not require Phosphene or import its private files.
 Request access to the [Q4 pack](https://huggingface.co/dgrauet/ltx-2.5-mlx-q4)
 or [Q8 pack](https://huggingface.co/dgrauet/ltx-2.5-mlx-q8) on the Hub. Use the
 same account when authenticating locally. Do not commit tokens or paste them
-into reports. The complete Q4 pack is roughly 47 GB and Q8 roughly 75 GB.
-Each is reused across roles.
+into reports. The studio shares one install per precision across roles.
+
+Both `auto` and `install` default to the distilled package. The pinned
+[distilled pipeline](https://github.com/dgrauet/ltx-2-mlx/blob/2c99f859348cb2d0bc21427979a71823a63a7604/packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/distilled.py)
+uses the same distilled transformer in both stages. The package keeps the
+text encoder, image conditioning, upscalers, audio components and tokenizers.
+It skips the separate dev transformer and LoRA.
+
+| Precision | Default download | Full download |
+| --- | ---: | ---: |
+| Q4 | ~30.5 GB | ~50.7 GB |
+| Q8 | ~45.2 GB | ~74.7 GB |
+
+These are decimal estimates. The offline catalogue rounds up in GiB. Use
+`install --dry-run` to check the locked revision without downloading weights.
+Read `download_plan.download_bytes`, `excluded_files` and `sufficient_disk`.
+The disk check allows 3 GiB beyond the missing files. A successful dry run
+describes the plan and does not confirm gated access or rendering.
 
     python3.12 video.py setup --engine mlx
     .venv-ltx-3.12/bin/hf auth login
+    python3.12 video.py install --role cinematic --bits 4 --dry-run
     python3.12 video.py auto --role cinematic --bits 4 --refresh --reviewed-licenses --wait 3600
     python3.12 video.py auto --role sync-audio --bits 4 --wait 3600
     python3.12 video.py generate --role sync-audio --frames 49 --prompt "A heavy door swings open with a loud creak."
+
+Only use the following optional commands if you need the dev and LoRA
+files for a separate workflow. Studio continues to render in distilled mode.
+On an existing distilled installation the installer verifies and reuses the
+base files and stages only missing extras. Existing full packs stay intact.
+The upgrade leaves a valid distilled benchmark pin usable.
+
+    python3.12 video.py install --bits 4 --package full --dry-run
+    python3.12 video.py install --bits 4 --package full --reviewed-licenses
 
 The older optional Phosphene adapter is separate. Use STUDIO_MODEL_DIRS,
 LTX_HELPER_SCRIPT and LTX_HELPER_PYTHON only for explicitly trusted legacy

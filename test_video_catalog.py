@@ -125,6 +125,44 @@ class Catalogue(unittest.TestCase):
         self.assertEqual(job["take"]["steps"],8)
         self.assertEqual(ready.benchmark_job(row, True)["take"]["steps"],8)
 
+    def test_package_cli_and_online_sizes(self):
+        import io
+        from contextlib import redirect_stdout
+        import psutil
+        for bits, ram in [(4, 16384), (8, 32768)]:
+            mac = dict(MAC, ram_mib=ram)
+            choice = catalog.rank(self.data, mac, "cinematic", bits)[0]
+            self.assertEqual(choice["package"], "distilled")
+            self.assertLess(choice["disk_gib"], choice["full_disk_gib"])
+            recipe = catalog.entry(choice["model"])
+            files = [NS(rfilename=n, size=32) for n in native_mlx.REQUIRED]
+            files.extend(NS(rfilename=n, size=10**10) for n in recipe["full_only"])
+            def info(repo, **kwargs):
+                if repo != recipe["repo"]:
+                    raise ValueError("other repo")
+                return NS(sha=recipe["revision"], siblings=files, pipeline_tag="text-to-video", tags=[])
+            api = NS(model_info=info, list_models=lambda **kw: [])
+            hub = NS(HfApi=lambda:api, hf_hub_download=None)
+            with patch.dict(sys.modules, huggingface_hub=hub), patch.dict(os.environ), \
+                    patch.object(ready, "ROOT", self.root), patch.object(ready, "BASE", self.root), \
+                    patch.object(ready, "bootstrap", return_value=None), patch.object(os, "chdir"), \
+                    patch.object(ltx_pin, "runtime", return_value=mac), \
+                    patch.object(psutil, "virtual_memory", return_value=NS(total=ram<<20)):
+                update = catalog.sync(self.data, api)[0]["updates"][0]
+                self.assertEqual(update["full_bytes"] - update["bytes"], 2*10**10)
+                for package, field in [("distilled","bytes"), ("full","full_bytes")]:
+                    args = ["video.py","install","--bits",str(bits),"--dry-run","--package",package]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(ready.main(), 0)
+                    report, _ = json.JSONDecoder().raw_decode(output.getvalue())
+                    self.assertEqual(report["download_plan"]["download_bytes"], update[field])
+                    self.assertFalse((self.root/recipe["id"]).exists())
+                files[:] = [f for f in files if f.rfilename != "spatial_upscaler_x2_v1_0.safetensors"]
+                with self.assertRaisesRegex(ValueError, "spatial_upscaler"):
+                    ready.install(recipe["id"], dry_run=True)
+        with self.assertRaisesRegex(ValueError, "selectable"):
+            ready.install("compact-095", package="full", dry_run=True)
+
     def test_native_install_discover_benchmark_and_reuse(self):
         from contextlib import nullcontext
         from tools import video_registry
@@ -133,8 +171,11 @@ class Catalogue(unittest.TestCase):
         expected = ["LICENSE","transformer-distilled.safetensors","connector.safetensors",
             "text_encoder.safetensors","audio_vae.safetensors","vocoder.safetensors","tokenizer.json",
             "tokenizer_config.json","vae_decoder_av.safetensors","vae_decoder_conv.safetensors",
-            "split_model.json","embedded_config.json","quantize_config.json"]
-        files = [NS(rfilename=f,size=2) for f in expected + ["unsafe.py","other.bin"]]
+            "split_model.json","embedded_config.json","quantize_config.json","text_encoder_config.json",
+            "vae_encoder_av.safetensors","vae_encoder_conv.safetensors","spatial_upscaler_x2_v1_0.safetensors",
+            "temporal_upscaler_x2_v1_0.safetensors","duration_head.safetensors","chat_template.jinja"]
+        extra = ["transformer-dev.safetensors", "ltx-2.5-22b-distilled-lora-450-bf16.safetensors"]
+        files = [NS(rfilename=f,size=2) for f in expected + extra + ["unsafe.py","other.bin"]]
         def metadata(repo,revision,files_metadata):
             self.assertEqual((repo,revision),(recipe["repo"],recipe["revision"]))
             return NS(sha=revision,siblings=files)
@@ -168,17 +209,62 @@ class Catalogue(unittest.TestCase):
                 patch.object(shutil,"which",return_value="fixture"), \
                 patch.object(shutil,"disk_usage",return_value=NS(free=100<<30)), \
                 patch.object(ready,"benchmark",side_effect=render) as bench:
+            name = recipe["id"]
+            target = self.root / name
+            with patch.object(shutil, "disk_usage", return_value=NS(free=3<<30)):
+                ready.install(name, dry_run=True, reviewed=False, report=report)
+                plan = report["download_plan"]
+                self.assertEqual(plan["download_bytes"], 2*len(expected))
+                self.assertFalse(plan["sufficient_disk"])
+                self.assertCountEqual(plan["excluded_files"], extra)
+                with self.assertRaisesRegex(ValueError, "Insufficient disk"):
+                    ready.install(name)
+                self.assertFalse(downloads)
+                self.assertFalse(target.exists())
             ready.auto(report,self.root,True,True,role="sync-audio",bits=4)
             self.assertEqual(report["pinned"],recipe["id"])
             self.assertCountEqual(downloads,expected)
             self.assertEqual(video_registry.kind(self.root/recipe["id"]),"mlx-native")
             self.assertEqual(local_video_ai.inventory()[0]["backend"],"mlx-native")
             downloads.clear()
+            before = native_mlx.inspect_pack(target,recipe,True)
+            self.assertEqual(before["package"], "distilled")
+            ready.install(name, package="full", dry_run=True, reviewed=False, report=report)
+            self.assertEqual(report["download_plan"]["download_bytes"], 4)
+            self.assertEqual(report["download_plan"]["reused_bytes"], 2*len(expected))
+            with self.assertRaisesRegex(ValueError, "reviewed-licenses"):
+                ready.install(name, package="full", reviewed=False)
+            self.assertFalse(downloads)
+            link = os.link
+            def fail_second_link(source, destination):
+                if (target/extra[0]).exists():
+                    raise OSError("link failed")
+                link(source, destination)
+            with patch.object(os, "link", side_effect=fail_second_link), self.assertRaises(OSError):
+                ready.install(name, package="full")
+            self.assertFalse(any((target/f).exists() for f in extra))
+            self.assertEqual(native_mlx.inspect_pack(target,recipe,True), before)
+            downloads.clear()
+            with patch.object(shutil, "disk_usage", return_value=NS(free=(3<<30)+4)):
+                ready.install(name, package="full")
+            self.assertCountEqual(downloads, extra)
+            downloads.clear()
+            after = native_mlx.inspect_pack(target,recipe,True)
+            self.assertEqual(after["package"], "full")
+            self.assertEqual(before["sha256"], after["sha256"])
+            with patch.dict(sys.modules, huggingface_hub=None):
+                ready.install(name, package="full", reviewed=False)
+                ready.install(name, reviewed=False)
             other = {}
             ready.auto(other,self.root,False,False,role="sync-audio",bits=4)
             self.assertEqual(other["reused"],recipe["id"])
             self.assertFalse(downloads)
             bench.assert_called_once()
+            fresh = self.root/"fresh"
+            fresh.mkdir()
+            video_download.install(fresh, recipe, self.data, package="full")
+            self.assertCountEqual(downloads, expected + extra)
+            self.assertEqual(native_mlx.inspect_pack(fresh/name, recipe, False)["package"], "full")
 
     def test_native_worker_no_desktop(self):
         model = self.data["models"][0]

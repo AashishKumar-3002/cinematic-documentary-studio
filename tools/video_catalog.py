@@ -26,6 +26,12 @@ def load(path=None):
         seen.add(name)
         if item["adapter"] not in ("ltx", "wan", "mlx-native", "ltx2"):
             raise ValueError("Unsupported adapter")
+        if "full_only" in item:
+            extras = item["full_only"]
+            if (item["adapter"] != "mlx-native" or not isinstance(extras, list) or not extras
+                    or not all(ID.fullmatch(x) and x.endswith(".safetensors") for x in extras)
+                    or len(set(extras)) != len(extras) or item["full_disk_gib"] <= item["disk_gib"]):
+                raise ValueError("Invalid optional video components")
         if set(item["rank"]) - data["roles"].keys():
             raise ValueError("Model references an unknown role")
         if item.get("encoder") and item["encoder"] not in data["sources"]:
@@ -87,6 +93,8 @@ def rank(data, system, role, bits=0):
                       min_ram_mib=host, min_vram_mib=gpu, disk_gib=model["disk_gib"],
                       approval_required=bool(model.get("gated")), reason=model["reason"],
                       runtime_setup=engine_issue(model, weight_bits, device))
+        if model.get("full_only"):
+            choice.update(package="distilled", full_disk_gib=model["full_disk_gib"])
         result.append(choice)
     return sorted(result, key=lambda r: (-r["priority"], r["disk_gib"], r["model"]))
 
@@ -135,8 +143,12 @@ def sync(data, api):
             if (not sizes or not all(sizes) or item.get("license", item.get("file")) not in files
                     or (item.get("adapter") in ("ltx","ltx2","wan") and "model_index.json" not in files)):
                 raise ValueError("Missing file sizes")
-            updates.append(dict(repo=repo, locked=item["revision"], upstream=meta.sha,
-                                pipeline=meta.pipeline_tag, tags=meta.tags, bytes=sum(sizes)))
+            update = dict(repo=repo, locked=item["revision"], upstream=meta.sha,
+                          pipeline=meta.pipeline_tag, tags=meta.tags, bytes=sum(sizes))
+            if item.get("full_only"):
+                extra = sum(files[name] for name in item["full_only"])
+                update.update(package="distilled", full_bytes=sum(sizes) + extra)
+            updates.append(update)
             # An existing ID denotes immutable weights, including any encoder.
             # Changed revisions are review findings, never relabel old installations.
         except Exception as exc:

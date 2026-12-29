@@ -122,7 +122,8 @@ def probe(model, action="check", small=True):
     issues.extend(runtime_issues)
     setup_issues = list(result["hardware_blockers"])
     reserve = (recipe["disk_gib"] + 3) * 1024 if recipe else 512
-    if not installed and disk < reserve:
+    # Actual package provisioning uses exact Hub bytes after accounting for reuse.
+    if not installed and disk < reserve and not (action == "install" and backend == "mlx-native"):
         setup_issues.append(f"Reserve approximately {reserve} MiB for installation")
     if mem["pressure"] == "critical":
         setup_issues.append("Wait for memory pressure to drop before installation")
@@ -165,12 +166,12 @@ def require_ready(row):
         raise ValueError("Preflight blocked: " + "; ".join(row["blockers"]))
 
 
-def install(name):
+def install(name, **options):
     data = catalog.load()
     model = catalog.entry(name, data)
     if not model:
         raise ValueError("Select a catalogued model")
-    return video_download.install(ROOT, model, data)
+    return video_download.install(ROOT, model, data, **options)
 
 
 def configure(row, role, bits):
@@ -385,7 +386,7 @@ def auto(report, folder, reviewed, refresh, deadline=None, role=catalog.DEFAULT_
             check = probe(name, "install")
             if check["blockers"] or check["runtime_blockers"]:
                 raise ValueError("Installation blocked: " + str(check["blockers"] + check["runtime_blockers"]))
-            report["revisions"] = install(name)
+            report["revisions"] = install(name, report=report, reviewed=reviewed)
             names.append(name)
     if not names:
         if ranked and all(item["runtime_setup"] for item in ranked):
@@ -474,6 +475,10 @@ def main():
     parser.add_argument("--engine", choices=("mlx", "nf4", "av"), help="Install an optional renderer with setup")
     parser.add_argument("--image", type=Path, help="First frame for image-to-video")
     parser.add_argument("--online", action="store_true", help="Query public Hub metadata and write a proposed lock in the report")
+    parser.add_argument("--package", choices=("distilled", "full"),
+                        help="Native MLX installation only. Defaults to distilled. Full adds optional weights.")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Show install files and disk requirements without downloading weights")
     parser.add_argument("--reviewed-licenses", action="store_true")
     parser.add_argument("--refresh", action="store_true", help="Repeat auto benchmarks even with a valid pin")
     parser.add_argument("--wait", type=int, default=0, metavar="SECONDS",
@@ -496,6 +501,8 @@ def main():
         parser.error("--pin requires benchmark")
     if args.model and args.action not in ("benchmark", "check", "auto", "install"):
         parser.error("--model requires benchmark, check, install or auto")
+    if (args.dry_run or args.package) and args.action != "install":
+        parser.error("--dry-run and --package are install options")
     if args.online and args.action != "catalog":
         parser.error("--online requires catalog")
     if args.engine and args.action != "setup":
@@ -580,6 +587,12 @@ def main():
             if not choices:
                 raise ValueError("No compatible recipe for this role and device")
             model = choices[0]["model"]
+            if args.dry_run:
+                report["model"] = model
+                report["revisions"] = install(model, package=args.package, dry_run=True,
+                                              reviewed=False, report=report)
+                report["status"] = "passed"
+                return 0
         else:
             inventory = local_video_ai.inventory()
             installed = {m["name"] for m in inventory if "bytes" in m}
@@ -615,9 +628,8 @@ def main():
         elif report["blockers"]:
             raise ValueError("Preflight blocked")
         if args.action == "install":
-            if not args.reviewed_licenses and not (ROOT/model).is_dir():
-                raise ValueError("Review the selected model and encoder terms before --reviewed-licenses")
-            report["revisions"] = install(model)
+            report["revisions"] = install(model, package=args.package, reviewed=args.reviewed_licenses,
+                                          report=report)
             report.update(probe(model, "check"))
         elif args.action == "benchmark":
             choice = next((r for r in ranked if r["model"] == model), {})

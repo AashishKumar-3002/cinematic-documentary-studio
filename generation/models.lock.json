@@ -29,7 +29,8 @@
       "adapter": "mlx-native", "bits": 4, "gated": true, "license": "LICENSE",
       "tasks": ["text-to-video","image-to-video"], "audio": true,
       "rank": {"cinematic": 95, "animation": 94, "sync-audio": 95, "image-to-video": 95},
-      "devices": {"mps": [15360,0]}, "headroom_mib": 7168, "disk_gib": 47, "steps": 8,
+      "devices": {"mps": [15360,0]}, "headroom_mib": 7168, "disk_gib": 29, "steps": 8,
+      "full_disk_gib": 48, "full_only": ["transformer-dev.safetensors", "ltx-2.5-22b-distilled-lora-450-bf16.safetensors"],
       "reason": "Distilled video and audio. Stream 4-bit Metal blocks on 16 GiB class Apple Silicon. Hub approval required."
     },
     {
@@ -37,7 +38,8 @@
       "adapter": "mlx-native", "bits": 8, "gated": true, "license": "LICENSE",
       "tasks": ["text-to-video","image-to-video"], "audio": true,
       "rank": {"cinematic": 99, "animation": 99, "sync-audio": 99, "image-to-video": 99},
-      "devices": {"mps": [30720,0]}, "headroom_mib": 14336, "disk_gib": 75, "steps": 8,
+      "devices": {"mps": [30720,0]}, "headroom_mib": 14336, "disk_gib": 43, "steps": 8,
+      "full_disk_gib": 70, "full_only": ["transformer-dev.safetensors", "ltx-2.5-22b-distilled-lora-450-bf16.safetensors"],
       "reason": "Prefer greater weight precision on larger Apple Silicon machines. Hub approval required."
     },
     {

@@ -32,6 +32,14 @@ def setup():
     subprocess.run([str(HOME / "bin/ltx-2-mlx"), "generate", "--help"], check=True)
 
 
+REQUIRED = {"transformer-distilled.safetensors", "connector.safetensors", "text_encoder.safetensors",
+            "audio_vae.safetensors", "vocoder.safetensors", "tokenizer.json", "tokenizer_config.json",
+            "vae_decoder_av.safetensors", "vae_decoder_conv.safetensors", "split_model.json",
+            "embedded_config.json", "quantize_config.json", "LICENSE",
+            "vae_encoder_av.safetensors", "vae_encoder_conv.safetensors",
+            "spatial_upscaler_x2_v1_0.safetensors", "text_encoder_config.json"}
+
+
 def inspect_pack(directory, model, digest):
     if not model or model["adapter"] != "mlx-native":
         raise ValueError("Register the native pack in the video catalogue")
@@ -39,19 +47,29 @@ def inspect_pack(directory, model, digest):
     if (source["repo"] != model["repo"] or source["adapter"] != model["adapter"]
             or source["revisions"].get(model["repo"]) != model["revision"]):
         raise ValueError("Unexpected MLX pack source")
-    required = {"transformer-distilled.safetensors", "connector.safetensors", "text_encoder.safetensors",
-                "audio_vae.safetensors", "vocoder.safetensors", "tokenizer.json", "tokenizer_config.json",
-                "vae_decoder_av.safetensors", "vae_decoder_conv.safetensors", "split_model.json",
-                "embedded_config.json", "quantize_config.json", "LICENSE"}
+    required = REQUIRED.copy()
+    base_files = source.get("base_files", {})
+    required.update(base_files)
+    extras = set(model.get("full_only", []))
+    present = set()
     total = 0
     sha = hashlib.sha256()
     for p in sorted(directory.iterdir()):
         if (video_registry.linked(p) or not p.is_file() or not p.stat().st_size or
                 (p.name != "LICENSE" and p.suffix not in (".json", ".safetensors", ".model", ".jinja"))):
             raise ValueError("Unexpected MLX component: " + p.name)
+        if p.name in base_files and p.stat().st_size != base_files[p.name]:
+            raise ValueError("Unexpected component size: " + p.name)
+        if p.name in extras:
+            expected = source.get("optional_files", {}).get(p.name)
+            if expected and p.stat().st_size != expected:
+                raise ValueError("Unexpected optional component size: " + p.name)
+            present.add(p.name)
         required.discard(p.name)
         total += p.stat().st_size
-        if digest:
+        # A staged upgrade never changes the distilled runtime's inputs.
+        # Preserve the old digest algorithm for packs installed before package selection.
+        if digest and not (source.get("base_files") and p.name in extras):
             sha.update(json.dumps([p.name, p.stat().st_size]).encode())
             with p.open("rb") as stream:
                 for chunk in iter(lambda: stream.read(4 << 20), b""):
@@ -64,7 +82,8 @@ def inspect_pack(directory, model, digest):
             raise ValueError("Run video.py setup --engine mlx")
         sha.update(Path(cli).read_bytes())
         sha.update(RUNTIME.encode())
-    return dict(name=model["id"], backend="mlx-native", bytes=total, revisions=source["revisions"],
+    package = "full" if present == extras else "distilled"
+    return dict(name=model["id"], package=package, backend="mlx-native", bytes=total, revisions=source["revisions"],
                 sha256=sha.hexdigest() if digest else None, license=str(directory / "LICENSE"))
 
 
