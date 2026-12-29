@@ -264,6 +264,11 @@ def infer(take, info, folder, temp, size, count, fps, low_memory):
             conditions.append(
                 LTXVideoCondition(image=previous if previous is not None else still("first"), frame_index=0)
             )
+        hold = take.get("hold_frame")
+        # Only the preceding chunk owns an overlap frame. The next chunk
+        # already conditions on its decoded predecessor at index zero.
+        if hold is not None and start < hold < stop:
+            conditions.append(LTXVideoCondition(image=still("first"), frame_index=hold-start))
         if stop == count and "last" in take:
             conditions.append(LTXVideoCondition(image=still("last"), frame_index=n - 1))
         if "guide" in take:
@@ -344,6 +349,11 @@ def generate(folder, take, work, size, count, fps):
     take, info = resolved_model(take)
     started = time.monotonic()
     backend = info.get("backend","ltx")
+    if "hold_frame" in take:
+        hold = take["hold_frame"]
+        check(backend in ("ltx", "mlx-native") and "first" in take and "last" in take
+              and type(hold) is int and 0 < hold < count-1 and hold % 8 == 0,
+              "Use an interior frame divisible by eight between supported image anchors.")
     model = video_catalog.entry(info["name"])
     role = take.get("role", video_catalog.DEFAULT_ROLE)
     spec = video_catalog.load()["roles"][role]

@@ -123,7 +123,10 @@ def render(directory, model, take, folder, work, size, count, fps):
     args = [cli, "generate", "--model", str(directory.resolve()), "--distilled", "--low-ram",
             "--prompt", take["prompt"], "-H", str(size[1]), "-W", str(size[0]), "-f", str(count),
             "--frame-rate", str(int(fps)), "--seed", str(take.get("seed", 0)), "-o", str(target)]
-    for key, index in (("first", 0), ("last", count - 1)):
+    anchors = [("first", 0), ("last", count - 1)]
+    if "hold_frame" in take:
+        anchors.insert(1, ("first", take["hold_frame"]))
+    for key, index in anchors:
         if key in take:
             args.extend(["--image", str(local_cut.inside(folder, take[key]).resolve()), str(index), "1.0"])
     env = {k:v for k,v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "HF_TOKEN")}

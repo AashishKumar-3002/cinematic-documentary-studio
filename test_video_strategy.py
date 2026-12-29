@@ -76,3 +76,27 @@ class MotionRegions(unittest.TestCase):
             audio = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "a:0",
                                              "-show_entries", "stream=codec_name", str(dest)])
             self.assertIn(b"aac", audio)
+
+
+class Adaptive(unittest.TestCase):
+    def test_increase_and_release(self):
+        for backend in ("ltx", "mlx-native"):
+            pin = dict(backend=backend)
+            s = shot(frames=49)
+            dual = strategy.retry(s, pin, {"anchor":"first"}, ["pose_change:wrist:shoulder"])
+            self.assertEqual(dual["anchor"], "hold")
+            self.assertNotIn("hold_frame", dual)
+            extra = strategy.retry(s, pin, dual, ["region_travel:hand"])
+            self.assertEqual(extra["hold_frame"], 24)
+            lighter = strategy.retry(s, pin, extra, ["frozen_run"])
+            self.assertNotIn("hold_frame", lighter)
+            self.assertEqual(lighter["anchor"], "hold")
+            self.assertEqual(strategy.retry(s, pin, lighter, ["low_motion"])["anchor"], "first")
+
+    def test_no_conflicts_or_short_anchor(self):
+        for changes in [dict(anchors="first"), dict(frames=9), dict(files={"end":"end.png"}),
+                        dict(direction={"camera":"track"})]:
+            plan = strategy.retry(shot(**changes), dict(backend="ltx"), dict(anchor="hold"), ["camera_drift"])
+            self.assertNotIn("hold_frame", plan)
+        with self.assertRaises(ValueError):
+            strategy.resolve(shot(frames=49), "x", dict(version=1, anchor="hold", hold_frame=7))

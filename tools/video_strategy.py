@@ -34,6 +34,10 @@ def resolve(shot, ref, strategy):
     if (strategy.get("version") != 1 or mode not in ("end", "hold", "first")
             or (mode == "end") != ("end" in shot.files)):
         raise ValueError("Inconsistent take strategy")
+    if "hold_frame" in strategy:
+        index = strategy["hold_frame"]
+        if (mode != "hold" or type(index) is not int or index % 8 or not 0 < index < shot.frames-1):
+            raise ValueError("Invalid intermediate pose anchor")
     end = ref if mode == "hold" else shot.files.get("end")
     return corrected_prompt(shot, strategy.get("corrections", [])), end
 
@@ -82,3 +86,21 @@ def corrected_prompt(shot, cues):
         else:
             parts.append(CUES[key])
     return " ".join(parts)
+
+
+def retry(shot, pin, previous, events):
+    """Change conditioning in response to observed failures without changing the pin."""
+    result = plan(shot, pin, events)
+    cues = result["corrections"]
+    if not events:
+        return previous.copy()
+    if shot.anchors != "auto" or "end" in shot.files or pin.get("backend") not in DUAL:
+        return result
+    if "motion" in cues:
+        # Back off one level before changing a frozen take's seed.
+        result["anchor"] = "hold" if previous.get("hold_frame") else "first"
+    elif shot.direction.get("camera") == "locked" and set(cues) & {"pose", "framing", "appearance"}:
+        result["anchor"] = "hold"
+        if previous["anchor"] == "hold" and shot.frames >= 17:
+            result["hold_frame"] = ((shot.frames-1)//16)*8
+    return result

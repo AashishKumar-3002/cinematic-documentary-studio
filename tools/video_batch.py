@@ -242,6 +242,7 @@ def pending_video(trial, shot, pin, seed, ref):
                 or spec["fps"] != "24" or take["role"] != "image-to-video"
                 or take["prompt"] != prompt or take["seed"] != seed
                 or take["bits"] != pin["bits"] or take["first"] != "reference.png"
+                or take.get("hold_frame") != plan.get("hold_frame")
                 or take.get("last") != ("end.png" if end else None)
                 or data["model"]["name"] != pin["model"] or data["model"]["sha256"] != pin["sha256"]
                 or data["inputs"] != local_cut.engine.fingerprint(work.resolve(), names)
@@ -252,7 +253,7 @@ def pending_video(trial, shot, pin, seed, ref):
     return video, plan
 
 
-def render_shot(shot, out, renderer, redo, review_only=False, vision=None, anchor=None):
+def render_shot(shot, out, renderer, redo, review_only=False, vision=None, anchor=None, max_renders=None):
     pins = {"image-to-video": renderer.pin("image-to-video")}
     if "keyframe" in shot.source:
         pins["cinematic"] = renderer.pin("cinematic")
@@ -365,20 +366,27 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
     if review_only and not attempts:
         raise ValueError(f"No verified render to review for {shot.name}. No new render started.")
 
+    if max_renders is not None:
+        budget = min(budget, max_renders)
     for index in range(number, number+budget):
         if review_only or uncertain or len(eligible) >= shot.takes:
             break
         seed = (shot.seed + index) % (2**31)
         trial = Path(tempfile.mkdtemp(prefix=f"attempt-{index:04}-", dir=cache))
-        plan = strategy.plan(shot, pin, attempts[-1]["events"]) if attempts else initial_plan
+        plan = (strategy.retry(shot, pin, attempts[-1]["strategy"], attempts[-1]["events"])
+                if attempts else initial_plan)
         prompt, end = strategy.resolve(shot, ref, plan)
         if plan["corrections"]:
             print("Adjusting", ", ".join(plan["corrections"]), flush=True)
+        controls = {}
+        if "hold_frame" in plan:
+            controls["hold_frame"] = plan["hold_frame"]
+            print("Holding the reference at frame", plan["hold_frame"], flush=True)
         write(trial / "strategy.json", plan)
         print(f"Rendering {shot.name}, seed {seed}, anchor {plan['anchor']}", flush=True)
         try:
             path = renderer.draw(trial / "work", "image-to-video", prompt,
-                                 reference=ref, end=end, frames=shot.frames, seed=seed)
+                                 reference=ref, end=end, frames=shot.frames, seed=seed, **controls)
         except local_cut.NoVisibleMotion:
             path = None
         uncertain = assess(trial, path, seed, plan)
@@ -398,9 +406,11 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
 
 
 def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, region=None, travel=None,
-        review_only=False, checks=None, vision=None, takes=None, motion_regions=None):
+        review_only=False, checks=None, vision=None, takes=None, motion_regions=None, max_renders=None):
     shots = parse(plan, root, fallback, region=region, travel=travel, checks=checks, takes=takes,
                   motion_regions=motion_regions)
+    if max_renders is not None and (type(max_renders) is not int or max_renders < 1):
+        raise ValueError("Use a positive --max-renders limit or --review-only")
     if set(redo) - shots.keys():
         raise ValueError("Unknown --redo shot")
     if dry_run:
@@ -429,7 +439,7 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
                 write(index, report)
                 continue
             result = report["shots"][name] = render_shot(
-                shot, out, renderer, name in redo, review_only, vision, anchors.get(group))
+                shot, out, renderer, name in redo, review_only, vision, anchors.get(group), max_renders)
             if group and group not in anchors:
                 anchors[group] = (dict(shot=name, sha256=result["sha256"],
                                        signature=result["continuity"]["signature"])
