@@ -23,9 +23,9 @@ class ReadyTest(unittest.TestCase):
     def test_download(self):
         for p in ["text_encoder/model.safetensors", "transformer/script.py", "ltx.safetensors",
                   "text_encoder/model.safetensors.index.json", "../LICENSE"]:
-            self.assertFalse(ready.wanted(p))
+            self.assertFalse(ready.video_download.selected(ready.catalog.entry("compact-095"), p))
         for p in ["text_encoder/config.json", "vae/model.safetensors", "tokenizer/spiece.model"]:
-            self.assertTrue(ready.wanted(p))
+            self.assertTrue(ready.video_download.selected(ready.catalog.entry("compact-095"), p))
 
     def test_missing(self):
         with self.assertRaises(ValueError):
@@ -281,7 +281,7 @@ class CapacityTest(unittest.TestCase):
                 patch.object(self.resources, "weight_mib", return_value=6047), \
                 patch.object(ltx_pin, "runtime", return_value={"device":"mps"}), \
                 patch.object(shutil, "which", return_value="ffmpeg"), patch("builtins.print"):
-            model = Path(tmp) / ready.MODEL
+            model = Path(tmp) / "compact-095"
             LocalGeneration.stub(model)
             (model / "studio-compact.json").write_text("{}")
             (model / "text_encoder/compact.safetensors").write_bytes(b"test")
@@ -293,7 +293,7 @@ class CapacityTest(unittest.TestCase):
                        for r in [json.loads(path.read_text())]}
             self.assertTrue(reports["check"]["hardware_compatible"])
             self.assertFalse(reports["check"]["any_ready"])
-            self.assertEqual(reports["check"]["eligible_models"], [ready.MODEL])
+            self.assertEqual(reports["check"]["eligible_models"], ["compact-095"])
             result = reports["auto"]
             self.assertEqual(result["status"], "deferred")
             self.assertEqual(result["eligible_models"], result["deferred_models"])
@@ -310,8 +310,8 @@ class CapacityTest(unittest.TestCase):
 
     def test_wait_starts_benchmark(self):
         from tools import local_video_ai, ltx_pin
-        busy = dict(model=ready.MODEL, waiting_for_memory=True, blockers=["pressure"])
-        idle = dict(model=ready.MODEL, render_ready=True, blockers=[], preview_size=[320,192])
+        busy = dict(model="compact-095", device="mps", waiting_for_memory=True, blockers=["pressure"])
+        idle = dict(model="compact-095", device="mps", render_ready=True, blockers=[], preview_size=[320,192])
         def render(row, folder):
             row.update(seconds=10, sampled_parent_peak_mib=4000)
             (folder / "render").mkdir()
@@ -319,26 +319,26 @@ class CapacityTest(unittest.TestCase):
                 dict(model=dict(name=row["model"]), job=dict(size=row["preview_size"]))))
         with TemporaryDirectory() as tmp, patch.object(ready, "probe", side_effect=[busy, idle]), \
                 patch.object(ready.time, "sleep") as sleep, patch.object(ready.time, "monotonic", return_value=1), \
-                patch.object(local_video_ai, "inventory", return_value=[dict(name=ready.MODEL, bytes=1)]), \
+                patch.object(local_video_ai, "inventory", return_value=[dict(name="compact-095", bytes=1)]), \
                 patch.object(ready, "benchmark", side_effect=render) as bench, \
-                patch.object(ltx_pin, "runtime"), patch.object(ltx_pin, "save", return_value=ready.MODEL):
+                patch.object(ltx_pin, "runtime"), patch.object(ltx_pin, "save", return_value="compact-095"):
             report = {}
             ready.auto(report, Path(tmp), False, True, deadline=20)
             sleep.assert_called_once_with(10)
             bench.assert_called_once()
-            self.assertEqual(report["pinned"], ready.MODEL)
+            self.assertEqual(report["pinned"], "compact-095")
 
     def test_wait_rechecks_and_times_out(self):
-        pending = dict(model=ready.MODEL, waiting_for_memory=True, blockers=["pressure"])
-        available = dict(model=ready.MODEL, render_ready=True, blockers=[])
+        pending = dict(model="compact-095", device="mps", waiting_for_memory=True, blockers=["pressure"])
+        available = dict(model="compact-095", render_ready=True, blockers=[])
         with patch.object(ready, "probe", side_effect=[pending, available]) as probe, \
                 patch.object(ready.time, "monotonic", return_value=5), patch.object(ready.time, "sleep") as sleep:
-            self.assertIs(ready.execution_probe(ready.MODEL, "generate", deadline=25), available)
+            self.assertIs(ready.execution_probe("compact-095", "generate", deadline=25), available)
             self.assertEqual(probe.call_count, 2)
             sleep.assert_called_once_with(10)
         with patch.object(ready, "probe", return_value=pending), \
                 patch.object(ready.time, "monotonic", side_effect=[5, 8]), patch.object(ready.time, "sleep") as sleep:
-            row = ready.execution_probe(ready.MODEL, "benchmark", deadline=8)
+            row = ready.execution_probe("compact-095", "benchmark", deadline=8)
             sleep.assert_called_once_with(3)
             with self.assertRaises(ready.MemoryDeferred):
                 ready.require_ready(row)
@@ -404,7 +404,7 @@ class AdaptiveTest(unittest.TestCase):
                 return_value=dict(self.mac,pressure="warning")), patch.object(shutil, "disk_usage",
                 return_value=SimpleNamespace(free=30000<<20)), TemporaryDirectory() as temp, \
                 patch.object(ready,"ROOT",Path(temp)):
-            report = ready.probe(action="install")
+            report = ready.probe("compact-095", action="install")
             self.assertFalse(report["blockers"])
             self.assertTrue(report["render_blockers"])
             self.assertFalse(report["render_ready"])

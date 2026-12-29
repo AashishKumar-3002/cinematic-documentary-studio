@@ -14,7 +14,7 @@ import time
 from tools.director import rate
 
 from tools.director import check, filled
-from tools import local_cut, video_models, video_registry
+from tools import local_cut, video_models, video_registry, native_mlx, video_catalog
 
 COMPONENTS = {
     "scheduler": ["diffusers", "FlowMatchEulerDiscreteScheduler"],
@@ -38,9 +38,20 @@ def metadata(name, digest=False):
     root = model_root()
     directory = video_models.locate(root, name)
     check(not video_registry.linked(directory) and directory.is_dir(), "Unknown local model.")
+    if video_registry.kind(directory) == "mlx-native":
+        return native_mlx.inspect_pack(directory, video_catalog.entry(name), digest)
     if video_registry.kind(directory) == "mlx":
         return video_models.mlx_info(directory, digest, name)
-    return inspect_directory(directory, name, digest)
+    info = inspect_directory(directory, name, digest)
+    source = directory / "studio-source.json"
+    if source.is_file():
+        data = json.loads(source.read_text(encoding="utf8"))
+        recipe = video_catalog.entry(name)
+        if recipe:
+            check(data["repo"] == recipe["repo"] and data["revisions"].get(recipe["repo"]) == recipe["revision"],
+                  "Managed source changed. Assign the new revision a separate ID before installation.")
+        info.update(repo=data["repo"], revisions=data["revisions"])
+    return info
 
 
 def inspect_directory(directory, name, digest):
@@ -48,7 +59,8 @@ def inspect_directory(directory, name, digest):
     if isinstance(index, dict) and index.get("tokenizer") == ["transformers", "T5Tokenizer"]:
         index = dict(index, tokenizer=COMPONENTS["tokenizer"])
     wan = isinstance(index,dict) and index.get("_class_name") == "WanPipeline"
-    expected = video_models.WAN if wan else COMPONENTS
+    av = isinstance(index, dict) and index.get("_class_name") == "LTX2Pipeline"
+    expected = video_models.LTX2 if av else video_models.WAN if wan else COMPONENTS
     check(
         isinstance(index, dict) and all(index.get(k) == v for k, v in expected.items()),
         "Expected standard LTX Diffusers components.",
@@ -84,7 +96,7 @@ def inspect_directory(directory, name, digest):
                 for block in iter(lambda: f.read(4 * 1024 * 1024), b""):
                     sha.update(block)
     return dict(
-        name=name, backend="wan" if wan else "ltx", bytes=size, sha256=sha.hexdigest() if digest else None, license=str(license_file)
+        name=name, backend="ltx2" if av else "wan" if wan else "ltx", bytes=size, sha256=sha.hexdigest() if digest else None, license=str(license_file)
     )
 
 
@@ -94,13 +106,15 @@ def inventory():
     for name, path in video_registry.catalog(root).items():
         try:
             rows.append(metadata(name))
-        except (ValueError, OSError) as e:
+        except (ValueError, OSError, KeyError, TypeError) as e:
             rows.append(dict(name=name, backend=video_registry.kind(path), error=str(e)))
     return rows
 
 
 def inputs(take):
     check(filled(take.get("prompt")), "Missing generation prompt.")
+    check(take.get("bits", 0) in (0, 4, 8, 16), "Invalid weight precision.")
+    check(take.get("role", video_catalog.DEFAULT_ROLE) in video_catalog.load()["roles"], "Unknown video role.")
     check("model" not in take or filled(take["model"]), "Choose an installed model.")
     for key, default, low, high in (
         ("seed", 0, 0, 2**31 - 1),
@@ -174,6 +188,16 @@ def load_model(take, info, low_memory, small=False):
         guard(directory, device, small)
         options.update(text_encoder=None, tokenizer=None)
     print("stage: video model loading", file=sys.stderr, flush=True)
+    nf4 = take.get("bits") == 4
+    if nf4:
+        check(device == "cuda" and compact, "NF4 requires CUDA and a streamed encoder.")
+        from diffusers import BitsAndBytesConfig, LTXVideoTransformer3DModel
+        quant = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                                   bnb_4bit_compute_dtype=dtype, bnb_4bit_use_double_quant=True)
+        options["transformer"] = LTXVideoTransformer3DModel.from_pretrained(
+            str(directory / "transformer"), quantization_config=quant, device_map={"": 0},
+            torch_dtype=dtype, local_files_only=True, use_safetensors=True)
+        check(getattr(options["transformer"], "is_loaded_in_4bit", False), "NF4 loading was not confirmed.")
     pipe = LTXConditionPipeline.from_pretrained(
         str(directory), local_files_only=True, use_safetensors=True, torch_dtype=dtype, **options
     )
@@ -188,7 +212,11 @@ def load_model(take, info, low_memory, small=False):
             any(isinstance(m, torch.ao.nn.quantized.dynamic.Linear) for m in pipe.text_encoder.modules()),
             "INT8 conversion failed.",
         )
-    if device == "cuda":
+    if nf4:
+        # Keep the quantized transformer resident. Offload the VAE independently.
+        from accelerate import cpu_offload
+        cpu_offload(pipe.vae, execution_device=torch.device("cuda:0"), offload_buffers=True)
+    elif device == "cuda":
         if low_memory or compact:
             pipe.enable_sequential_cpu_offload()
         else:
@@ -220,6 +248,11 @@ def infer(take, info, folder, temp, size, count, fps, low_memory):
         with Image.open(local_cut.inside(folder, take[key])) as source:
             return ImageOps.fit(source.convert("RGB"), tuple(size))
 
+    entry = video_catalog.entry(info["name"])
+    schedule_options = {}
+    if entry and entry.get("distilled"):
+        schedule_options = dict(guidance_scale=1.0, timesteps=[1000, 993, 987, 981, 975, 909, 725, 0.03],
+                                decode_timestep=0.05, decode_noise_scale=0.025, image_cond_noise_scale=0.0)
     chunk = take.get("chunk", 81)
     if low_memory and "guide" not in take:
         chunk = max(9, ((chunk - 1) // 16) * 8 + 1)
@@ -267,7 +300,7 @@ def infer(take, info, folder, temp, size, count, fps, low_memory):
                 frame_rate=float(fps),
                 num_inference_steps=take.get("steps", 30),
                 generator=torch.Generator(device="cpu").manual_seed(seed),
-                output_type="np",
+                output_type="np", **schedule_options,
             ).frames[0]
         result = decoded_frames(result, n, size)
         for i in range(start + int(start > 0), stop):
@@ -311,10 +344,30 @@ def generate(folder, take, work, size, count, fps):
     take, info = resolved_model(take)
     started = time.monotonic()
     backend = info.get("backend","ltx")
-    if backend in ("mlx", "wan"):
+    model = video_catalog.entry(info["name"])
+    role = take.get("role", video_catalog.DEFAULT_ROLE)
+    spec = video_catalog.load()["roles"][role]
+    if spec["task"] == "image-to-video":
+        check("first" in take, "The image-to-video role requires a first image.")
+    if spec.get("audio"):
+        check(backend in ("mlx-native", "ltx2") and model and model.get("audio"), "Selected renderer lacks joint audio.")
+    if take.get("bits"):
+        check(model and backend == model["adapter"] and video_catalog.matches(model, role, take["bits"], take.get("device")),
+              "Unsupported quantization, device or role.")
+    if backend in ("mlx", "wan", "mlx-native", "ltx2"):
         directory = video_models.locate(model_root(), info["name"])
         try:
-            if backend == "mlx":
+            if backend == "ltx2":
+                path = video_models.render_av(directory, take, work, size, count, fps)
+                device = "cuda"
+                if spec.get("audio"):
+                    native_mlx.check_audio(path, fps, count)
+            elif backend == "mlx-native":
+                path = native_mlx.render(directory, model, take, folder, work, size, count, fps)
+                device = "mps"
+                if spec.get("audio"):
+                    native_mlx.check_audio(path, fps, count)
+            elif backend == "mlx":
                 path = video_models.render_mlx(directory,take,folder,work,size,count,fps)
                 device = "mps"
             else:

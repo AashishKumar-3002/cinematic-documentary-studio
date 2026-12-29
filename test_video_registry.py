@@ -12,6 +12,10 @@ from tools import local_video_ai as ai
 import ltx_ready as ready
 
 
+RECIPE = ready.catalog.entry("compact-095")
+ENCODER = ready.catalog.load()["sources"][RECIPE["encoder"]]
+
+
 class LibraryTest(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
@@ -79,17 +83,17 @@ class LibraryTest(unittest.TestCase):
 
     def test_reuse_existing_download_without_hub(self):
         from tools.tests.test_local_video_ai import LocalGeneration
-        bundle = self.root/ready.MODEL
+        bundle = self.root/RECIPE["id"]
         LocalGeneration.stub(bundle)
-        revisions = {ready.VIDEO:"b"*40,ready.TEXT:"c"*40}
+        revisions = {RECIPE["repo"]:RECIPE["revision"],ENCODER["repo"]:ENCODER["revision"]}
         (bundle/"studio-compact.json").write_text(json.dumps(revisions))
         (bundle/"text_encoder/model.safetensors").rename(bundle/"text_encoder/compact.safetensors")
         with patch.object(ready,"ROOT",self.root), patch.dict(sys.modules,huggingface_hub=None):
-            self.assertEqual(ready.install(), revisions)
-            self.assertEqual(ai.inventory()[0]["name"], ready.MODEL)
+            self.assertEqual(ready.install(RECIPE["id"]), revisions)
+            self.assertEqual(ai.inventory()[0]["name"], RECIPE["id"])
             (bundle/"text_encoder/compact.safetensors").unlink()
             with self.assertRaisesRegex(ValueError,"Incomplete"):
-                ready.install()
+                ready.install(RECIPE["id"])
 
     def test_fresh_download_and_reuse(self):
         from tools.tests.test_local_video_ai import LocalGeneration
@@ -97,14 +101,14 @@ class LibraryTest(unittest.TestCase):
         from types import SimpleNamespace
         source = self.home/"source"
         LocalGeneration.stub(source)
-        (source/"LICENSE").rename(source/ready.LICENSE)
+        (source/"LICENSE").rename(source/RECIPE["license"])
         (source/"text_encoder/model.safetensors").unlink()
-        (source/ready.FP8).write_bytes(b"test")
+        (source/ENCODER["file"]).write_bytes(b"test")
         downloads = []
-        def info(repo,files_metadata):
-            return SimpleNamespace(sha="a"*40,siblings=[
+        def info(repo,files_metadata,revision):
+            return SimpleNamespace(sha=revision,siblings=[
                 SimpleNamespace(rfilename=p.relative_to(source).as_posix(),size=p.stat().st_size)
-                for p in source.rglob("*") if p.is_file() and (p.name==ready.FP8)==(repo==ready.TEXT)])
+                for p in source.rglob("*") if p.is_file() and (p.name==ENCODER["file"])==(repo==ENCODER["repo"])])
         def fetch(repo_id, filename, revision, local_dir):
             downloads.append(filename)
             target = local_dir/filename
@@ -115,10 +119,10 @@ class LibraryTest(unittest.TestCase):
         with patch.object(ready,"ROOT",self.root), patch.dict(sys.modules,huggingface_hub=hub), \
              patch.object(ltx_resources,"weight_mib",return_value=6047), \
              patch.object(ready.shutil,"disk_usage",return_value=SimpleNamespace(free=30<<30)):
-            receipt = ready.install()
-            self.assertIn(ready.FP8, downloads)
+            receipt = ready.install(RECIPE["id"])
+            self.assertIn(ENCODER["file"], downloads)
             downloads.clear()
-            self.assertEqual(ready.install(), receipt)
+            self.assertEqual(ready.install(RECIPE["id"]), receipt)
             self.assertFalse(downloads)
 
     def test_realistic_memory_budget(self):

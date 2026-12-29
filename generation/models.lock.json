@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "index": {
+    "provider": "huggingface",
+    "tasks": ["text-to-video", "image-to-video", "text-to-image"],
+    "limit_per_task": 40,
+    "discovery": {
+      "inspect_limit": 12, "priority": 50,
+      "licenses": ["license:apache-2.0", "license:mit"],
+      "profiles": {
+        "wan": {"tasks": ["text-to-video"], "steps": 30},
+        "ltx": {"tasks": ["text-to-video","image-to-video"], "steps": 30}
+      }
+    }
+  },
+  "roles": {
+    "cinematic": {"task": "text-to-video", "priority": "quality", "prompt": "A red tram fills half of the frame and travels rapidly past stationary buildings. A continuous side view, warm sunset light, fixed camera."},
+    "animation": {"task": "text-to-video", "priority": "quality", "prompt": "Hand-drawn animation. A large yellow ball bounces across a blue court. Its shadow moves with it. Fixed camera, clean line work."},
+    "preview": {"task": "text-to-video", "priority": "speed", "prompt": "A yellow ball bounces rapidly on a blue court. Fixed camera."},
+    "sync-audio": {"task": "text-to-video", "priority": "quality", "audio": true, "prompt": "A close view of a wooden door swinging open quickly with a loud creak. Natural room ambience. Fixed camera."},
+    "image-to-video": {"task": "image-to-video", "priority": "quality", "prompt": "The large red ball rolls quickly from left to right across the floor. Fixed camera."}
+  },
+  "sources": {
+    "t5": {"repo": "comfyanonymous/flux_text_encoders", "revision": "6af2a98e3f615bdfa612fbd85da93d1ed5f69ef5", "file": "t5xxl_fp8_e4m3fn.safetensors"}
+  },
+  "models": [
+    {
+      "id": "ltx25-mlx-q4", "repo": "dgrauet/ltx-2.5-mlx-q4", "revision": "d63db26d848a59b0b69ca8350bf6abf111d13fd2",
+      "adapter": "mlx-native", "bits": 4, "gated": true, "license": "LICENSE",
+      "tasks": ["text-to-video","image-to-video"], "audio": true,
+      "rank": {"cinematic": 95, "animation": 94, "sync-audio": 95, "image-to-video": 95},
+      "devices": {"mps": [15360,0]}, "headroom_mib": 7168, "disk_gib": 47, "steps": 8,
+      "reason": "Distilled video and audio. Stream 4-bit Metal blocks on 16 GiB class Apple Silicon. Hub approval required."
+    },
+    {
+      "id": "ltx25-mlx-q8", "repo": "dgrauet/ltx-2.5-mlx-q8", "revision": "fa7d647e0359703046a021e092243beb5ee130ad",
+      "adapter": "mlx-native", "bits": 8, "gated": true, "license": "LICENSE",
+      "tasks": ["text-to-video","image-to-video"], "audio": true,
+      "rank": {"cinematic": 99, "animation": 99, "sync-audio": 99, "image-to-video": 99},
+      "devices": {"mps": [30720,0]}, "headroom_mib": 14336, "disk_gib": 75, "steps": 8,
+      "reason": "Prefer greater weight precision on larger Apple Silicon machines. Hub approval required."
+    },
+    {
+      "id": "ltx098-2b-distilled", "repo": "jbilcke-hf/LTX-Video-2b-0-9-8-distilled-HFIE",
+      "revision": "991e0ce686795f7f391d1062f60afda155e6f2fe", "adapter": "ltx", "encoder": "t5",
+      "license": "LTX-Video-Open-Weights-License-0.X.txt", "bits": 16, "nf4": true,
+      "tasks": ["text-to-video","image-to-video"],
+      "rank": {"cinematic": 70, "animation": 72, "preview": 98, "image-to-video": 72},
+      "devices": {"mps": [8192,0], "cuda": [9216,3072], "cpu": [15872,0]},
+      "disk_gib": 16, "steps": 8, "distilled": true,
+      "reason": "Short distilled schedule with a streamed T5. Use only the Diffusers components of the community conversion."
+    },
+    {
+      "id": "ltx098-13b-distilled", "repo": "Lightricks/LTX-Video-0.9.8-13B-distilled",
+      "revision": "7c64400e1861cc0d7b98d570a1926d5408ec60cd", "adapter": "ltx", "encoder": "t5",
+      "license": "LTX-Video-Open-Weights-License-0.X.txt", "bits": 16, "nf4": true,
+      "tasks": ["text-to-video","image-to-video"],
+      "rank": {"cinematic": 91, "animation": 91, "preview": 60, "image-to-video": 91},
+      "devices": {"cuda": [36864,12288], "mps": [45056,0]}, "disk_gib": 64, "steps": 8, "distilled": true,
+      "reason": "Larger distilled DiT for high-memory hosts with sequential CUDA offload or optional NF4."
+    },
+    {
+      "id": "wan21-1.3b", "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
+      "revision": "0fad780a534b6463e45facd96134c9f345acfa5b", "adapter": "wan",
+      "license": "README.md", "license_id": "apache-2.0", "bits": 16,
+      "tasks": ["text-to-video"], "rank": {"cinematic": 80, "animation": 83, "preview": 70},
+      "devices": {"cuda": [20480,8704], "mps": [24576,0]}, "disk_gib": 29, "steps": 30,
+      "reason": "Alternative text-only family for machines with room for the full UMT5 encoder."
+    },
+    {
+      "id": "ltx2-av", "repo": "Lightricks/LTX-2",
+      "revision": "64f65d09e0b76c96202b5bc09997673184cf9b5d", "adapter": "ltx2",
+      "license": "README.md", "license_id": "ltx-2-community-license-agreement", "bits": 16,
+      "tasks": ["text-to-video"], "audio": true,
+      "rank": {"cinematic": 96, "animation": 92, "sync-audio": 96},
+      "devices": {"cuda": [81920,24576]}, "disk_gib": 75, "steps": 30,
+      "reason": "Joint sound and video on larger CUDA workstations with sequential offload. Requires BF16 and the AV runtime."
+    },
+    {
+      "id": "compact-095", "repo": "Lightricks/LTX-Video-0.9.5",
+      "revision": "e58e28c39631af4d1468ee57a853764e11c1d37e", "adapter": "ltx", "encoder": "t5",
+      "license": "ltx-video-2b-v0.9.5.license.txt", "bits": 16, "nf4": true,
+      "tasks": ["text-to-video","image-to-video"],
+      "rank": {"cinematic": 45, "animation": 45, "preview": 55, "image-to-video": 45},
+      "devices": {"cuda": [8600,2400], "mps": [7328,0], "cpu": [15872,0]},
+      "disk_gib": 11, "steps": 18, "reason": "Existing small, non-distilled fallback with streamed T5."
+    }
+  ]
+}

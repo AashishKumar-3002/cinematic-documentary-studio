@@ -108,10 +108,22 @@ def assess(directory, device, mem, small=True):
     installed = (directory / "model_index.json").is_file()
     compact = not installed or (directory / "studio-compact.json").is_file()
     components = ["transformer", "vae"] + ([] if compact else ["text_encoder"])
+    if (directory / "audio_vae").is_dir():
+        components += ["audio_vae", "connectors", "vocoder"]
     width = 4 if device == "cpu" else 2
     # The compact transformer + VAE measured ~6047 MiB at two bytes per element.
     # Only this estimate is used before provisioning. Recalculate on every local probe.
     weights = weight_mib(directory, components, width) if installed else 3024 * width
+    if installed and device == "cuda" and not compact and (directory / "studio-source.json").is_file():
+        # These adapters explicitly offload the full pipeline layer by layer.
+        # Keep the host test; do not also demand that every weight fit in VRAM.
+        from tools.video_catalog import entry
+        model = entry(directory.name)
+        if model and model["adapter"] in ("wan", "ltx2"):
+            host, gpu = model["devices"]["cuda"]
+            need = max(host, weights + 2504)
+            return dict(profile="cuda-stream", preview_size=[320,192], weight_estimate_mib=weights,
+                        **readiness(device, mem, capacity(mem, need, gpu), need))
     return plan(device, mem, weights, compact, small)
 
 

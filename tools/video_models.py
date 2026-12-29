@@ -21,29 +21,54 @@ WAN = {"scheduler": ["diffusers", "UniPCMultistepScheduler"],
        "vae": ["diffusers", "AutoencoderKLWan"]}
 
 
+LTX2 = {
+    "audio_vae": ["diffusers", "AutoencoderKLLTX2Audio"],
+    "connectors": ["ltx2", "LTX2TextConnectors"],
+    "scheduler": ["diffusers", "FlowMatchEulerDiscreteScheduler"],
+    "text_encoder": ["transformers", "Gemma3ForConditionalGeneration"],
+    "tokenizer": ["transformers", "GemmaTokenizerFast"],
+    "transformer": ["diffusers", "LTX2VideoTransformer3DModel"],
+    "vae": ["diffusers", "AutoencoderKLLTX2Video"],
+    "vocoder": ["ltx2", "LTX2Vocoder"],
+}
+
+
+def render_av(directory, take, work, size, count, fps):
+    from tools import ltx_resources, local_cut
+    if (take.get("device", "auto") not in ("auto", "cuda") or take.get("int8")
+            or any(k in take for k in ("first", "last", "guide")) or count % 8 != 1):
+        raise ValueError("Joint AV requires a CUDA text prompt and 8k+1 frames")
+    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+    import torch
+    from diffusers.pipelines.ltx2 import LTX2Pipeline
+    from diffusers.pipelines.ltx2.export_utils import encode_video
+    if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
+        raise ValueError("Joint AV requires CUDA BF16")
+    ltx_resources.guard(directory, "cuda", False)
+    pipe = LTX2Pipeline.from_pretrained(str(directory), torch_dtype=torch.bfloat16,
+                                        local_files_only=True, use_safetensors=True)
+    pipe.enable_sequential_cpu_offload(device="cuda")
+    path = work / "generated.mp4"
+    with torch.inference_mode():
+        video, audio = pipe(prompt=take["prompt"], negative_prompt=take.get("negative", ""),
+            width=size[0], height=size[1], num_frames=count, frame_rate=float(fps),
+            num_inference_steps=take.get("steps", 30), guidance_scale=3.0,
+            generator=torch.Generator(device="cpu").manual_seed(take.get("seed",0)),
+            output_type="np", return_dict=False)
+    encode_video(video[0], fps=float(fps), audio=audio[0].float().cpu(),
+                 audio_sample_rate=pipe.vocoder.config.output_sampling_rate, output_path=str(path))
+    local_cut.verify(path, fps, count, moving=True)
+    return path
+
+
 def worker():
     if platform.system() != "Darwin" or platform.machine() != "arm64":
         raise ValueError("MLX Q4 requires Apple Silicon. Select a local Diffusers bundle.")
-    app = Path.home() / "Library/Application Support/Phosphene"
-    scripts = [p for p in (app/"app").glob("*/mlx_warm_helper.py") if p.is_file()]
-    scripts.sort(key=lambda p: p.stat().st_mtime_ns, reverse=True)
-    if os.getenv("LTX_HELPER_SCRIPT"):
-        scripts = [Path(os.environ["LTX_HELPER_SCRIPT"]).expanduser().absolute()]
-    for script in scripts:
-        if not script.is_file():
-            continue
-        bases = [script.parent/"ltx-2-mlx", app/"ltx-2-mlx", app, script.parent]
-        paths = [base/env/"bin"/exe for base in bases for env in ("env",".venv","venv")
-                 for exe in ("python3.11","python3","python")]
-        for marker in sorted(app.glob("*/**/pyvenv.cfg")) if not any(p.is_file() for p in paths) else ():
-            venv = marker.parent
-            if any((venv/"lib").glob("python*/site-packages/*ltx*mlx*")):
-                paths.extend(venv/"bin"/exe for exe in ("python3.11","python3","python"))
-        if os.getenv("LTX_HELPER_PYTHON"):
-            paths = [Path(os.environ["LTX_HELPER_PYTHON"]).expanduser().absolute()]
-        for python in paths:
-            if python.is_file() and os.access(python,os.X_OK):
-                return script, python
+    if os.getenv("LTX_HELPER_SCRIPT") and os.getenv("LTX_HELPER_PYTHON"):
+        script = Path(os.environ["LTX_HELPER_SCRIPT"]).expanduser().absolute()
+        python = Path(os.environ["LTX_HELPER_PYTHON"]).expanduser().absolute()
+        if script.is_file() and python.is_file() and os.access(python, os.X_OK):
+            return script, python
     raise ValueError("Weights found. Set LTX_HELPER_SCRIPT and LTX_HELPER_PYTHON to the trusted installed MLX worker and its venv.")
 
 

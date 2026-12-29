@@ -25,6 +25,8 @@ def children(base):
 def kind(path):
     if (path / "model_index.json").is_file():
         return "diffusers"
+    if (path / "studio-source.json").is_file() and (path / "split_model.json").is_file():
+        return "mlx-native"
     if ((path / "phosphene_quant_manifest.json").is_file() or
             ((path / "transformer-distilled.safetensors").is_file()
              and (path / "connector.safetensors").is_file())):
