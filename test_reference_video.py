@@ -253,6 +253,19 @@ class Sequence(Files):
             self.execute()
         self.renderer.pin.assert_not_called()
 
+    def test_manual_candidate_is_never_selected(self):
+        self.plan_data["shots"] = [dict(id="one", prompt="test")]
+        self.outputs(self.good, self.good)
+        with patch("tools.video_continuity.examine", side_effect=[
+                dict(passed=False, events={"pose": {}, "wrist": {}}),
+                dict(passed=False, events={"pose": {}})]):
+            self.assertEqual(self.execute(), 2)
+        result = self.report()["one"]
+        self.assertNotIn("video", result)
+        self.assertEqual(result["best_rejected"]["seed"], 1)
+        self.assertTrue((self.out / result["best_rejected"]["video"]).is_file())
+        self.assertFalse(list(self.out.rglob("selected.json")))
+
     def test_best_passing_take_and_budget(self):
         self.plan_data["shots"] = [dict(id="one", prompt="test", takes=2)]
         self.outputs(self.good, self.bad, self.good)

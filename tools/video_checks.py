@@ -146,3 +146,17 @@ class Appearance:
                     max_error=self.errors, limit=self.policy["max_error"],
                     signature={name: (total/self.count).round(1).tolist()
                                for name, total in self.sums.items()})
+
+
+def rejection_rank(review):
+    """Lower is better for human triage only. Never yields a passing score."""
+    events = review["events"]
+    if review["passed"] or not events:
+        raise ValueError("Expected a rejected take")
+    severe = {"low_motion", "frozen_run", "low_contrast", "first_frame_mismatch",
+              "end_frame_mismatch", "vision_revise", "vision_uncertain", "anchor_mode_mismatch"}
+    frames = max(1, review.get("frames", 1))
+    affected = sum(row.get("count", 1) for row in events.values())
+    pose = max((p["max_change"] for p in review.get("pose", {}).values()), default=0)
+    return [len(severe.intersection(events)), len(events), round(affected/frames, 4), pose,
+            review.get("max_colour_error", 0)]

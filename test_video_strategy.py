@@ -100,3 +100,16 @@ class Adaptive(unittest.TestCase):
             self.assertNotIn("hold_frame", plan)
         with self.assertRaises(ValueError):
             strategy.resolve(shot(frames=49), "x", dict(version=1, anchor="hold", hold_frame=7))
+
+
+class Triage(unittest.TestCase):
+    def test_worst_failures_and_duration(self):
+        from tools.video_checks import rejection_rank
+        def row(*names, count=1):
+            return rejection_rank(dict(passed=False, frames=49,
+                events={name: dict(count=count) for name in names}))
+        self.assertLess(row("pose"), row("pose", "wrist"))
+        self.assertLess(row("pose"), row("pose", count=20))
+        self.assertLess(row("pose", "wrist"), row("frozen_run"))
+        with self.assertRaises(ValueError):
+            rejection_rank({"passed":True, "events":{}})

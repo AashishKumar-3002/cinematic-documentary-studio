@@ -303,6 +303,7 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
                    if p.name.split("-")[1].isdigit() and p.is_dir() and not linked(p))
     number = prior[-1][0]+1 if prior else 0
     eligible = []
+    rejected = []
 
     def assess(trial, path, seed, plan):
         _, end = strategy.resolve(shot, ref, plan)
@@ -340,6 +341,10 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
         if review["passed"]:
             eligible.append(dict(seed=seed, **policy, review=review, sha256=assets.digest(path),
                                  score=score, video=path.relative_to(cache).as_posix()))
+        elif path is not None:
+            rejected.append(dict(seed=seed, passed=False, events=list(review["events"]),
+                                 rank=video_checks.rejection_rank(review), sha256=assets.digest(path),
+                                 review=attempts[-1]["review"], video=path.relative_to(out).as_posix()))
         return "vision_uncertain" in review["events"]
 
     # Re-evaluate existing verified media on policy changes, recovery and
@@ -347,12 +352,7 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
     uncertain = False
     budget = shot.takes + shot.retries
     if prior and not redo:
-        last = prior[-1][1] / "review.json"
-        last_result = read(last) if last.is_file() and not linked(last) else {}
-        rescore = (review_only or previous is not None or shot.takes > 1 or
-                   "vision_uncertain" in last_result.get("events", {}) or
-                   (last_result and last_result.get("policy") != policy))
-        for index, trial in (prior if rescore else prior[-1:]):
+        for index, trial in prior:
             seed = (shot.seed + index) % (2**31)
             saved = pending_video(trial, shot, pin, seed, ref)
             if saved is None:
@@ -397,12 +397,15 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
                       if review_only else shot.takes)
         write(cache / "selected.json", record)
         return success(record, "accepted")
+    candidate = min(rejected, key=lambda row: row["rank"], default=None)
+    if candidate:
+        print(shot.name, "rejected preview for manual inspection", out / candidate["video"], flush=True)
     if compatible and redo:
-        return success(previous, "retained")
+        return dict(success(previous, "retained"), best_rejected=candidate)
     if previous and not redo:
         # Keep the media and old selection evidence. Never reuse a failed recheck.
         os.replace(cache / "selected.json", cache / "superseded.json")
-    return dict(status="rejected", attempts=attempts)
+    return dict(status="rejected", attempts=attempts, best_rejected=candidate)
 
 
 def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, region=None, travel=None,
