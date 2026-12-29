@@ -1,0 +1,11 @@
+{
+  "regions": {
+    "head": {"box": [0.45, 0.14, 0.57, 0.34], "travel": 0.10},
+    "shoulder": {"box": [0.425, 0.35, 0.515, 0.50]},
+    "wrist": {"box": [0.29, 0.33, 0.38, 0.42], "travel": 0.08},
+    "other-hand": {"box": [0.68, 0.68, 0.75, 0.83], "travel": 0.10}
+  },
+  "pose": [
+    {"part": "wrist", "anchor": "shoulder", "limit": 0.08}
+  ]
+}

@@ -9,7 +9,7 @@ def fraction(value):
 
 
 def validate(checks):
-    if not isinstance(checks, dict) or set(checks) - {"regions"}:
+    if not isinstance(checks, dict) or set(checks) - {"regions", "pose"}:
         raise ValueError("Invalid shot checks")
     regions = checks.get("regions", {})
     if not isinstance(regions, dict) or len(regions) > 16:
@@ -21,6 +21,18 @@ def validate(checks):
         box(spec.get("box"))
         if "travel" in spec:
             fraction(spec["travel"])
+    pairs = checks.get("pose", [])
+    if not isinstance(pairs, list):
+        raise ValueError("Use an array of relative pose constraints")
+    seen = set()
+    for pair in pairs:
+        if not isinstance(pair, dict) or set(pair) != {"part", "anchor", "limit"}:
+            raise ValueError("Pose needs part, anchor and limit")
+        a, b = identifier(pair["part"]), identifier(pair["anchor"])
+        if a not in regions or b not in regions or a == b or frozenset((a, b)) in seen:
+            raise ValueError("Use a unique pair of distinct named regions")
+        fraction(pair["limit"])
+        seen.add(frozenset((a, b)))
     return checks
 
 
@@ -29,6 +41,8 @@ class Tracks:
     def __init__(self, checks, initial, flag):
         self.flag = flag
         self.runs = {}
+        self.pairs = checks.get("pose", [])
+        self.pose = {}
         self.patches = {}
         self.report = {}
         for name, spec in checks.get("regions", {}).items():
@@ -53,3 +67,16 @@ class Tracks:
             row["max_error"] = max(row["max_error"], round(error, 2))
             self.sustained("region_travel:" + name, limit is not None and travel > limit, i)
             self.sustained("region_drift:" + name, error > 42, i)
+
+        # Subtract the anchor's translation. A pan or whole-body shift should
+        # not look like a limb moving independently of the body.
+        for pair in self.pairs:
+            part, anchor = pair["part"], pair["anchor"]
+            key = part + ":" + anchor
+            _, x0, y0, x, y, _ = self.patches[part]
+            _, u0, v0, u, v, _ = self.patches[anchor]
+            change = max(abs((x-x0) - (u-u0))/96, abs((y-y0) - (v-v0))/54)
+            row = self.pose.setdefault(key, dict(limit=pair["limit"], max_change=0., peak_frame=0))
+            if round(change, 4) > row["max_change"]:
+                row.update(max_change=round(change, 4), peak_frame=i)
+            self.sustained("pose_change:" + key, change > pair["limit"], i)

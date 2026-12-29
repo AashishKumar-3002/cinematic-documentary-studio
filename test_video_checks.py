@@ -21,3 +21,25 @@ class Regions(Files):
                      {"box": [0,0,1,1], "typo": 1}):
             with self.assertRaises(ValueError):
                 video_checks.validate({"regions": {"face": spec}})
+
+
+class RelativePose(unittest.TestCase):
+    def test_translation_and_independent_motion(self):
+        import numpy as np
+        from unittest.mock import Mock
+        policy = video_checks.validate(dict(
+            regions={"wrist": {"box": [0,0,.2,.2]}, "shoulder": {"box": [.4,0,.6,.2]}},
+            pose=[dict(part="wrist", anchor="shoulder", limit=.05)]))
+        flag = Mock()
+        rgb = np.zeros((54,96,3))
+        tracker = video_checks.Tracks(policy, rgb, flag)
+        for i in range(7):
+            tracker.update(rgb, i, lambda p, f, x, y, r: (0, x+2, y))
+        flag.assert_not_called()
+        for i in range(7, 11):
+            tracker.update(rgb, i, lambda p, f, x, y, r: (0, x, y+2 if x < 30 else y))
+        flag.assert_called_once_with("pose_change:wrist:shoulder", 10)
+
+    def test_invalid_pair(self):
+        with self.assertRaises(ValueError):
+            video_checks.validate(dict(pose=[dict(part="hand", anchor="torso", limit=.1)]))

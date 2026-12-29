@@ -129,6 +129,7 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
                 tracks = video_checks.Tracks(checks, initial, flag)
                 if tracks.report:
                     result["regions"] = tracks.report
+                    result["pose"] = tracks.pose
                 if profile is None:
                     profile = colour_profile(initial)
                 if region is not None:
