@@ -19,7 +19,8 @@ def choose(shot, pin):
         if not supported:
             raise ValueError("This pinned renderer does not support a final image")
         return "end" if "end" in shot.files else "hold"
-    if "video" in getattr(shot, "source", {}).get("guidance", {}):
+    if ("video" in getattr(shot, "source", {}).get("guidance", {})
+            or any("path" in p for p in shot.checks.get("pose", []))):
         return "first"
     if (shot.anchors == "auto" and supported and shot.direction.get("camera") == "locked"
             and (shot.checks.get("pose") or shot.travel == 0)):
@@ -29,7 +30,10 @@ def choose(shot, pin):
 
 def plan(shot, pin, events=()):
     cues = corrections(events)
-    if any(pair.get("coupled") for pair in shot.checks.get("pose", [])) and "connected" not in cues:
+    if any("path" in p for p in shot.checks.get("pose", [])):
+        cues = [key for key in cues if key not in ("pose", "connected")]
+        cues.append("path")
+    elif any(pair.get("coupled") for pair in shot.checks.get("pose", [])) and "connected" not in cues:
         cues.append("connected")
     result = dict(version=1, anchor=choose(shot, pin), corrections=cues)
     if "pose" in cues:
@@ -54,6 +58,7 @@ def resolve(shot, ref, strategy):
 # Only known event categories become instructions. Never copy a vision model's
 # free-form text, or append a previous correction to the original prompt.
 CUES = {
+    "path": "Follow the directed movement smoothly, with natural joint articulation and follow-through.",
     "pose": "Maintain the depicted pose from the first frame throughout the shot.",
     "framing": "The camera stays fixed. Keep background edges aligned throughout.",
     "appearance": "Match the reference subject's silhouette, features, materials and colours throughout.",
@@ -110,7 +115,8 @@ def retry(shot, pin, previous, events):
     cues = result["corrections"]
     if not events:
         return previous.copy()
-    if "guidance" in getattr(shot, "source", {}) or shot.anchors != "auto" or "end" in shot.files or pin.get("backend") not in DUAL:
+    if ("path" in cues or "guidance" in getattr(shot, "source", {}) or shot.anchors != "auto"
+            or "end" in shot.files or pin.get("backend") not in DUAL):
         return result
     if "motion" in cues or any(e.startswith("stuck_region:") for e in events):
         # Back off one level before changing a frozen take's seed.

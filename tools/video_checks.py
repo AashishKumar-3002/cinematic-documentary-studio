@@ -8,7 +8,7 @@ def fraction(value):
     return value
 
 
-def validate(checks):
+def validate(checks, count=None):
     if not isinstance(checks, dict) or set(checks) - {"regions", "pose"}:
         raise ValueError("Invalid shot checks")
     regions = checks.get("regions", {})
@@ -26,7 +26,7 @@ def validate(checks):
         raise ValueError("Use an array of relative pose constraints")
     seen = set()
     for pair in pairs:
-        if not isinstance(pair, dict) or set(pair) - {"coupled"} != {"part", "anchor", "limit"}:
+        if not isinstance(pair, dict) or set(pair) - {"coupled", "path"} != {"part", "anchor", "limit"}:
             raise ValueError("Pose needs part, anchor and limit")
         if type(pair.get("coupled", False)) is not bool:
             raise ValueError("coupled must be a boolean")
@@ -34,6 +34,13 @@ def validate(checks):
         if a not in regions or b not in regions or a == b or frozenset((a, b)) in seen:
             raise ValueError("Use a unique pair of distinct named regions")
         fraction(pair["limit"])
+        if "path" in pair:
+            from tools.character_motion import validate_keys
+            keys = pair["path"]
+            validate_keys(keys, count if count is not None else 2**31, 2, "pose path")
+            if (len(keys) < 2 or keys[0] != [0,0,0] or (count is not None and keys[-1][0] != count-1)
+                    or any(abs(v) > 2 for k in keys for v in k[1:])):
+                raise ValueError("Cover the entire shot from [0,0,0] with relative pose displacements")
         seen.add(frozenset((a, b)))
     return checks
 
@@ -101,11 +108,21 @@ class Tracks:
             key = part + ":" + anchor
             _, x0, y0, x, y, _ = self.patches[part]
             _, u0, v0, u, v, _ = self.patches[anchor]
-            change = max(abs((x-x0) - (u-u0))/96, abs((y-y0) - (v-v0))/54)
+            dx, dy = ((x-x0) - (u-u0))/96, ((y-y0) - (v-v0))/54
+            change = max(abs(dx), abs(dy))
             row = self.pose.setdefault(key, dict(limit=pair["limit"], max_change=0., peak_frame=0))
             if round(change, 4) > row["max_change"]:
                 row.update(max_change=round(change, 4), peak_frame=i)
-            self.sustained("pose_change:" + key, change > pair["limit"], i)
+            if "path" in pair:
+                from tools.character_motion import sample
+                tx, ty = sample(pair["path"], i)
+                error = max(abs(tx-dx), abs(ty-dy))
+                if round(error, 4) > row.get("max_path_error", -1):
+                    row.update(max_path_error=round(error, 4), path_peak_frame=i,
+                               expected=[round(tx,4), round(ty,4)], measured=[round(dx,4), round(dy,4)])
+                self.sustained("pose_path:" + key, error > pair["limit"], i)
+            else:
+                self.sustained("pose_change:" + key, change > pair["limit"], i)
             if pair.get("coupled"):
                 self.check_coupled(pair, row, rgb, i)
 
@@ -119,7 +136,7 @@ def score(review):
     errors.extend(review.get("continuity", {}).get("max_error", {}).values())
     anchors = [review[k]["mean_rgb_error"] for k in ("conditioning", "end_conditioning")
                if k in review]
-    pose = max((row["max_change"] for row in review.get("pose", {}).values()), default=0)
+    pose = max((row.get("max_path_error", row["max_change"]) for row in review.get("pose", {}).values()), default=0)
     penalties = dict(
         reference=min(25., max(anchors, default=0)*.65),
         appearance=min(25., max(errors)*.5),
@@ -185,6 +202,6 @@ def rejection_rank(review):
               "end_frame_mismatch", "vision_revise", "vision_uncertain", "anchor_mode_mismatch"}
     frames = max(1, review.get("frames", 1))
     affected = sum(row.get("count", 1) for row in events.values())
-    pose = max((p["max_change"] for p in review.get("pose", {}).values()), default=0)
+    pose = max((p.get("max_path_error", p["max_change"]) for p in review.get("pose", {}).values()), default=0)
     return [len(severe.intersection(events)), len(events), round(affected/frames, 4), pose,
             review.get("max_colour_error", 0)]

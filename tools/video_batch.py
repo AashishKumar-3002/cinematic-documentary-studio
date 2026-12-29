@@ -128,7 +128,7 @@ def prepare(item, parent, root, fallback):
         raise ValueError("travel requires a region and a fraction from 0 to 1")
     direction = video_direction.prepare(prompt, style=item.get("style"), look=files.get("look"),
         pose=item.get("pose"), motion=item.get("motion"), camera=item.get("camera"))
-    checks = video_checks.validate(item.get("checks", {}))
+    checks = video_checks.validate(item.get("checks", {}), frames)
     group = video_checks.continuity_policy(item["continuity"], checks) if "continuity" in item else None
     anchors = strategy.validate_anchor(item.get("anchors", "auto"), direction, "end" in files)
     regions = video_regions.validate(item.get("motion_regions", []), direction, "end" in files)
