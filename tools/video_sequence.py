@@ -120,6 +120,8 @@ def main(ready, argv):
     sequence.add_argument("--motion-region", action="append", nargs=4, type=float,
                           metavar=("LEFT","TOP","RIGHT","BOTTOM"),
                           help="Keep generated motion inside this output box. Repeat for multiple areas.")
+    sequence.add_argument("--no-history", action="store_true",
+                          help="Do not read or save successful settings across shots")
     sequence.add_argument("--max-renders", type=int, help="Limit new takes per shot in this invocation")
     sequence.add_argument("--takes", type=int, help="Target passing takes per shot, default 1")
     sequence.add_argument("--redo", action="append", default=[], metavar="SHOT")
@@ -176,7 +178,8 @@ def main(ready, argv):
             return run(args.plan, args.out, renderer, ready.ROOT, fallback=source,
                        redo=args.redo, dry_run=args.dry_run, region=args.region, travel=args.travel,
                        review_only=args.review_only, checks=checks, vision=args.vision, takes=args.takes,
-                       motion_regions=args.motion_region, max_renders=args.max_renders)
+                       motion_regions=args.motion_region, max_renders=args.max_renders,
+                       history=not args.no_history)
         if args.style or args.look:
             if not args.prompt:
                 raise ValueError("Style and palette options require a prompt draft")

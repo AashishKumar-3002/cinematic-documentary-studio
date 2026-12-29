@@ -218,9 +218,79 @@ even if the worker originally printed a temporary path. A normal rerun also
 tries to finish an interrupted review before spending another seed. Normal
 runs can generate a replacement if the review flags a take.
 
+## Control motion and retries
+
+For the same framing as the breeze example, try the
+[controlled version](generation/breeze.controlled.json) on existing takes.
+Keep the same source, timestamp, bits and output folder as the original
+run. The example includes the original head box and travel limit.
+
+    python3.12 video.py sequence generation/breeze.controlled.json --video input.mp4 --at 1.6 --bits 4 --out output/breeze --review-only
+
+This verifies the original job and media receipts, composites the saved
+takes with FFmpeg and updates the reviews and selection. No new inference
+runs. The example keeps the screen-left arm and part of the background
+still. It has three feathered regions where generated pixels can move.
+Use the printed path under the attempt directory to inspect the result.
+
+### Anchors and motion regions
+
+- Set `anchors` in defaults or on a shot. The default `auto` reuses the
+  fitted reference at the end of a locked shot when the shot has relative
+  pose checks or a zero subject travel limit. Native MLX and Diffusers LTX
+  support this. Other adapters stay first-frame only. An explicit `end`
+  image takes priority over automatic controls. Use `first` to disable
+  automatic end anchoring or `hold` to require the reference at both ends
+  of a locked shot. Omit overrides when providing a separate end image.
+- Optional `motion_regions` is an array of up to 16 boxes. Each uses
+  normalized left, top, right and bottom edges in the **output** frame.
+  The CLI equivalent is repeated `--motion-region LEFT TOP RIGHT BOTTOM`.
+  Use only on locked shots without a different final image. The editor
+  retains generated video inside the union of boxes and the cropped
+  reference elsewhere, feathering boundaries. It copies the audio and
+  saves a separate H.264 MP4. The original stays in `work/render`.
+- This is post-processing. The model still generates the entire frame.
+  Check seams and objects crossing a boundary. A static patch can hide
+  generation errors. Review the composite and the original separately.
+  Choose boxes for each composition, especially with a moving subject.
+
+### Generation, evidence and local feedback
+
+    python3.12 video.py sequence plan.json --out output/film --max-renders 1
+
+Use `--max-renders N` to cap new takes **per shot** on this invocation.
+A prompt draft or missing model benchmark can still cost additional work.
+Use `--review-only` to guarantee no inference. A normal run can immediately
+reuse a passing selection. Use `--redo SHOT` for a fresh set of takes.
+
+Each new attempt records `strategy.json` and the actual job. The next take
+responds to measured defects with targeted directions. Repeated position
+drift under automatic control can add a middle reference on a locked shot
+of at least 17 frames. Frozen motion backs off automatic conditioning.
+Manually specified endpoints, pinned steps, memory checks and verdict
+limits remain in force. Semantic evaluation still uses the original
+direction. The controls guide inference and cannot guarantee a pose.
+
+When nothing passes, `sequence.json` can include `best_rejected` with a
+relative video path, seed, events, review path and rank. Inspect this
+candidate manually. Smaller ranks favour fewer severe problems, fewer
+flag types, less accumulated event duration and lower pose and colour
+changes. Rejected media cannot win the passing pool. A failed render
+without a verified playable video has no preview.
+
+The output folder's `.feedback` index keeps up to eight selected take
+references per matching configuration. New shots can start with the
+highest-scoring verifiable strategy for matching runtime, pin, length,
+pose, action, style, camera and review settings. The original shot
+description, seed and media stay specific to each shot. The index stores
+no model weights or prompt text. Review-only runs, rejected shots,
+uncertain vision reviews and composites do not train this preference.
+Use `--no-history` to bypass both reads and writes. Cache reuse for the
+same shot remains independent.
+
 ## Offline checks
 
-    python -m unittest test_video_checks test_reference_video test_video_catalog test_ltx_ready test_video_models test_video_registry tools.tests.test_local_video_ai
+    python -m unittest test_video_strategy test_video_checks test_reference_video test_video_catalog test_ltx_ready test_video_models test_video_registry tools.tests.test_local_video_ai
 
 The reference tests use generated FFmpeg media and substitute the inference
 step. Validate real model performance on each target machine.

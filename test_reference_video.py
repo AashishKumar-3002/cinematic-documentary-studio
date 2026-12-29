@@ -266,6 +266,36 @@ class Sequence(Files):
         self.assertTrue((self.out / result["best_rejected"]["video"]).is_file())
         self.assertFalse(list(self.out.rglob("selected.json")))
 
+    def test_history_reuses_controls_without_reusing_media(self):
+        self.renderer.pin.return_value.update(backend="ltx")
+        self.outputs(self.good, self.good, self.good)
+        with patch("tools.video_continuity.examine", side_effect=[
+                dict(passed=False, events={"camera_drift": {}}), dict(passed=True, events={}),
+                dict(passed=True, events={})]):
+            self.assertEqual(self.execute(), 0)
+        calls = self.renderer.draw.call_args_list
+        self.assertIsNone(calls[0].kwargs["end"])
+        self.assertEqual(calls[2].kwargs["end"], self.image.resolve())
+        self.assertIn("camera stays fixed", calls[2].args[2])
+        self.assertIn("second", calls[2].args[2])
+        self.assertNotIn("first ", calls[2].args[2])
+        self.assertNotEqual(self.report()["one"]["video"], self.report()["two"]["video"])
+
+    def test_no_history_and_one_render_budget(self):
+        self.outputs(self.bad, self.good)
+        self.assertEqual(self.execute(history=False, max_renders=1), 2)
+        self.assertEqual(self.renderer.draw.call_count, 2)
+        self.assertFalse((self.out/".feedback").exists())
+
+    def test_different_camera_isolated(self):
+        self.plan_data["shots"][1]["camera"] = "track"
+        self.outputs(self.good, self.good, self.good)
+        with patch("tools.video_continuity.examine", side_effect=[
+                dict(passed=False, events={"camera_drift": {}}), dict(passed=True, events={}),
+                dict(passed=True, events={})]):
+            self.assertEqual(self.execute(), 0)
+        self.assertNotIn("camera stays fixed", self.renderer.draw.call_args.args[2])
+
     def test_best_passing_take_and_budget(self):
         self.plan_data["shots"] = [dict(id="one", prompt="test", takes=2)]
         self.outputs(self.good, self.bad, self.good)
@@ -445,6 +475,24 @@ class ResumeReview(Files):
             self.assertEqual(self.run_cli(), 1)
         self.original = next(self.out.glob("one/*/attempt-*/work/render/generated.mp4"))
         self.assertEqual(self.inference.call_count, 1)
+
+    def test_anchored_retry_receipt_and_replay(self):
+        self.pin["backend"] = "mlx-native"
+        self.video = movie(self.root/"retry.mp4", [picture(10+i//3) for i in range(17)])
+        self.plan.write_text(json.dumps(dict(version=1, shots=[dict(id="one", image=self.image.name,
+            frames=17, camera="locked", prompt="moving", seed=42, checks=dict(
+                regions=dict(hand=dict(box=[.05,.1,.38,.9]), arm=dict(box=[.5,.2,.8,.8])),
+                pose=[dict(part="hand", anchor="arm", limit=.1)]))])))
+        with patch("tools.video_continuity.examine", side_effect=[
+                dict(passed=False, events={"pose_change:hand:arm": {}}), dict(passed=True, events={})]):
+            self.assertEqual(self.run_cli(), 0)
+        take = self.inference.call_args.args[1]
+        self.assertEqual((take["hold_frame"], take["last"]), (8, "end.png"))
+        self.assertIn("relative to the arm", take["prompt"])
+        with patch("tools.video_continuity.examine", return_value=dict(passed=True, events={})) as review:
+            self.assertEqual(self.run_cli("--review-only"), 0)
+            self.assertEqual(review.call_count, 2)
+        self.assertEqual(self.inference.call_count, 3)
 
     def test_policy_change_rechecks_selected_without_inference(self):
         self.assertEqual(self.run_cli(), 0)

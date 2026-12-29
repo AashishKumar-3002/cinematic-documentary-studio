@@ -26,7 +26,12 @@ def choose(shot, pin):
 
 
 def plan(shot, pin, events=()):
-    return dict(version=1, anchor=choose(shot, pin), corrections=corrections(events))
+    cues = corrections(events)
+    result = dict(version=1, anchor=choose(shot, pin), corrections=cues)
+    if "pose" in cues:
+        # Preserve how the prompt was built even if the current review boxes change.
+        result["pose_pairs"] = [[p["part"], p["anchor"]] for p in shot.checks.get("pose", [])[:3]]
+    return result
 
 
 def resolve(shot, ref, strategy):
@@ -39,7 +44,7 @@ def resolve(shot, ref, strategy):
         if (mode != "hold" or type(index) is not int or index % 8 or not 0 < index < shot.frames-1):
             raise ValueError("Invalid intermediate pose anchor")
     end = ref if mode == "hold" else shot.files.get("end")
-    return corrected_prompt(shot, strategy.get("corrections", [])), end
+    return corrected_prompt(shot, strategy.get("corrections", []), strategy.get("pose_pairs", [])), end
 
 
 # Only known event categories become instructions. Never copy a vision model's
@@ -69,7 +74,10 @@ def corrections(events):
     return sorted({EVENTS[e.split(":")[0]] for e in events if e.split(":")[0] in EVENTS})
 
 
-def corrected_prompt(shot, cues):
+def corrected_prompt(shot, cues, pairs):
+    from tools.video_characters import identifier
+    if not isinstance(pairs, list) or len(pairs) > 3:
+        raise ValueError("Invalid saved pose pairs")
     if (not isinstance(cues, list) or len(cues) > len(CUES)
             or any(not isinstance(key, str) or key not in CUES for key in cues)):
         raise ValueError("Unexpected correction in take strategy")
@@ -78,10 +86,12 @@ def corrected_prompt(shot, cues):
         if key == "framing" and shot.direction.get("camera") != "locked":
             continue
         if key == "pose":
-            for pair in shot.checks.get("pose", [])[:3]:
-                part, anchor = (pair[k].replace("-", " ").replace("_", " ") for k in ("part", "anchor"))
+            for pair in pairs:
+                if not isinstance(pair, list) or len(pair) != 2:
+                    raise ValueError("Invalid saved pose pair")
+                part, anchor = (identifier(name).replace("-", " ").replace("_", " ") for name in pair)
                 parts.append(f"Keep the {part} in its original position relative to the {anchor}.")
-            if not shot.checks.get("pose"):
+            if not pairs:
                 parts.append(CUES[key])
         else:
             parts.append(CUES[key])

@@ -253,7 +253,61 @@ def pending_video(trial, shot, pin, seed, ref):
     return video, plan
 
 
-def render_shot(shot, out, renderer, redo, review_only=False, vision=None, anchor=None, max_renders=None):
+def feedback_key(shot, pin, policy):
+    # Exclude the seed, reference, shot ID and scene text. Only a compatible
+    # setup and the same motion, pose and review contract can share settings.
+    direction = {k: v for k, v in shot.direction.items() if k != "prompt"}
+    return fingerprint(dict(version=1, pin=pin, frames=shot.frames, direction=direction,
+                            policy=policy, travel=shot.travel, region=shot.region,
+                            end="end" in shot.files))
+
+
+def feedback(out, key, shot, pin, *, save=None):
+    """A bounded index of verified selections. The index cannot supply prompt text."""
+    folder = out / ".feedback"
+    path = folder / (key + ".json")
+    if linked(folder) or linked(path):
+        return None
+    try:
+        entries = read(path).get("entries", []) if path.is_file() else []
+    except (ValueError, OSError):
+        entries = []
+    valid = []
+    for entry in entries[:8] if isinstance(entries, list) else []:
+        try:
+            name = assets.identifier(entry["shot"])
+            cache_id = entry["cache"]
+            if len(cache_id) != 32 or any(c not in "0123456789abcdef" for c in cache_id):
+                continue
+            cache = out / name / cache_id
+            if linked(cache.parent) or linked(cache):
+                continue
+            record = selection(cache)
+            if not record or record.get("feedback_key") != key or record["sha256"] != entry["sha256"]:
+                continue
+            plan = record["review"]["strategy"]
+            if plan["anchor"] == "hold" and (pin.get("backend") not in strategy.DUAL
+                                              or shot.direction.get("camera") != "locked"):
+                continue
+            if shot.anchors != "auto" and plan["anchor"] != shot.anchors:
+                continue
+            strategy.resolve(shot, "reference.png", plan)
+            valid.append((record["score"]["total"], entry, plan))
+        except (KeyError, OSError, ValueError, TypeError):
+            continue
+    if save:
+        directory(folder)
+        recent = [entry for _, entry, _ in valid if entry["cache"] != save["cache"]]
+        write(path, dict(entries=[save, *recent[:7]]))
+    elif valid:
+        _, entry, plan = max(valid, key=lambda row: row[0])
+        print("Reusing reviewed settings from", entry["shot"], flush=True)
+        return plan.copy()
+    return None
+
+
+def render_shot(shot, out, renderer, redo, review_only=False, vision=None, anchor=None,
+                max_renders=None, history=True):
     pins = {"image-to-video": renderer.pin("image-to-video")}
     if "keyframe" in shot.source:
         pins["cinematic"] = renderer.pin("cinematic")
@@ -324,13 +378,13 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
                                            source_sha256=assets.digest(original), method="maskedmerge")
             if vision:
                 video_semantics.evaluate(path, shot.direction["prompt"], review, vision)
+        if shot.anchors != "auto" and plan["anchor"] != shot.anchors:
+            review["events"]["anchor_mode_mismatch"] = dict(first_frame=0, count=1)
+            review["passed"] = False
         if review.get("vision"):
             print(shot.name, "vision", review["vision"]["verdict"], flush=True)
         if review["events"]:
             print(shot.name, "flagged", ", ".join(review["events"]), flush=True)
-        if shot.anchors != "auto" and plan["anchor"] != shot.anchors:
-            review["events"]["anchor_mode_mismatch"] = dict(first_frame=0, count=1)
-            review["passed"] = False
         review["strategy"] = plan
         score = video_checks.score(review)
         review["score"] = score
@@ -366,6 +420,12 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
     if review_only and not attempts:
         raise ValueError(f"No verified render to review for {shot.name}. No new render started.")
 
+    # A composite passing checks does not establish that the raw generation
+    # strategy worked. Never use those results for future generation.
+    learn = history and not review_only and not shot.motion_regions
+    key = feedback_key(shot, pin, policy) if learn else None
+    if learn and not attempts:
+        initial_plan = feedback(out, key, shot, pin) or initial_plan
     if max_renders is not None:
         budget = min(budget, max_renders)
     for index in range(number, number+budget):
@@ -376,7 +436,7 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
         plan = (strategy.retry(shot, pin, attempts[-1]["strategy"], attempts[-1]["events"])
                 if attempts else initial_plan)
         prompt, end = strategy.resolve(shot, ref, plan)
-        if plan["corrections"]:
+        if plan.get("corrections"):
             print("Adjusting", ", ".join(plan["corrections"]), flush=True)
         controls = {}
         if "hold_frame" in plan:
@@ -393,9 +453,17 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
 
     if eligible:
         record = max(eligible, key=lambda row: row["score"]["total"])
-        record.update(passing_takes=len(eligible), target=min(shot.takes, len(eligible))
-                      if review_only else shot.takes)
+        learn = (learn and record["review"].get("vision", {}).get("verdict", "pass") == "pass"
+                 and "corrections" in record["review"]["strategy"])
+        record.update(passing_takes=len(eligible), target=min(shot.takes, len(eligible)),
+                      feedback_key=key if learn else None)
         write(cache / "selected.json", record)
+        if learn:
+            try:
+                feedback(out, key, shot, pin, save=dict(shot=shot.name, cache=cache.name,
+                                                       sha256=record["sha256"]))
+            except OSError as exc:
+                print("Selected take saved. History unavailable.", exc, flush=True)
         return success(record, "accepted")
     candidate = min(rejected, key=lambda row: row["rank"], default=None)
     if candidate:
@@ -409,7 +477,7 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
 
 
 def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, region=None, travel=None,
-        review_only=False, checks=None, vision=None, takes=None, motion_regions=None, max_renders=None):
+        review_only=False, checks=None, vision=None, takes=None, motion_regions=None, max_renders=None, history=True):
     shots = parse(plan, root, fallback, region=region, travel=travel, checks=checks, takes=takes,
                   motion_regions=motion_regions)
     if max_renders is not None and (type(max_renders) is not int or max_renders < 1):
@@ -419,7 +487,7 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
     if dry_run:
         print(json.dumps([dict(**s.describe(), retries=s.retries, takes=s.takes,
                                checks=s.checks, vision=vision, continuity=s.continuity, anchors=s.anchors,
-                               motion_regions=s.motion_regions)
+                               motion_regions=s.motion_regions, history=history, max_renders=max_renders)
                           for s in shots.values()], indent=2))
         return 0
     if review_only and not (out / "sequence.json").is_file():
@@ -442,7 +510,7 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
                 write(index, report)
                 continue
             result = report["shots"][name] = render_shot(
-                shot, out, renderer, name in redo, review_only, vision, anchors.get(group), max_renders)
+                shot, out, renderer, name in redo, review_only, vision, anchors.get(group), max_renders, history)
             if group and group not in anchors:
                 anchors[group] = (dict(shot=name, sha256=result["sha256"],
                                        signature=result["continuity"]["signature"])
