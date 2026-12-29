@@ -26,8 +26,10 @@ def validate(checks):
         raise ValueError("Use an array of relative pose constraints")
     seen = set()
     for pair in pairs:
-        if not isinstance(pair, dict) or set(pair) != {"part", "anchor", "limit"}:
+        if not isinstance(pair, dict) or set(pair) - {"coupled"} != {"part", "anchor", "limit"}:
             raise ValueError("Pose needs part, anchor and limit")
+        if type(pair.get("coupled", False)) is not bool:
+            raise ValueError("coupled must be a boolean")
         a, b = identifier(pair["part"]), identifier(pair["anchor"])
         if a not in regions or b not in regions or a == b or frozenset((a, b)) in seen:
             raise ValueError("Use a unique pair of distinct named regions")
@@ -38,8 +40,10 @@ def validate(checks):
 
 class Tracks:
     """Follow the original patches independently. Keep only aggregate evidence."""
-    def __init__(self, checks, initial, flag):
+    def __init__(self, checks, initial, flag, fps=24):
         self.flag = flag
+        self.hold_frames = max(4, round(float(fps) / 3))
+        self.opening = {}
         self.runs = {}
         self.pairs = checks.get("pose", [])
         self.pose = {}
@@ -55,6 +59,28 @@ class Tracks:
     def sustained(self, event, failed, i):
         self.runs[event] = self.runs.get(event, 0) + 1 if failed else 0
         if self.runs[event] >= 3:
+            self.flag(event, i)
+
+    def check_coupled(self, pair, row, rgb, i):
+        # Sample fixed screen positions in decoded frames. A reference PNG can
+        # differ from frame zero after encoding, even for a perfectly static patch.
+        import numpy as np
+        part, anchor = pair["part"], pair["anchor"]
+        changes = []
+        for name in (part, anchor):
+            patch, x, y, *_ = self.patches[name]
+            h, w = patch.shape[:2]
+            current = rgb[y:y+h, x:x+w]
+            if name not in self.opening:
+                self.opening[name] = current.astype(np.float32)
+            changes.append(float(np.abs(current - self.opening[name]).mean()))
+        # Opt-in for freely moving limbs. Exclude planted hands, intentional
+        # holds of the whole figure, short transients and codec noise.
+        event = "stuck_region:" + part + ":" + anchor
+        stuck = changes[0] <= 1.0 and changes[1] >= 8.0
+        self.runs[event] = self.runs.get(event, 0) + 1 if stuck else 0
+        row["longest_stuck_run"] = max(row.get("longest_stuck_run", 0), self.runs[event])
+        if self.runs[event] >= self.hold_frames:
             self.flag(event, i)
 
     def update(self, rgb, i, track):
@@ -80,6 +106,8 @@ class Tracks:
             if round(change, 4) > row["max_change"]:
                 row.update(max_change=round(change, 4), peak_frame=i)
             self.sustained("pose_change:" + key, change > pair["limit"], i)
+            if pair.get("coupled"):
+                self.check_coupled(pair, row, rgb, i)
 
 
 def score(review):

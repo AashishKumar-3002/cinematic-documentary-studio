@@ -320,8 +320,9 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
     size = pins["image-to-video"]["size"]
     region = continuity.fitted_region(ref, shot.region, size) if shot.region else None
     # Catch a region cropped off the reference before paying for a take.
-    for spec in shot.checks.get("regions", {}).values():
-        continuity.fitted_region(ref, spec["box"], size)
+    fitted = {name: continuity.fitted_region(ref, spec["box"], size)
+              for name, spec in shot.checks.get("regions", {}).items()}
+    video_regions.protect_pose(size, shot.motion_regions, fitted, shot.checks.get("pose"))
     evidence = dict(version=1, shot=shot.describe(), reference=assets.digest(ref), pins=pins)
     if review_only and not (out / shot.name / fingerprint(evidence) / "inputs.json").is_file():
         raise ValueError(f"No matching inputs for {shot.name}. Use the original plan, source and options.")

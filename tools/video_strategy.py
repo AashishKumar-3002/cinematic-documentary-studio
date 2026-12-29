@@ -27,6 +27,8 @@ def choose(shot, pin):
 
 def plan(shot, pin, events=()):
     cues = corrections(events)
+    if any(pair.get("coupled") for pair in shot.checks.get("pose", [])) and "connected" not in cues:
+        cues.append("connected")
     result = dict(version=1, anchor=choose(shot, pin), corrections=cues)
     if "pose" in cues:
         # Preserve how the prompt was built even if the current review boxes change.
@@ -55,6 +57,8 @@ CUES = {
     "appearance": "Match the reference subject's silhouette, features, materials and colours throughout.",
     "light": "Hold consistent exposure, light direction and colours, with readable contrast.",
     "smooth": "Show one continuous action with gradual changes between frames.",
+    "connected": "The body moves as a whole. Small shifts in the torso carry through the shoulders, "
+                 "elbows and relaxed wrists. Preserve the overall pose with subtle follow-through.",
     "motion": "Make the requested action clearly visible and continuous through the middle of the shot.",
     "intent": "Perform only the specified action. Keep all other details consistent with the reference.",
     "start": "Begin exactly in the supplied opening composition.",
@@ -65,7 +69,7 @@ EVENTS = {
     "camera_drift": "framing", "region_drift": "appearance", "subject_drift": "appearance",
     "continuity_drift": "appearance", "luma_jump": "light", "palette_drift": "light",
     "low_contrast": "light", "abrupt_change": "smooth", "frozen_run": "motion",
-    "low_motion": "motion", "vision_revise": "intent", "first_frame_mismatch": "start",
+    "stuck_region": "connected", "low_motion": "motion", "vision_revise": "intent", "first_frame_mismatch": "start",
     "end_frame_mismatch": "end",
 }
 
@@ -106,7 +110,7 @@ def retry(shot, pin, previous, events):
         return previous.copy()
     if shot.anchors != "auto" or "end" in shot.files or pin.get("backend") not in DUAL:
         return result
-    if "motion" in cues:
+    if "motion" in cues or any(e.startswith("stuck_region:") for e in events):
         # Back off one level before changing a frozen take's seed.
         result["anchor"] = "hold" if previous.get("hold_frame") else "first"
     elif shot.direction.get("camera") == "locked" and set(cues) & {"pose", "framing", "appearance"}:

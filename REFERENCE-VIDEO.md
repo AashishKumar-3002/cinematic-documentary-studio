@@ -125,6 +125,15 @@ A limit of 0.08 allows up to 8% of frame width horizontally and 8% of
 height vertically. The third consecutive violation triggers a flag.
 Reports include event names, first flagged frames, peak changes and scores.
 
+For a free limb in a locked shot, add `"coupled": true` to a pose pair.
+This flags `stuck_region:part:anchor` when the part stays nearly identical
+to the opening frame while the anchor changes for about a third of a
+second. The check compares fixed patches with frame zero using mean
+absolute RGB differences of at most 1 and at least 8 respectively on
+a 0–255 scale. Leave it off for a hand on a railing or other fixed contact.
+Changing shadows or an object crossing the shoulder can also trigger this
+signal. Inspect the result before choosing another take.
+
 The tracker matches small patches on a 96 × 54 grid. Use textured details.
 Occlusion, scale, camera rotation or lighting can confuse it. Boxes are
 manual. These checks cannot establish skeletal accuracy or simulate physics.
@@ -227,11 +236,13 @@ run. The example includes the original head box and travel limit.
 
     python3.12 video.py sequence generation/breeze.controlled.json --video input.mp4 --at 1.6 --bits 4 --out output/breeze --review-only
 
-This verifies the original job and media receipts, composites the saved
-takes with FFmpeg and updates the reviews and selection. No new inference
-runs. The example keeps the screen-left arm and part of the background
-still. It has three feathered regions where generated pixels can move.
-Use the printed path under the attempt directory to inspect the result.
+This rechecks original unmasked takes without inference. A previously
+selected still overlay can no longer pass as a successful arm correction.
+If the original takes all fail, the result is `needs_review`. It is safe to
+inspect the rejected preview. To try one fresh take with connected body
+motion and automatic reference anchors, use the same command with
+`--redo breeze --max-renders 1 --no-history` in place of `--review-only`.
+The old files remain available. A new render may still need review.
 
 ### Anchors and motion regions
 
@@ -252,7 +263,10 @@ Use the printed path under the attempt directory to inspect the result.
 - This is post-processing. The model still generates the entire frame.
   Check seams and objects crossing a boundary. A static patch can hide
   generation errors. Review the composite and the original separately.
-  Choose boxes for each composition, especially with a moving subject.
+  For a tracked pose pair, the generated area must fully cover both
+  regions and their enclosing rectangle, including room for feathering.
+  A mask crossing that rectangle is rejected before take reuse or generation.
+  For people, prefer an unmasked shot and review the whole silhouette.
 
 ### Generation, evidence and local feedback
 

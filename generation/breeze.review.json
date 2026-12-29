@@ -6,6 +6,6 @@
     "other-hand": {"box": [0.68, 0.68, 0.75, 0.83], "travel": 0.10}
   },
   "pose": [
-    {"part": "wrist", "anchor": "shoulder", "limit": 0.08}
+    {"part": "wrist", "anchor": "shoulder", "limit": 0.08, "coupled": true}
   ]
 }

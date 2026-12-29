@@ -113,3 +113,35 @@ class Triage(unittest.TestCase):
         self.assertLess(row("pose", "wrist"), row("frozen_run"))
         with self.assertRaises(ValueError):
             rejection_rank({"passed":True, "events":{}})
+
+
+class ConnectedMotion(unittest.TestCase):
+    def test_breeze_mask_cannot_hide_failed_pose(self):
+        import json
+        from pathlib import Path
+        from tools.video_regions import protect_pose
+        root = Path(__file__).resolve().parent / "generation"
+        config = json.loads((root/"breeze.controlled.json").read_text())["defaults"]
+        self.assertFalse(config.get("motion_regions"))
+        self.assertEqual(config["checks"], json.loads((root/"breeze.review.json").read_text()))
+        pose = config["checks"]["pose"]
+        self.assertTrue(pose[0]["coupled"])
+        fitted = {name: spec["box"] for name, spec in config["checks"]["regions"].items()}
+        for regions in ([[.45,0,1,1],[0,.56,.52,1],[.39,0,.52,.26]],
+                        [[0,0,.4,1],[.41,0,1,1]]):
+            with self.assertRaisesRegex(ValueError, "wrist:shoulder"):
+                protect_pose([512,320], regions, fitted, pose)
+        protect_pose([512,320], [[.15,.15,.8,.7]], fitted, pose)
+        protect_pose([512,320], [], fitted, pose)
+
+    def test_stuck_retry_releases_hold_and_preserves_old_prompts(self):
+        s = shot(frames=49)
+        s.checks["pose"][0]["coupled"] = True
+        pin = dict(backend="mlx-native")
+        self.assertEqual(strategy.resolve(s, "ref", dict(version=1, anchor="first")), ("A figure.", None))
+        first = strategy.plan(s, pin)
+        self.assertEqual(first["anchor"], "hold")
+        self.assertIn("connected", first["corrections"])
+        retry = strategy.retry(s, pin, first, ["stuck_region:hand:arm"])
+        self.assertEqual(retry["anchor"], "first")
+        self.assertEqual(retry["corrections"], ["connected"])

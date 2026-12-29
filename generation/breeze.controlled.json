@@ -55,30 +55,11 @@
         {
           "part": "wrist",
           "anchor": "shoulder",
-          "limit": 0.08
+          "limit": 0.08,
+          "coupled": true
         }
       ]
-    },
-    "motion_regions": [
-      [
-        0.45,
-        0,
-        1,
-        1
-      ],
-      [
-        0,
-        0.56,
-        0.52,
-        1
-      ],
-      [
-        0.39,
-        0,
-        0.52,
-        0.26
-      ]
-    ]
+    }
   },
   "shots": [
     {

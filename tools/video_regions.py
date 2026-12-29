@@ -19,7 +19,7 @@ def validate(regions, direction, explicit_end):
     return [box(r) for r in regions]
 
 
-def composite(source, reference, target, size, regions):
+def matte_for(size, regions):
     """Normalized output coordinates. White retains the fitted reference."""
     width, height = size
     mask = Image.new("L", size, 255)
@@ -27,7 +27,26 @@ def composite(source, reference, target, size, regions):
     for left, top, right, bottom in regions:
         draw.rectangle((round(left*width), round(top*height),
                         round(right*width)-1, round(bottom*height)-1), fill=0)
-    mask = mask.filter(ImageFilter.GaussianBlur(max(1, min(size)/64)))
+    return mask.filter(ImageFilter.GaussianBlur(max(1, min(size)/64)))
+
+
+def protect_pose(size, regions, fitted, pairs):
+    """Do not let a still overlay manufacture a pass on a pose constraint."""
+    if not regions or not pairs:
+        return
+    mask = matte_for(size, regions)
+    for pair in pairs:
+        a, b = pair["part"], pair["anchor"]
+        # Include the sleeve / connecting limb as well as both tracked boxes.
+        bounds = [round(op(fitted[a][i], fitted[b][i]) * size[i % 2])
+                  for i, op in enumerate((min, min, max, max))]
+        if mask.crop(bounds).getextrema()[1] > 2:
+            raise ValueError(f"Motion mask freezes part of {a}:{b}. Remove motion_regions "
+                             "or keep both regions and the area between them in motion.")
+
+
+def composite(source, reference, target, size, regions):
+    mask = matte_for(size, regions)
     ffmpeg = find_tool("ffmpeg")
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         base, matte = Path(tmp)/"base.png", Path(tmp)/"mask.png"

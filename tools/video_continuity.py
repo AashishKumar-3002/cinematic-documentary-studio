@@ -128,7 +128,7 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
                         flag("first_frame_mismatch", 0)
                 else:
                     initial = first
-                tracks = video_checks.Tracks(checks, initial, flag)
+                tracks = video_checks.Tracks(checks, initial, flag, fps=fps)
                 if tracks.report:
                     result["regions"] = tracks.report
                     result["pose"] = tracks.pose

@@ -74,3 +74,31 @@ class Semantics(Files):
             result = {}
             video_semantics.evaluate(None, "test", result, video_semantics.resolve("advisory"))
             self.assertEqual(result["vision"]["verdict"], "unavailable")
+
+
+class CoupledPose(unittest.TestCase):
+    def events(self, values, active=True, fps=24):
+        import numpy as np
+        policy = video_checks.validate(dict(
+            regions={"wrist": {"box": [0,0,.2,.2]}, "shoulder": {"box": [.4,0,.6,.2]}},
+            pose=[dict(part="wrist", anchor="shoulder", limit=.05, coupled=active)]))
+        flagged = []
+        rgb = np.zeros((54,96,3), dtype=np.float32)
+        tracker = video_checks.Tracks(policy, rgb + 6, lambda e,i: flagged.append((e,i)), fps)
+        for i, (hand, arm) in enumerate([(0,0), *values]):
+            rgb[:, :25] = hand
+            rgb[:, 30:] = arm
+            tracker.update(rgb, i, lambda p,f,x,y,r: (0,x,y))
+        return flagged
+
+    def test_composite_and_hold_duration(self):
+        self.assertEqual(self.events([(0,12)]*8), [("stuck_region:wrist:shoulder", 8)])
+        self.assertEqual(self.events([(0,12)]*8, fps=48), [])
+        self.assertEqual(self.events([(0,12)]*7 + [(3,12)] + [(0,12)]*7), [])
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            self.events([], active="false")
+
+    def test_planted_hand_shared_motion_and_still_pose(self):
+        self.assertEqual(self.events([(0,12)]*20, active=False), [])
+        self.assertEqual(self.events([(0,0)]*20), [])
+        self.assertEqual(self.events([(10,12)]*20), [])
