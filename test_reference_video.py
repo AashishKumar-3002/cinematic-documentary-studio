@@ -144,3 +144,40 @@ class Direction(Files):
         self.assertEqual(cmd[-8:], ["--image", str(self.image.resolve()), "0", "1.0",
                                     "--image", str((self.root/"end.png").resolve()), "48", "1.0"])
         self.assertEqual(cmd[cmd.index("--seed")+1], "42")
+
+
+class Continuity(Files):
+    def review(self, images, **options):
+        from tools.video_continuity import examine
+        path = movie(self.root/(str(len(list(self.root.glob("*.mp4"))))+".mp4"), images)
+        return examine(path, **options)
+
+    def test_motion_and_subject(self):
+        region = [.09, .22, .28, .72]
+        good = self.review([picture(10+i) for i in range(25)], region=region,
+                           reference=self.image, expected=dict(frames=25, size=[160,96]))
+        self.assertTrue(good["passed"], good)
+        bad = self.review([picture()]*3 + [picture(colour="lime")]*5, region=region)
+        self.assertIn("subject_drift", bad["events"])
+        self.assertGreaterEqual(bad["events"]["subject_drift"]["first_frame"], 3)
+
+    def test_flash_colour_and_holds(self):
+        bad = self.review([picture()]*13 + [picture(background="white")]*5, end=self.image)
+        for reason in ["end_frame_mismatch","palette_drift","luma_jump","frozen_run"]:
+            self.assertIn(reason, bad["events"])
+        with self.assertRaisesRegex(ValueError, "count"):
+            self.review([picture()]*3, expected=dict(size=[160,96], frames=9))
+
+    def test_travel_and_crop(self):
+        from tools.video_continuity import fitted_region
+        self.assertAlmostEqual(fitted_region(self.image, [.35,.2,.65,.8], (96,96))[0], .25)
+        result = self.review([picture(10+2*i) for i in range(22)],
+                             region=[.04,.1,.38,.9], travel=.10)
+        self.assertIn("subject_travel", result["events"])
+
+    def test_locked_camera(self):
+        import numpy as np
+        from tools.video_continuity import camera_shift
+        first = np.random.default_rng(7).uniform(0,255,(54,96,3))
+        self.assertEqual(camera_shift(first, np.roll(first, 4, axis=1)), [4,0])
+        self.assertIsNone(camera_shift(first, first))

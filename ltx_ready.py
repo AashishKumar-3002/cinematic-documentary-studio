@@ -466,18 +466,27 @@ def render_prompt(args, report, folder):
     spec.write_text(json.dumps(dict(size=size, fps="24", frames=args.frames or data.get("frames", 9), take=take)))
     result = standalone(spec, folder / "render")
     report["render_seconds"] = result["seconds"]
-    if args.image:
-        from tools.video_reference import validate
-        report["conditioning"] = validate(folder / "reference.png", result["video"])
-        if not report["conditioning"]["verified"]:
+    if args.image or "direction" in report:
+        from tools.video_continuity import examine, fitted_region
+        region = report.get("character", {}).get("region")
+        if region is not None:
+            region = fitted_region(args.image, region, size)
+        review = report["continuity"] = examine(result["video"],
+            reference=folder / "reference.png" if args.image else None,
+            end=folder / "end.png" if args.end_image else None,
+            region=region, direction=report.get("direction"),
+            expected=dict(size=size, frames=args.frames or data.get("frames", 9)))
+        if "conditioning" in review:
+            report["conditioning"] = review["conditioning"]
+        if not review["passed"]:
             report["rejected_output"] = "render/generated.mp4"
-            raise ValueError("First frame differs from the supplied image. Output kept for review.")
+            raise ValueError("Shot flagged for review: " + ", ".join(review["events"]))
     report["output"] = "render/generated.mp4"
     print(result["video"])
 
 
 def main():
-    if sys.argv[1:2] in (["keyframe"], ["character"]):
+    if sys.argv[1:2] in (["keyframe"], ["character"], ["review"]):
         status = bootstrap(sys.argv[1])
         if status is not None:
             return status
@@ -487,7 +496,7 @@ def main():
         from tools.video_maintenance import run
         return run(sys.argv[1:], BASE, ROOT)
     parser = argparse.ArgumentParser(description=__doc__,
-        epilog="See also video.py keyframe --help, character, models and cleanup")
+        epilog="See also video.py keyframe --help, character, review, models and cleanup")
     data = catalog.load()
     parser.add_argument("action", choices=["setup", "check", "install", "benchmark", "generate", "auto", "catalog"])
     parser.add_argument("--role", choices=list(data["roles"]), default=catalog.DEFAULT_ROLE)

@@ -93,12 +93,27 @@ def main(ready, argv):
     add.add_argument("--description", default="")
     add.add_argument("--region", nargs=4, type=float, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"))
     actions.add_parser("list")
+    review = commands.add_parser("review", help="Check one continuous shot locally")
+    review.add_argument("video", type=Path)
+    review.add_argument("--image", type=Path)
+    review.add_argument("--end-image", type=Path)
+    review.add_argument("--region", type=float, nargs=4)
+    review.add_argument("--travel", type=float, help="Maximum horizontal or vertical displacement as a frame fraction")
+    review.add_argument("--camera", choices=sorted(video_direction.CAMERAS))
+    review.add_argument("--look", type=Path)
     args = parser.parse_args(argv)
     if getattr(args, "wait", 0) < 0:
         parser.error("--wait must be nonnegative")
     ready.ROOT.mkdir(parents=True, exist_ok=True)
     os.environ.update(STUDIO_LTX_ROOT=str(ready.ROOT), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
     try:
+        if args.command == "review":
+            from tools.video_continuity import examine
+            direction = video_direction.prepare("review", camera=args.camera, look=args.look)
+            result = examine(args.video, reference=args.image, end=args.end_image,
+                             region=args.region, direction=direction, travel=args.travel)
+            print(json.dumps(result, indent=2))
+            return 0 if result["passed"] else 2
         if args.command == "character":
             from tools import video_characters as assets
             if args.action == "add":
