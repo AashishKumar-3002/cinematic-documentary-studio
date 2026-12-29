@@ -11,6 +11,7 @@ import tempfile
 import time
 
 from tools.ltx_compact import blockers
+from tools.ltx_resources import MemoryDeferred
 from tools import video_models, video_registry
 
 BASE = Path(__file__).resolve().parent
@@ -90,12 +91,16 @@ def probe(model=MODEL, action="check", small=True):
             backend = "wan"
         result = assess(directory, device, mem, small)
     issues = result.pop("blockers")
+    runtime_issues = []
     for name in ("ffmpeg", "ffprobe"):
         if not shutil.which(name):
-            issues.append(f"Install {name} on PATH")
+            runtime_issues.append(f"Install {name} on PATH")
     if disk < 512:
-        issues.append("Reserve 512 MiB for preview output")
-    setup_issues = [] if disk >= 18000 else ["Reserve 18000 MiB for installation"]
+        runtime_issues.append("Reserve 512 MiB for preview output")
+    issues.extend(runtime_issues)
+    setup_issues = list(result["hardware_blockers"])
+    if disk < 18000:
+        setup_issues.append("Reserve 18000 MiB for installation")
     if mem["pressure"] == "critical":
         setup_issues.append("Wait for memory pressure to drop before installation")
     # A diagnostic check can succeed even if generation is currently unavailable.
@@ -107,7 +112,34 @@ def probe(model=MODEL, action="check", small=True):
     return dict(os=platform.system(), arch=platform.machine(), python=platform.python_version(),
                 torch=str(torch.__version__), device=device, disk_free_mib=disk, **mem, **result,
                 model=model, backend=backend, installed=installed, blockers=blocked, install_blockers=setup_issues,
-                render_blockers=issues, render_ready=installed and not issues)
+                runtime_blockers=runtime_issues, render_blockers=issues, render_ready=installed and not issues,
+                waiting_for_memory=installed and bool(result["memory_blockers"]) and not runtime_issues)
+
+
+def execution_probe(model, action, small=True, deadline=None):
+    row = probe(model, action, small)
+    announced = False
+    while row.get("waiting_for_memory") and deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        if not announced:
+            print(f"{model} fits this device. Waiting up to {remaining:.0f}s for memory. "
+                  "Press Ctrl-C to cancel.", file=sys.stderr, flush=True)
+            announced = True
+        time.sleep(min(10, remaining))
+        row = probe(model, action, small)
+    if announced and row.get("render_ready"):
+        print(f"Memory available. Starting {model}.", file=sys.stderr, flush=True)
+    return row
+
+
+def require_ready(row):
+    if row.get("waiting_for_memory"):
+        raise MemoryDeferred(f"{row['model']} fits this device. Waiting for memory. "
+                             "Use --wait 3600 to retry automatically.")
+    if row["blockers"]:
+        raise ValueError("Preflight blocked: " + "; ".join(row["blockers"]))
 
 
 def wanted(name):
@@ -256,6 +288,9 @@ def run_trial(report, folder, job, base):
         last = next((line for line in reversed(lines) if line.strip()), "No stderr captured")
         report["failure_stage"] = next((line[7:] for line in reversed(lines)
                                         if line.startswith("stage: ")), "launch")
+        if "Memory deferred:" in last:
+            report.update(waiting_for_memory=True, render_ready=False, defer_reason=last)
+            raise MemoryDeferred(last)
         report["failure_kind"] = "memory" if "out of memory" in last.lower() else "runtime"
         rejected = folder / "rejected.mp4"
         if rejected.is_file():
@@ -290,7 +325,7 @@ def run_trial(report, folder, job, base):
         raise ValueError(f"Visual check failed ({stats['rejection']}). See {rejected}")
 
 
-def auto(report, folder, reviewed, refresh):
+def auto(report, folder, reviewed, refresh, deadline=None):
     from tools import ltx_pin, local_video_ai
     if not refresh and ltx_pin.pin_path(ROOT).is_file():
         try:
@@ -301,8 +336,9 @@ def auto(report, folder, reviewed, refresh):
             size = json.loads(ltx_pin.pin_path(ROOT).read_text()).get("size", [320, 192])
             report.update(probe(selected["model"], "generate", size == [256,160]))
             report.update(reused=selected["model"], preview_size=size)
-            if report["blockers"]:
-                raise ValueError("Pinned preview temporarily blocked. Pin preserved.")
+            # Reading a valid pin does not start a worker. A prompt rechecks before rendering.
+            if not report.get("waiting_for_memory"):
+                require_ready(report)
             return
     inventory = local_video_ai.inventory()
     names = [item["name"] for item in inventory if "bytes" in item and item["name"] != "auto"]
@@ -317,19 +353,27 @@ def auto(report, folder, reviewed, refresh):
             raise ValueError("Managed download exists but validation failed. See skipped. No files replaced.")
         if not reviewed:
             raise ValueError("No installed bundle. Read LTX-COMPACT.md before using --reviewed-licenses.")
-        if report["render_blockers"]:
-            raise ValueError("No eligible trial right now. No weights downloaded.")
+        if report["runtime_blockers"]:
+            raise ValueError("Missing runtime prerequisites. No weights downloaded.")
         report["revisions"] = install()
         names = [MODEL]
         report.update(probe(MODEL, "check"))
     trials = report["trials"] = []
+    eligible = report["eligible_models"] = []
+    deferred = report["deferred_models"] = []
     successes = []
     for i, name in enumerate(names):
         row = {"model": name}
         trials.append(row)
         trial = folder / f"trial-{i}"
         try:
-            row.update(probe(name, "benchmark"))
+            row.update(execution_probe(name, "benchmark", deadline=deadline))
+            if row.get("hardware_compatible") is False:
+                continue
+            eligible.append(name)
+            if row.get("waiting_for_memory"):
+                deferred.append(name)
+                continue
             if row["blockers"]:
                 continue
             trial.mkdir()
@@ -338,8 +382,16 @@ def auto(report, folder, reviewed, refresh):
             if receipt["model"]["name"] != name or receipt["job"]["size"] != row["preview_size"]:
                 raise ValueError("Benchmark receipt mismatch")
             successes.append((row, trial, receipt))
+        except MemoryDeferred:
+            deferred.append(name)
         except Exception as exc:
             row["failure"] = str(exc)
+    # A busy machine must not make a smaller model the permanent winner.
+    if deferred:
+        raise MemoryDeferred("Compatible models awaiting memory: " + ", ".join(deferred) +
+                             ". Comparison deferred. Pin unchanged. Use --wait 3600 to wait automatically.")
+    if not successes and all(row.get("blockers") for row in trials):
+        raise ValueError("No runnable candidates. Check hardware_blockers and runtime_blockers.")
     if not successes:
         raise ValueError("No successful benchmark. See trials and the listed local logs. Pin unchanged.")
     # Penalize visible defects before considering resolution, time and RSS.
@@ -378,6 +430,8 @@ def main():
     parser.add_argument("action", choices=["setup", "check", "install", "benchmark", "generate", "auto"])
     parser.add_argument("--reviewed-licenses", action="store_true")
     parser.add_argument("--refresh", action="store_true", help="Repeat auto benchmarks even with a valid pin")
+    parser.add_argument("--wait", type=int, default=0, metavar="SECONDS",
+                        help="Poll for memory before rendering, up to this many seconds")
     parser.add_argument("--pin", action="store_true", help="Save a successful benchmark as the local default")
     parser.add_argument("--model", help="Installed LTX bundle to benchmark")
     parser.add_argument("--prompt", help="Generate a preview using the saved default")
@@ -386,6 +440,8 @@ def main():
     import re
     if (args.frames is not None and args.frames < 2) or (args.prompt is not None and not args.prompt.strip()):
         parser.error("Provide a nonempty prompt and at least two frames")
+    if args.wait < 0 or (args.wait and args.action not in ("auto", "benchmark", "generate")):
+        parser.error("--wait needs nonnegative seconds and auto, benchmark or generate")
     if args.refresh and args.action != "auto":
         parser.error("--refresh requires auto")
     if (args.pin or args.model is not None) and args.action != "benchmark":
@@ -410,10 +466,16 @@ def main():
     report = {"action": args.action}
     try:
         from tools import ltx_pin
+        deadline = time.monotonic() + args.wait if args.wait else None
         if args.action == "auto":
             report["hardware"] = ltx_pin.runtime()
-            auto(report, folder, args.reviewed_licenses, args.refresh)
+            auto(report, folder, args.reviewed_licenses, args.refresh, deadline)
             if args.prompt:
+                pin = json.loads(ltx_pin.pin_path(ROOT).read_text())
+                small = pin.get("size") == [256, 160] and (args.frames or pin.get("frames", 9)) <= 9
+                row = execution_probe(pin["model"], "generate", small, deadline)
+                report["prompt_preflight"] = row
+                require_ready(row)
                 render_prompt(args, report, folder)
             report["status"] = "passed"
             return 0
@@ -425,7 +487,8 @@ def main():
         if args.action == "generate":
             pinned_size = json.loads(ltx_pin.pin_path(ROOT).read_text()).get("size", pinned_size)
         report["hardware"] = ltx_pin.runtime()
-        report.update(probe(model, args.action, args.action != "generate" or pinned_size == [256, 160]))
+        small = args.action != "generate" or (pinned_size == [256, 160] and (args.frames or 9) <= 9)
+        report.update(execution_probe(model, args.action, small, deadline))
         if args.action == "generate":
             report["preview_size"] = pinned_size
         if args.action == "check":
@@ -438,13 +501,18 @@ def main():
                 try:
                     row = probe(item["name"],"benchmark")
                     report["candidates"].append({k:row[k] for k in
-                        ("model","backend","preview_size","render_ready","render_blockers")})
+                        ("model", "backend", "preview_size", "hardware_compatible", "hardware_blockers",
+                         "minimum_ram_mib", "minimum_vram_mib", "waiting_for_memory",
+                         "render_ready", "render_blockers")})
                 except Exception as exc:
                     report["candidates"].append(dict(model=item["name"], error=str(exc)))
+            report["eligible_models"] = [r["model"] for r in report["candidates"] if r.get("hardware_compatible")]
             report["any_ready"] = any(r.get("render_ready") for r in report["candidates"])
         if args.action == "check" and ltx_pin.pin_path(ROOT).is_file():
             report["saved_default"] = json.loads(ltx_pin.pin_path(ROOT).read_text())["model"]
-        if report["blockers"]:
+        if args.action in ("benchmark", "generate"):
+            require_ready(report)
+        elif report["blockers"]:
             raise ValueError("Preflight blocked")
         if args.action == "install":
             if not args.reviewed_licenses and not (ROOT/MODEL).is_dir():
@@ -460,6 +528,10 @@ def main():
         elif args.action == "generate":
             render_prompt(args, report, folder)
         report["status"] = "passed"
+    except MemoryDeferred as exc:
+        report.update(status="deferred", reason=str(exc), render_ready=False)
+        print(exc, file=sys.stderr)
+        return 75
     except Exception as exc:
         report.update(status="failed", error_type=type(exc).__name__)
         print(str(exc), file=sys.stderr)

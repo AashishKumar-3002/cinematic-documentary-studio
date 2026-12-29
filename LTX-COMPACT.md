@@ -26,12 +26,36 @@ Check is a diagnostic. A passed check does not imply the model can successfully 
 A failed trial preserves the pin and its local.log. The terminal shows the last error
 line. Read the local log before sharing it as it may contain paths or prompts.
 
+## Running while the machine is busy
+
+    python3.12 video.py check
+    python3.12 video.py auto --refresh --wait 3600
+
+The check lists eligible_models using installed RAM and, for CUDA, total VRAM.
+Apple unified memory counts once. A candidate can have hardware_compatible set
+to true and render_ready set to false. See hardware_blockers for capacity,
+runtime_blockers for tools or disk, and memory_blockers for current pressure
+or available memory. These estimates cannot guarantee that inference succeeds.
+
+The second command checks for memory every ten seconds for up to one hour and
+starts the benchmark when ready. Leave the terminal running. Ctrl-C cancels the
+wait. The optional --wait SECONDS also works with benchmark and generate. The
+deadline is shared across preflight checks in one command. It does not stop a
+render in progress. With no wait, a busy machine returns immediately.
+
+When a compatible candidate is waiting for memory, auto reports deferred (exit
+75) and leaves the pin alone, even if another candidate finished. Re-run later
+if the wait expired or the worker detected a new warning during loading. A
+valid saved pin can still be read while busy. A prompt requires a fresh memory
+check. Current headroom can change the preview size or retry length. Only a
+successful benchmark saves settings.
+
 ## Managed cache and cleanup
 
 The studio looks in ~/.studio/ltx on each operating system. STUDIO_LTX_ROOT overrides
 the cache root. The models command lists paths and detected formats without importing
-PyTorch. Check validates installed candidates and evaluates current hardware. Typical
-screening uses tensor shapes, available RAM, macOS pressure and CUDA free memory.
+PyTorch. Check validates installed candidates and evaluates current hardware. The
+compatibility estimate uses tensor shapes and total device memory.
 The pre-download estimate is replaced with a fresh measurement after installation.
 Existing downloads are validated in place. A failed benchmark does not delete weights.
 

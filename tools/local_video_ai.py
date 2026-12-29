@@ -14,7 +14,7 @@ import time
 from tools.director import rate
 
 from tools.director import check, filled
-from tools import local_cut, shot_engines, video_models, video_registry
+from tools import local_cut, video_models, video_registry
 
 COMPONENTS = {
     "scheduler": ["diffusers", "FlowMatchEulerDiscreteScheduler"],
@@ -150,8 +150,7 @@ def load_model(take, info, low_memory, small=False):
     check(device != "cuda" or torch.cuda.is_available(), "CUDA unavailable.")
     check(device != "mps" or torch.backends.mps.is_available(), "MPS unavailable.")
     check(not take.get("int8") or device == "cpu", "Dynamic INT8 requires CPU.")
-    hw = shot_engines.hardware(model_root())
-    free = hw.get("available_mb")
+    from tools.ltx_resources import guard
     dtype = (
         torch.float32
         if device == "cpu"
@@ -164,22 +163,16 @@ def load_model(take, info, low_memory, small=False):
     directory = video_models.locate(model_root(), info["name"])
     compact = (directory / "studio-compact.json").is_file()
     options = {}
+    guard(directory, device, small)
     if compact:
         from tools.ltx_compact import encode
-        from tools.ltx_resources import guard
         check(not take.get("int8"), "The compact encoder already uses FP8 storage.")
-        guard(directory, device, small)
         print("stage: text encoding", file=sys.stderr, flush=True)
         prompts = encode(directory, take, dtype)
         for key in ("prompt_embeds", "negative_prompt_embeds"):
             check(torch.isfinite(prompts[key]).all().item(), "Non-finite LTX prompt embeddings.")
         guard(directory, device, small)
         options.update(text_encoder=None, tokenizer=None)
-    elif free is not None and device in ("cpu", "mps"):
-        check(
-            info["bytes"] < free * 1048576 * 0.85,
-            "Model on disk exceeds the host memory budget. Select a smaller candidate.",
-        )
     print("stage: video model loading", file=sys.stderr, flush=True)
     pipe = LTXConditionPipeline.from_pretrained(
         str(directory), local_files_only=True, use_safetensors=True, torch_dtype=dtype, **options

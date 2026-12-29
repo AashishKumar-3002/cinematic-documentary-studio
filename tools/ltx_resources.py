@@ -26,9 +26,11 @@ def snapshot(device):
         pressure = {1: "normal", 2: "warning", 4: "critical"}.get(level, "unknown")
         if pct is not None and 0 <= pct <= 100:
             kernel = total * pct // 100
+    gpu_free, gpu_total = torch.cuda.mem_get_info() if device == "cuda" else (0, 0)
     return dict(ram_mib=total, available_mib=raw, kernel_available_mib=kernel,
                 pressure=pressure, swap_used_mib=psutil.swap_memory().used >> 20,
-                cuda_free_mib=torch.cuda.mem_get_info()[0] >> 20 if device == "cuda" else None)
+                cuda_free_mib=gpu_free >> 20 if device == "cuda" else None,
+                cuda_total_mib=gpu_total >> 20 if device == "cuda" else None)
 
 
 def weight_mib(directory, components, width):
@@ -45,33 +47,61 @@ def weight_mib(directory, components, width):
     return math.ceil(count * width / 1048576)
 
 
-def plan(device, mem, weights, compact, small=True):
-    raw = mem["available_mib"]
-    kernel = mem["kernel_available_mib"]
+def capacity(mem, minimum_ram, minimum_vram=None):
+    """Stable eligibility only. Unified memory is counted once."""
+    reasons = []
+    total = mem.get("ram_mib")
+    vram = mem.get("cuda_total_mib")
+    if total is not None and total < minimum_ram:
+        reasons.append(f"Need {minimum_ram} MiB total RAM, device has {total} MiB")
+    if minimum_vram is not None and vram is not None and vram < minimum_vram:
+        reasons.append(f"Need {minimum_vram} MiB total VRAM, device has {vram} MiB")
+    known = total is not None and (minimum_vram is None or vram is not None)
+    compatible = False if reasons else (True if known else None)
+    return dict(hardware_compatible=compatible,
+                hardware_blockers=reasons, minimum_ram_mib=minimum_ram,
+                minimum_vram_mib=minimum_vram)
+
+
+def readiness(device, mem, fit, need):
+    """Check live pressure separately, immediately before a worker can run."""
     pressure = mem["pressure"]
-    available = kernel if device == "mps" and pressure == "normal" and kernel is not None else raw
-    limited = device == "mps" and compact and small and pressure == "normal" and available < 8200
-    # Trial budgets include headroom for activations, framework and transient allocations.
-    if limited:
-        need = max(5120, weights + 1280)
-    elif device == "mps":
-        need = max(8200, weights + 2048)
+    kernel = mem.get("kernel_available_mib")
+    available = kernel if device == "mps" and pressure == "normal" and kernel is not None else mem["available_mib"]
+    pending = []
+    if not fit["hardware_blockers"]:
+        if pressure in ("warning", "critical"):
+            pending.append("macOS memory pressure is " + pressure + ". Wait until normal.")
+        if available < need:
+            pending.append(f"Estimated {need} MiB required ({need-available} MiB more)")
+        gpu_need = fit["minimum_vram_mib"]
+        if gpu_need is not None and mem["cuda_free_mib"] < gpu_need:
+            pending.append(f"Need {gpu_need} MiB free CUDA memory")
+    return dict(**fit, budget_mib=available, required_mib=need, memory_blockers=pending,
+                blockers=fit["hardware_blockers"] + pending)
+
+
+def plan(device, mem, weights, compact, small=True):
+    # Total capacity determines eligibility. A compact Mac can also run a
+    # nine-frame small trial. Live headroom only controls execution.
+    gpu_need = None
+    if device == "mps":
+        standard = max(8200, weights + 2048)
     elif device == "cuda":
-        need = max(4096, weights + 2504)
-    else:
-        need = max(3072, weights + 3328)
-    issues = []
-    if pressure in ("warning", "critical"):
-        issues.append("macOS memory pressure is " + pressure + ". Wait until normal.")
-    if available < need:
-        issues.append(f"Estimated {need} MiB required ({need-available} MiB more)")
-    if device == "cuda":
+        standard = max(4096, weights + 2504)
         gpu_need = 2400 if compact else weights + 1024
-        if mem["cuda_free_mib"] < gpu_need:
-            issues.append(f"Need {gpu_need} MiB free CUDA memory")
+    else:
+        standard = max(3072, weights + 3328)
+    can_shrink = device == "mps" and compact and small
+    minimum = max(5120, weights + 1280) if can_shrink else standard
+    fit = capacity(mem, minimum, gpu_need)
+    live = readiness(device, mem, fit, standard)
+    limited = can_shrink and mem["pressure"] == "normal" and live["budget_mib"] < standard
+    if limited:
+        live = readiness(device, mem, fit, minimum)
     return dict(profile="small-trial" if limited else "standard",
-                preview_size=[256,160] if limited else [320,192], weight_estimate_mib=weights,
-                budget_mib=available, required_mib=need, blockers=issues)
+                preview_size=[256,160] if limited else [320,192],
+                weight_estimate_mib=weights, **live)
 
 
 def assess(directory, device, mem, small=True):
@@ -85,7 +115,16 @@ def assess(directory, device, mem, small=True):
     return plan(device, mem, weights, compact, small)
 
 
+class MemoryDeferred(ValueError):
+    """Host or GPU memory is temporarily busy."""
+
+
+def enforce(result):
+    if result["hardware_blockers"]:
+        raise ValueError(", ".join(result["hardware_blockers"]))
+    if result["memory_blockers"]:
+        raise MemoryDeferred("Memory deferred: " + ", ".join(result["memory_blockers"]))
+
+
 def guard(directory, device, small):
-    result = assess(directory, device, snapshot(device), small)
-    if result["blockers"]:
-        raise ValueError(", ".join(result["blockers"]))
+    enforce(assess(directory, device, snapshot(device), small))

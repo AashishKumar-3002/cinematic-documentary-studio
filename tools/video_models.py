@@ -79,13 +79,10 @@ def mlx_info(directory, digest=False, model_id=None):
 
 
 def mlx_guard(mem):
-    budget = mem["kernel_available_mib"] if mem["pressure"] == "normal" else None
-    budget = mem["available_mib"] if budget is None else budget
-    issues = []
-    if mem["ram_mib"] < 15360 or budget < 7168 or mem["pressure"] in ("warning","critical"):
-        issues.append("MLX trial needs a 16 GiB class Mac, ~7 GiB headroom and no memory warning")
-    return dict(profile="mlx-stream", preview_size=[512,320], budget_mib=budget,
-                required_mib=7168, blockers=issues)
+    from tools.ltx_resources import capacity, readiness
+    fit = capacity(mem, 15360)
+    return dict(profile="mlx-stream", preview_size=[512,320],
+                **readiness("mps", mem, fit, 7168))
 
 
 def render_mlx(directory, take, folder, work, size, count, fps):
@@ -96,9 +93,7 @@ def render_mlx(directory, take, folder, work, size, count, fps):
         raise ValueError("Distilled MLX needs 8k+1 frames and at most eight steps")
     script, python = worker()
     resources = ltx_resources.snapshot("mps")
-    issues = mlx_guard(resources)["blockers"]
-    if issues:
-        raise ValueError("; ".join(issues))
+    ltx_resources.enforce(mlx_guard(resources))
     dest = (work/"generated.mp4").absolute()
     params = dict(mode="t2v", prompt=take["prompt"], negative_prompt=take.get("negative",""),
                   seed=take.get("seed",0), width=size[0], height=size[1], frames=count,

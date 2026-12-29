@@ -232,6 +232,141 @@ class PinTests(unittest.TestCase):
         self.assertIn("4768 MiB more", ready.blockers("mps",3432)[0])
 
 
+
+class CapacityTest(unittest.TestCase):
+    def setUp(self):
+        from tools import ltx_resources as resources
+        self.resources = resources
+        self.busy = dict(ram_mib=16384, available_mib=3193, kernel_available_mib=6389,
+                         pressure="warning", swap_used_mib=9741, cuda_free_mib=None)
+        self.idle = dict(self.busy, pressure="normal", kernel_available_mib=10977)
+
+    def test_total_memory_determines_eligibility(self):
+        for device, active, idle in [
+            ("mps", self.busy, self.idle),
+            ("cpu", dict(self.busy, pressure="unknown"), dict(self.idle, available_mib=11000)),
+            ("cuda", dict(self.busy, pressure="unknown", cuda_total_mib=4096, cuda_free_mib=1024),
+             dict(self.idle, pressure="unknown", available_mib=11000, cuda_total_mib=4096, cuda_free_mib=3400)),
+        ]:
+            with self.subTest(device=device):
+                busy = self.resources.plan(device, active, 6047, True)
+                free = self.resources.plan(device, idle, 6047, True)
+                self.assertTrue(busy["hardware_compatible"] and free["hardware_compatible"])
+                self.assertEqual(busy["minimum_ram_mib"], free["minimum_ram_mib"])
+                self.assertTrue(busy["memory_blockers"])
+                self.assertFalse(free["blockers"])
+                small = self.resources.plan(device, dict(active, ram_mib=4096), 6047, True)
+                self.assertFalse(small["hardware_compatible"])
+                self.assertFalse(small["memory_blockers"])
+        win = dict(self.busy, cuda_total_mib=2048, cuda_free_mib=1024, pressure="unknown")
+        limited = self.resources.plan("cuda", win, 6047, True)
+        self.assertEqual(limited["minimum_vram_mib"], 2400)
+        self.assertIn("total VRAM", limited["hardware_blockers"][0])
+        self.assertFalse(limited["memory_blockers"])
+        self.assertTrue(ready.video_models.mlx_guard(self.busy)["hardware_compatible"])
+        self.assertTrue(ready.video_models.mlx_guard(self.busy)["memory_blockers"])
+
+    def test_mac_check_and_deferred_cli(self):
+        from types import SimpleNamespace
+        from tools import ltx_pin
+        from tools.tests.test_local_video_ai import LocalGeneration
+        torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda:False),
+            backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda:True)), __version__="test")
+        with TemporaryDirectory() as tmp, patch.dict(sys.modules, torch=torch), \
+                patch.dict(ready.os.environ, STUDIO_MODEL_DIRS=""), \
+                patch.object(ready, "ROOT", Path(tmp)), patch.object(ready, "BASE", Path(tmp)), \
+                patch.object(ready.os, "chdir"), patch.object(ready, "bootstrap", return_value=None), \
+                patch.object(ready, "benchmark") as bench, patch.object(ready, "install") as install, \
+                patch.object(self.resources, "snapshot", return_value=self.busy), \
+                patch.object(self.resources, "weight_mib", return_value=6047), \
+                patch.object(ltx_pin, "runtime", return_value={"device":"mps"}), \
+                patch.object(shutil, "which", return_value="ffmpeg"), patch("builtins.print"):
+            model = Path(tmp) / ready.MODEL
+            LocalGeneration.stub(model)
+            (model / "studio-compact.json").write_text("{}")
+            (model / "text_encoder/compact.safetensors").write_bytes(b"test")
+            with patch.object(sys, "argv", ["video.py", "check"]):
+                self.assertEqual(ready.main(), 0)
+            with patch.object(sys, "argv", ["video.py", "auto", "--refresh"]):
+                self.assertEqual(ready.main(), 75)
+            reports = {r["action"]: r for path in Path(tmp).glob("ltx-report-*/report.json")
+                       for r in [json.loads(path.read_text())]}
+            self.assertTrue(reports["check"]["hardware_compatible"])
+            self.assertFalse(reports["check"]["any_ready"])
+            self.assertEqual(reports["check"]["eligible_models"], [ready.MODEL])
+            result = reports["auto"]
+            self.assertEqual(result["status"], "deferred")
+            self.assertEqual(result["eligible_models"], result["deferred_models"])
+            self.assertEqual(result["trials"][0]["budget_mib"], 3193)
+            self.assertNotIn("failure", result["trials"][0])
+            self.assertNotIn("pinned", result)
+            bench.assert_not_called()
+            install.assert_not_called()
+
+    def test_worker_rechecks_pressure(self):
+        with patch.object(self.resources, "snapshot", return_value=self.busy):
+            with self.assertRaises(ready.MemoryDeferred):
+                self.resources.guard(Path("unused"), "mps", True)
+
+    def test_wait_starts_benchmark(self):
+        from tools import local_video_ai, ltx_pin
+        busy = dict(model=ready.MODEL, waiting_for_memory=True, blockers=["pressure"])
+        idle = dict(model=ready.MODEL, render_ready=True, blockers=[], preview_size=[320,192])
+        def render(row, folder):
+            row.update(seconds=10, sampled_parent_peak_mib=4000)
+            (folder / "render").mkdir()
+            (folder / "render/generation.json").write_text(json.dumps(
+                dict(model=dict(name=row["model"]), job=dict(size=row["preview_size"]))))
+        with TemporaryDirectory() as tmp, patch.object(ready, "probe", side_effect=[busy, idle]), \
+                patch.object(ready.time, "sleep") as sleep, patch.object(ready.time, "monotonic", return_value=1), \
+                patch.object(local_video_ai, "inventory", return_value=[dict(name=ready.MODEL, bytes=1)]), \
+                patch.object(ready, "benchmark", side_effect=render) as bench, \
+                patch.object(ltx_pin, "runtime"), patch.object(ltx_pin, "save", return_value=ready.MODEL):
+            report = {}
+            ready.auto(report, Path(tmp), False, True, deadline=20)
+            sleep.assert_called_once_with(10)
+            bench.assert_called_once()
+            self.assertEqual(report["pinned"], ready.MODEL)
+
+    def test_wait_rechecks_and_times_out(self):
+        pending = dict(model=ready.MODEL, waiting_for_memory=True, blockers=["pressure"])
+        available = dict(model=ready.MODEL, render_ready=True, blockers=[])
+        with patch.object(ready, "probe", side_effect=[pending, available]) as probe, \
+                patch.object(ready.time, "monotonic", return_value=5), patch.object(ready.time, "sleep") as sleep:
+            self.assertIs(ready.execution_probe(ready.MODEL, "generate", deadline=25), available)
+            self.assertEqual(probe.call_count, 2)
+            sleep.assert_called_once_with(10)
+        with patch.object(ready, "probe", return_value=pending), \
+                patch.object(ready.time, "monotonic", side_effect=[5, 8]), patch.object(ready.time, "sleep") as sleep:
+            row = ready.execution_probe(ready.MODEL, "benchmark", deadline=8)
+            sleep.assert_called_once_with(3)
+            with self.assertRaises(ready.MemoryDeferred):
+                ready.require_ready(row)
+
+    def test_busy_candidate_prevents_partial_pin(self):
+        from tools import local_video_ai, ltx_pin
+        def fake_probe(name, *args):
+            busy = name == "large"
+            return dict(model=name, hardware_compatible=True, waiting_for_memory=busy,
+                        blockers=["pressure"] if busy else [], preview_size=[320,192])
+        def render(row, folder):
+            (folder / "render").mkdir()
+            (folder / "render/generation.json").write_text(json.dumps(
+                dict(model=dict(name=row["model"]), job=dict(size=row["preview_size"]))))
+        with TemporaryDirectory() as tmp, patch.object(ready, "probe", fake_probe), \
+                patch.object(ready, "benchmark", side_effect=render) as bench, \
+                patch.object(local_video_ai, "inventory", return_value=[
+                    dict(name="small", bytes=1), dict(name="large", bytes=2)]), \
+                patch.object(ltx_pin, "save") as save:
+            report = {}
+            with self.assertRaises(ready.MemoryDeferred):
+                ready.auto(report, Path(tmp), False, True)
+            self.assertEqual(report["eligible_models"], ["small", "large"])
+            self.assertEqual(report["deferred_models"], ["large"])
+            bench.assert_called_once()
+            save.assert_not_called()
+
+
 class AdaptiveTest(unittest.TestCase):
     def setUp(self):
         from tools import ltx_resources
@@ -328,6 +463,7 @@ class AdaptiveTest(unittest.TestCase):
                 result = self.resources.snapshot(device)
                 self.assertEqual(read.call_count, 2 if name=="Darwin" else 0)
                 self.assertEqual(result["cuda_free_mib"],3400 if name=="Windows" else None)
+                self.assertEqual(result["cuda_total_mib"], 4096 if name=="Windows" else None)
                 if name=="Darwin":
                     self.assertEqual(result["pressure"],"normal")
                     self.assertEqual(result["kernel_available_mib"],result["ram_mib"]*38//100)
