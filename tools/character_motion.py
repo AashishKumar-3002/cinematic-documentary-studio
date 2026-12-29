@@ -155,7 +155,7 @@ def actor_pose(actor, t, n, scale, face, audio, cues):
     }
 
 
-def solve(scene, cast, n, voices=None):
+def solve(scene, cast, n, voices=None, *, fps=24):
     check(isinstance(scene, dict) and isinstance(cast, dict), "Use scene and cast objects.")
     actors, props = scene.get("actors"), scene.get("props", {})
     check(
@@ -287,6 +287,11 @@ def solve(scene, cast, n, voices=None):
             speed = 0.72 * previous.get("speed", 0) - 0.21 * lag + 0.45 * displacement
             p["speed"] = speed
             p["lag"] = min(26 * s, max(-26 * s, lag + speed))
+    from tools import body_dynamics
+    for name, actor in actors.items():
+        if {"plants", "fingers", "wind"} & actor.keys():
+            body_dynamics.animate(actor, [frame["actors"][name] for frame in frames], float(fps))
+    body_dynamics.constraints(scene, frames)
     return frames
 
 
@@ -307,7 +312,7 @@ def load_take(folder, take, count, fps):
         and take.get("objects", {}).keys() <= scene.get("props", {}).keys(),
         "Skin and object IDs must match the scene.",
     )
-    frames = solve(scene, cast, count, voices)
+    frames = solve(scene, cast, count, voices, fps=fps)
     for name, path in take.get("speech", {}).items():
         check(name in scene["actors"], "Unknown speaker.")
         for f, shape in zip(frames, performance.visemes(read(inside(folder, path)), count, fps)):
