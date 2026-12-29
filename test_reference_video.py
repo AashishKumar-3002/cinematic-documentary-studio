@@ -79,3 +79,26 @@ class Keyframes(Files):
         renderer.draw.return_value = movie(self.root/"new.mp4", [picture()]*9)
         self.assertTrue(create(self.root/"art", prompt="a square", renderer=renderer).is_file())
         renderer.draw.assert_called_once_with(self.root/"art/draft", "cinematic", "a square", seed=0)
+
+
+class Characters(Files):
+    def test_copy_integrity_and_versioning(self):
+        from tools import video_characters as assets
+        data = assets.register(self.root, "ember", self.image, "red", [.05,.1,.5,.9])
+        self.image.unlink()
+        self.assertEqual(assets.list_all(self.root), [data])
+        with self.assertRaisesRegex(ValueError, "already"):
+            assets.register(self.root, "ember", self.image)
+        _, path = assets.load(self.root, "ember")
+        picture(72).save(path)
+        with self.assertRaisesRegex(ValueError, "Changed"):
+            assets.load(self.root, "ember")
+
+    def test_bad_ids_and_regions(self):
+        from tools import video_characters as assets
+        for name in ["../user", "a/b", "aux", "NUL", ".hidden", "a\\b", ""]:
+            with self.assertRaises(ValueError):
+                assets.register(self.root, name, self.image)
+        with self.assertRaises(ValueError):
+            assets.register(self.root, "ember", self.image, region=[0,.5,1,.2])
+        self.assertEqual(assets.list_all(self.root), [])

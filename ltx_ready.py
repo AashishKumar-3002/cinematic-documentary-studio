@@ -474,7 +474,7 @@ def render_prompt(args, report, folder):
 
 
 def main():
-    if sys.argv[1:2] in (["keyframe"],):
+    if sys.argv[1:2] in (["keyframe"], ["character"]):
         status = bootstrap(sys.argv[1])
         if status is not None:
             return status
@@ -484,13 +484,15 @@ def main():
         from tools.video_maintenance import run
         return run(sys.argv[1:], BASE, ROOT)
     parser = argparse.ArgumentParser(description=__doc__,
-        epilog="See also video.py keyframe --help, models and cleanup")
+        epilog="See also video.py keyframe --help, character, models and cleanup")
     data = catalog.load()
     parser.add_argument("action", choices=["setup", "check", "install", "benchmark", "generate", "auto", "catalog"])
     parser.add_argument("--role", choices=list(data["roles"]), default=catalog.DEFAULT_ROLE)
     parser.add_argument("--bits", type=int, choices=(4, 8, 16), default=0, help="Require this transformer weight format")
     parser.add_argument("--engine", choices=("mlx", "nf4", "av"), help="Install an optional renderer with setup")
-    parser.add_argument("--image", type=Path, help="First frame for image-to-video")
+    reference = parser.add_mutually_exclusive_group()
+    reference.add_argument("--image", type=Path, help="First frame for image-to-video")
+    reference.add_argument("--character", help="ID registered with video.py character add")
     parser.add_argument("--online", action="store_true", help="Query public Hub metadata and write a proposed lock in the report")
     parser.add_argument("--package", choices=("distilled", "full"),
                         help="Native MLX installation only. Defaults to distilled. Full adds optional weights.")
@@ -524,6 +526,17 @@ def main():
         parser.error("--online requires catalog")
     if args.engine and args.action != "setup":
         parser.error("--engine requires setup")
+    character = None
+    if args.character:
+        from tools import video_characters
+        if not (args.prompt or "").strip():
+            parser.error("--character requires a prompt")
+        try:
+            character, args.image = video_characters.load(ROOT, args.character)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        if character["description"]:
+            args.prompt = character["description"] + ". " + args.prompt
     if args.image:
         args.image = args.image.resolve()
         if not args.image.is_file() or not args.prompt or args.action not in ("generate", "auto"):
@@ -564,6 +577,8 @@ def main():
     os.environ.update(STUDIO_LTX_ROOT=str(ROOT), HF_HUB_DISABLE_TELEMETRY="1")
     folder = Path(tempfile.mkdtemp(prefix="ltx-report-", dir=BASE))
     report = dict(action=args.action, role=args.role, requested_bits=args.bits)
+    if character:
+        report["character"] = character
     try:
         from tools import ltx_pin, local_video_ai
         system = report["hardware"] = ltx_pin.runtime()

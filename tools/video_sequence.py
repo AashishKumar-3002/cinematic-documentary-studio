@@ -80,12 +80,28 @@ def main(ready, argv):
     keyframe.add_argument("--seed", type=int, default=0)
     keyframe.add_argument("--role", choices=("cinematic", "animation", "preview"), default="cinematic")
     runtime_options(keyframe)
+    character = commands.add_parser("character", help="Manage local reference images")
+    actions = character.add_subparsers(dest="action", required=True)
+    add = actions.add_parser("add")
+    add.add_argument("id")
+    add.add_argument("image", type=Path)
+    add.add_argument("--description", default="")
+    add.add_argument("--region", nargs=4, type=float, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"))
+    actions.add_parser("list")
     args = parser.parse_args(argv)
-    if args.wait < 0:
+    if getattr(args, "wait", 0) < 0:
         parser.error("--wait must be nonnegative")
     ready.ROOT.mkdir(parents=True, exist_ok=True)
     os.environ.update(STUDIO_LTX_ROOT=str(ready.ROOT), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
     try:
+        if args.command == "character":
+            from tools import video_characters as assets
+            if args.action == "add":
+                result = assets.register(ready.ROOT, args.id, args.image, args.description, args.region)
+            else:
+                result = assets.list_all(ready.ROOT)
+            print(json.dumps(result, indent=2))
+            return 0
         renderer = Renderer(ready, args.out, args.bits, args.wait)
         path = video_keyframes.create(args.out, video=args.video, at=args.at, prompt=args.prompt,
                                       renderer=renderer, role=args.role, seed=args.seed)
