@@ -1,0 +1,55 @@
+"""Review policy for a single take. Coordinates refer to the uncropped reference."""
+from tools.video_characters import box, identifier
+
+
+def fraction(value):
+    if type(value) not in (int, float) or not 0 <= value <= 1:
+        raise ValueError("Use a fraction from 0 to 1")
+    return value
+
+
+def validate(checks):
+    if not isinstance(checks, dict) or set(checks) - {"regions"}:
+        raise ValueError("Invalid shot checks")
+    regions = checks.get("regions", {})
+    if not isinstance(regions, dict) or len(regions) > 16:
+        raise ValueError("Use up to 16 named regions")
+    for name, spec in regions.items():
+        identifier(name)
+        if not isinstance(spec, dict) or set(spec) - {"box", "travel"}:
+            raise ValueError(f"Invalid region {name}")
+        box(spec.get("box"))
+        if "travel" in spec:
+            fraction(spec["travel"])
+    return checks
+
+
+class Tracks:
+    """Follow the original patches independently. Keep only aggregate evidence."""
+    def __init__(self, checks, initial, flag):
+        self.flag = flag
+        self.runs = {}
+        self.patches = {}
+        self.report = {}
+        for name, spec in checks.get("regions", {}).items():
+            left, top, right, bottom = spec["box"]
+            x, y = round(96*left), round(54*top)
+            template = initial[y:round(54*bottom), x:round(96*right)]
+            self.patches[name] = (template, x, y, x, y, spec.get("travel"))
+            self.report[name] = dict(box=spec["box"], max_travel=0., max_error=0.)
+
+    def sustained(self, event, failed, i):
+        self.runs[event] = self.runs.get(event, 0) + 1 if failed else 0
+        if self.runs[event] >= 3:
+            self.flag(event, i)
+
+    def update(self, rgb, i, track):
+        for name, (patch, x0, y0, x, y, limit) in self.patches.items():
+            error, x, y = track(patch, rgb, x, y, 3)
+            self.patches[name] = patch, x0, y0, x, y, limit
+            travel = max(abs(x-x0)/96, abs(y-y0)/54)
+            row = self.report[name]
+            row["max_travel"] = max(row["max_travel"], round(travel, 4))
+            row["max_error"] = max(row["max_error"], round(error, 2))
+            self.sustained("region_travel:" + name, limit is not None and travel > limit, i)
+            self.sustained("region_drift:" + name, error > 42, i)

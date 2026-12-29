@@ -7,7 +7,7 @@ import subprocess
 
 import numpy as np
 
-from tools import video_reference as ref
+from tools import video_checks, video_reference as ref
 from tools.studio_runtime import find_tool, frame_passthrough
 from tools.video_characters import box
 from tools.video_direction import colour_error, colour_profile
@@ -78,7 +78,7 @@ def fitted_region(path, region, size):
                 for i, value in enumerate(box(region))])
 
 
-def examine(video, *, reference=None, end=None, region=None, direction=None, expected=None, travel=None):
+def examine(video, *, reference=None, end=None, region=None, direction=None, expected=None, travel=None, checks=None):
     """Report signal-level failures. Review the original video for performance and intent."""
     direction = direction or {}
     info = json.loads(subprocess.check_output([find_tool("ffprobe"), "-v", "error", "-select_streams", "v:0",
@@ -91,6 +91,11 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
     if fps <= 0 or (expected and (fps != 24 or size != tuple(expected["size"]))):
         raise ValueError("Unexpected shot size or frame rate")
     initial = ref.thumbnail(ref.still(reference, size)) if reference else None
+    checks = video_checks.validate({} if checks is None else checks)
+    if reference and checks.get("regions"):
+        checks = dict(checks, regions={
+            name: dict(spec, box=fitted_region(reference, spec["box"], size))
+            for name, spec in checks["regions"].items()})
     events = {}
     result = dict(size=size, fps=str(fps), events=events, subject_region=region)
     if travel is not None and (region is None or type(travel) not in (float,int) or not 0 <= travel <= 1):
@@ -121,6 +126,9 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
                         flag("first_frame_mismatch", 0)
                 else:
                     initial = first
+                tracks = video_checks.Tracks(checks, initial, flag)
+                if tracks.report:
+                    result["regions"] = tracks.report
                 if profile is None:
                     profile = colour_profile(initial)
                 if region is not None:
@@ -159,6 +167,7 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
                 drift = drift + 1 if distance > 42 else 0
                 if drift >= 3:
                     flag("subject_drift", i)
+            tracks.update(rgb, i, track)
             previous = rgb
     if count < 2 or (expected and count != expected["frames"]):
         raise ValueError(f"Unexpected frame count {count}")

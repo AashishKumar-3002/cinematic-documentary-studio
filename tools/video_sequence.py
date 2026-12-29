@@ -118,6 +118,8 @@ def main(ready, argv):
     sequence.add_argument("--review-only", action="store_true",
                           help="Finish interrupted reviews without benchmarking, rendering or retrying")
     sequence.add_argument("--dry-run", action="store_true", help="Validate inputs and print resolved directions")
+    for command in (review, sequence):
+        command.add_argument("--checks", type=Path, help="JSON review policy with named regions")
     runtime_options(sequence)
     args = parser.parse_args(argv)
     if getattr(args, "wait", 0) < 0:
@@ -125,11 +127,15 @@ def main(ready, argv):
     ready.ROOT.mkdir(parents=True, exist_ok=True)
     os.environ.update(STUDIO_LTX_ROOT=str(ready.ROOT), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
     try:
+        checks = {}
+        if getattr(args, "checks", None):
+            from tools.video_batch import read
+            checks = read(args.checks)
         if args.command == "review":
             from tools.video_continuity import examine
             direction = video_direction.prepare("review", camera=args.camera, look=args.look)
             result = examine(args.video, reference=args.image, end=args.end_image,
-                             region=args.region, direction=direction, travel=args.travel)
+                             region=args.region, direction=direction, travel=args.travel, checks=checks)
             print(json.dumps(result, indent=2))
             return 0 if result["passed"] else 2
         if args.command == "character":
@@ -153,7 +159,7 @@ def main(ready, argv):
                 ("image", args.image, None) if args.image else None)
             return run(args.plan, args.out, renderer, ready.ROOT, fallback=source,
                        redo=args.redo, dry_run=args.dry_run, region=args.region, travel=args.travel,
-                       review_only=args.review_only)
+                       review_only=args.review_only, checks=checks)
         if args.style or args.look:
             if not args.prompt:
                 raise ValueError("Style and palette options require a prompt draft")

@@ -8,11 +8,11 @@ from pathlib import Path
 import tempfile
 
 from tools import local_cut, video_characters as assets, video_continuity as continuity
-from tools import video_direction, video_keyframes, video_reference
+from tools import video_checks, video_direction, video_keyframes, video_reference
 from tools.video_registry import linked
 
 OPTIONS = {"image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
-           "camera", "end", "region", "travel", "frames", "seed", "retries"}
+           "camera", "end", "region", "travel", "frames", "seed", "retries", "checks"}
 
 
 def write(path, data):
@@ -63,6 +63,7 @@ class Shot:
     retries: int
     region: list | None
     travel: float | None
+    checks: dict
 
     def describe(self):
         return dict(id=self.name, direction=self.direction, source=self.source, frames=self.frames,
@@ -119,10 +120,11 @@ def prepare(item, parent, root, fallback):
         raise ValueError("travel requires a region and a fraction from 0 to 1")
     direction = video_direction.prepare(prompt, style=item.get("style"), look=files.get("look"),
         pose=item.get("pose"), motion=item.get("motion"), camera=item.get("camera"))
-    return Shot(name, direction, source, files, frames, seed, retries, region, travel)
+    return Shot(name, direction, source, files, frames, seed, retries, region, travel,
+                video_checks.validate(item.get("checks", {})))
 
 
-def parse(plan, root, fallback=None, *, region=None, travel=None):
+def parse(plan, root, fallback=None, *, region=None, travel=None, checks=None):
     plan = plan.resolve()
     data = read(plan)
     defaults = data.get("defaults", {})
@@ -130,6 +132,8 @@ def parse(plan, root, fallback=None, *, region=None, travel=None):
             or not isinstance(defaults,dict) or set(defaults) - OPTIONS
             or not isinstance(data.get("shots"),list) or not data["shots"]):
         raise ValueError("Use a version 1 sequence with defaults and a nonempty shots array")
+    if checks:
+        defaults["checks"] = checks
     if region is not None:
         defaults["region"] = region
     if travel is not None:
@@ -232,14 +236,18 @@ def render_shot(shot, out, renderer, redo, review_only=False):
     cache = directory(directory(out / shot.name) / fingerprint(evidence))
     if not review_only:
         write(cache / "inputs.json", evidence)
+    # Review policies can change independently of the generation fingerprint.
     previous = selection(cache)
+    stale = previous and previous.get("checks", {}) != shot.checks
+    if stale:
+        previous = None
     attempts = []
 
     def success(record, status):
         return dict(status=status, video=(cache/record["video"]).relative_to(out).as_posix(),
                     seed=record["seed"], sha256=record["sha256"], attempts=attempts)
 
-    if previous and not redo:
+    if previous and not redo and not review_only:
         return success(previous, "reused")
     # The previous CLI already wrote generation.json before starting review.
     # Its input fingerprint includes the reference, direction and pinned model.
@@ -249,7 +257,7 @@ def render_shot(shot, out, renderer, redo, review_only=False):
     pending = None
     if prior and not redo:
         latest = prior[number-1]
-        if review_only or not (latest / "review.json").exists():
+        if review_only or stale or not (latest / "review.json").exists():
             pending = pending_video(latest, shot, pins["image-to-video"],
                                     (shot.seed + number - 1) % (2**31))
     if review_only and not pending:
@@ -272,13 +280,13 @@ def render_shot(shot, out, renderer, redo, review_only=False):
             review = dict(passed=False, events={"low_motion": dict(first_frame=0, count=1)})
         else:
             review = continuity.examine(path, reference=ref, end=shot.files.get("end"),
-                       region=region, travel=shot.travel, direction=shot.direction,
+                       region=region, travel=shot.travel, direction=shot.direction, checks=shot.checks,
                        expected=dict(size=size, frames=shot.frames))
         write(trial / "review.json", review)
         attempts.append(dict(seed=seed, events=list(review["events"]),
                              review=(trial/"review.json").relative_to(out).as_posix()))
         if review["passed"]:
-            record = dict(seed=seed, review=review, sha256=assets.digest(path),
+            record = dict(seed=seed, checks=shot.checks, review=review, sha256=assets.digest(path),
                           video=path.relative_to(cache).as_posix())
             write(cache / "selected.json", record)
             return success(record, "accepted")
@@ -289,12 +297,12 @@ def render_shot(shot, out, renderer, redo, review_only=False):
 
 
 def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, region=None, travel=None,
-        review_only=False):
-    shots = parse(plan, root, fallback, region=region, travel=travel)
+        review_only=False, checks=None):
+    shots = parse(plan, root, fallback, region=region, travel=travel, checks=checks)
     if set(redo) - shots.keys():
         raise ValueError("Unknown --redo shot")
     if dry_run:
-        print(json.dumps([dict(**s.describe(), retries=s.retries) for s in shots.values()], indent=2))
+        print(json.dumps([dict(**s.describe(), retries=s.retries, checks=s.checks) for s in shots.values()], indent=2))
         return 0
     if review_only and not (out / "sequence.json").is_file():
         raise ValueError("Use an existing sequence directory with --review-only")
