@@ -19,6 +19,8 @@ def choose(shot, pin):
         if not supported:
             raise ValueError("This pinned renderer does not support a final image")
         return "end" if "end" in shot.files else "hold"
+    if "video" in getattr(shot, "source", {}).get("guidance", {}):
+        return "first"
     if (shot.anchors == "auto" and supported and shot.direction.get("camera") == "locked"
             and (shot.checks.get("pose") or shot.travel == 0)):
         return "hold"
@@ -108,7 +110,7 @@ def retry(shot, pin, previous, events):
     cues = result["corrections"]
     if not events:
         return previous.copy()
-    if shot.anchors != "auto" or "end" in shot.files or pin.get("backend") not in DUAL:
+    if "guidance" in getattr(shot, "source", {}) or shot.anchors != "auto" or "end" in shot.files or pin.get("backend") not in DUAL:
         return result
     if "motion" in cues or any(e.startswith("stuck_region:") for e in events):
         # Back off one level before changing a frozen take's seed.

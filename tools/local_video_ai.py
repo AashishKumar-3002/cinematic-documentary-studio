@@ -132,7 +132,8 @@ def inputs(take):
     check("guide" not in take or not {"first", "last"} & take.keys(), "Use a guide or still keyframes.")
     paths = [take[k] for k in ("first", "last", "guide") if k in take]
     check(all(filled(p) for p in paths), "Missing condition path.")
-    return paths
+    from tools import video_guidance
+    return list(dict.fromkeys(paths + video_guidance.paths(take)))
 
 
 def schedule(count, chunk):
@@ -244,8 +245,8 @@ def infer(take, info, folder, temp, size, count, fps, low_memory):
     from PIL import Image, ImageOps
     from diffusers.pipelines.ltx.pipeline_ltx_condition import LTXVideoCondition
 
-    def still(key):
-        with Image.open(local_cut.inside(folder, take[key])) as source:
+    def still(path):
+        with Image.open(local_cut.inside(folder, path)) as source:
             return ImageOps.fit(source.convert("RGB"), tuple(size))
 
     entry = video_catalog.entry(info["name"])
@@ -262,15 +263,19 @@ def infer(take, info, folder, temp, size, count, fps, low_memory):
         conditions = []
         if previous is not None or "first" in take:
             conditions.append(
-                LTXVideoCondition(image=previous if previous is not None else still("first"), frame_index=0)
+                LTXVideoCondition(image=previous if previous is not None else still(take["first"]), frame_index=0)
             )
         hold = take.get("hold_frame")
         # Only the preceding chunk owns an overlap frame. The next chunk
         # already conditions on its decoded predecessor at index zero.
         if hold is not None and start < hold < stop:
-            conditions.append(LTXVideoCondition(image=still("first"), frame_index=hold-start))
+            conditions.append(LTXVideoCondition(image=still(take["first"]), frame_index=hold-start))
+        for key in take.get("keyframes", []):
+            if start < key["frame"] < stop:
+                conditions.append(LTXVideoCondition(image=still(key["image"]), frame_index=key["frame"]-start,
+                                                     strength=key["strength"]))
         if stop == count and "last" in take:
-            conditions.append(LTXVideoCondition(image=still("last"), frame_index=n - 1))
+            conditions.append(LTXVideoCondition(image=still(take["last"]), frame_index=n - 1))
         if "guide" in take:
             guide = local_cut.inside(folder, take["guide"])
             local_cut.verify(guide, fps, count)
@@ -349,6 +354,9 @@ def generate(folder, take, work, size, count, fps):
     take, info = resolved_model(take)
     started = time.monotonic()
     backend = info.get("backend","ltx")
+    if "keyframes" in take:
+        check(backend in ("ltx", "mlx-native") and count % 8 == 1 and take["keyframes"][-1]["frame"] < count-1,
+              "Interior guidance requires MLX or LTX and frames strictly inside an 8k+1 shot.")
     if "hold_frame" in take:
         hold = take["hold_frame"]
         check(backend in ("ltx", "mlx-native") and "first" in take and "last" in take

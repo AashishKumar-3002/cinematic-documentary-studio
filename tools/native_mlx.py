@@ -123,12 +123,13 @@ def render(directory, model, take, folder, work, size, count, fps):
     args = [cli, "generate", "--model", str(directory.resolve()), "--distilled", "--low-ram",
             "--prompt", take["prompt"], "-H", str(size[1]), "-W", str(size[0]), "-f", str(count),
             "--frame-rate", str(int(fps)), "--seed", str(take.get("seed", 0)), "-o", str(target)]
-    anchors = [("first", 0), ("last", count - 1)]
+    anchors = [(0, take.get("first"), 1.0), (count-1, take.get("last"), 1.0)]
     if "hold_frame" in take:
-        anchors.insert(1, ("first", take["hold_frame"]))
-    for key, index in anchors:
-        if key in take:
-            args.extend(["--image", str(local_cut.inside(folder, take[key]).resolve()), str(index), "1.0"])
+        anchors.append((take["hold_frame"], take["first"], 1.0))
+    anchors.extend((k["frame"], k["image"], k["strength"]) for k in take.get("keyframes", []))
+    for index, image, strength in sorted(anchors):
+        if image:
+            args.extend(["--image", str(local_cut.inside(folder, image).resolve()), str(index), str(strength)])
     env = {k:v for k,v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "HF_TOKEN")}
     env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
     subprocess.run(args, env=env, cwd=work, check=True, timeout=7200)

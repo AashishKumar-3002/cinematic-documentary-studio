@@ -49,7 +49,8 @@ class Renderer:
         self.pins[role] = pin
         return pin
 
-    def draw(self, folder, role, prompt, *, seed, reference=None, frames=None, end=None, hold_frame=None):
+    def draw(self, folder, role, prompt, *, seed, reference=None, frames=None, end=None, hold_frame=None,
+             guidance=None):
         if self.review_only:
             raise ValueError("Review only cannot generate a missing draft or shot")
         pin = self.pin(role)
@@ -66,6 +67,9 @@ class Renderer:
         if end:
             video_reference.still(end, pin["size"]).save(folder / "end.png")
             take["last"] = "end.png"
+        if guidance is not None:
+            from tools import video_guidance
+            take["keyframes"] = video_guidance.prepare(*guidance, folder, frames, pin["size"])
         job = folder / "job.json"
         job.write_text(json.dumps(dict(size=pin["size"], fps="24", frames=frames or pin["frames"],
                                        take=take), indent=2), encoding="utf8")

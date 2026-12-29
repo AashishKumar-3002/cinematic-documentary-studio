@@ -476,6 +476,40 @@ class ResumeReview(Files):
         self.original = next(self.out.glob("one/*/attempt-*/work/render/generated.mp4"))
         self.assertEqual(self.inference.call_count, 1)
 
+    def test_guidance_receipt_and_tamper(self):
+        self.pin["backend"] = "mlx-native"
+        self.video = movie(self.root/"guide.mp4", [picture(10+i*3) for i in range(25)])
+        item = dict(id="guide", image=self.image.name, frames=25, prompt="moving",
+                    guidance=dict(video="guide.mp4", strength=.45))
+        self.plan.write_text(json.dumps(dict(version=1, shots=[item])))
+        with patch("tools.video_continuity.examine", return_value=dict(passed=True, events={})):
+            self.assertEqual(self.run_cli(), 0)
+            work, take = self.inference.call_args.args[:2]
+            self.assertEqual([k["frame"] for k in take["keyframes"]], [8, 16])
+            guide = work / "guide-000016.png"
+            self.assertEqual(ref.still(guide).tobytes(), ref.frame(self.video, 16/24).tobytes())
+            self.assertEqual(self.run_cli("--review-only"), 0)
+            guide.write_bytes(b"modified")
+            self.assertEqual(self.run_cli("--review-only"), 1)
+            self.assertEqual(self.inference.call_count, 2)
+
+    def test_guidance_hold_and_unsupported_pin(self):
+        self.video = movie(self.root/"hold.mp4", [picture(10+i//3) for i in range(49)])
+        item = dict(id="hold", image=self.image.name, frames=49, prompt="moving", anchors="hold",
+                    camera="locked", guidance=dict(every=16, strength=.4))
+        self.plan.write_text(json.dumps(dict(version=1, shots=[item])))
+        self.pin["backend"] = "wan"
+        self.assertEqual(self.run_cli(), 1)
+        self.assertEqual(self.inference.call_count, 1)
+        self.pin["backend"] = "ltx"
+        with patch("tools.video_continuity.examine", return_value=dict(passed=True, events={})):
+            self.assertEqual(self.run_cli(), 0)
+            take = self.inference.call_args.args[1]
+            self.assertEqual(take["keyframes"], [dict(frame=i, image="reference.png", strength=.4)
+                                                 for i in (16, 32)])
+            self.assertEqual(self.run_cli("--review-only"), 0)
+            self.assertEqual(self.inference.call_count, 2)
+
     def test_anchored_retry_receipt_and_replay(self):
         self.pin["backend"] = "mlx-native"
         self.video = movie(self.root/"retry.mp4", [picture(10+i//3) for i in range(17)])
