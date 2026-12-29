@@ -474,11 +474,17 @@ def render_prompt(args, report, folder):
 
 
 def main():
+    if sys.argv[1:2] in (["keyframe"],):
+        status = bootstrap(sys.argv[1])
+        if status is not None:
+            return status
+        from tools import video_sequence
+        return video_sequence.main(sys.modules[__name__], sys.argv[1:])
     if sys.argv[1:2] in (["models"], ["cleanup"]):
         from tools.video_maintenance import run
         return run(sys.argv[1:], BASE, ROOT)
     parser = argparse.ArgumentParser(description=__doc__,
-        epilog="Local maintenance: video.py models or video.py cleanup --help")
+        epilog="See also video.py keyframe --help, models and cleanup")
     data = catalog.load()
     parser.add_argument("action", choices=["setup", "check", "install", "benchmark", "generate", "auto", "catalog"])
     parser.add_argument("--role", choices=list(data["roles"]), default=catalog.DEFAULT_ROLE)

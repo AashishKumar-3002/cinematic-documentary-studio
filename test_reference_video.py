@@ -57,3 +57,25 @@ class Reference(Files):
         ltx_pin.save(self.root, row, receipt, system)
         with patch.object(ltx_pin, "runtime", return_value=system):
             self.assertEqual(ltx_pin.resolve(self.root, dict(role=role))[1], "test-sha")
+
+
+class Keyframes(Files):
+    def test_selection_and_manual_time(self):
+        from tools.video_keyframes import create
+        clip = movie(self.root/"input.mp4", [Image.new("RGB",(160,96))]*6 + [picture()]*18)
+        chosen = create(self.root/"best", video=clip)
+        self.assertGreater(ref.thumbnail(ref.still(chosen)).std(), 10)
+        manual = create(self.root/"manual", video=clip, at=0)
+        self.assertLess(ref.thumbnail(ref.still(manual)).std(), 2)
+        with self.assertRaises(FileExistsError):
+            create(self.root/"manual", video=clip)
+        with self.assertRaises(ValueError):
+            create(self.root/"bad", video=clip, at=-1)
+
+    def test_prompt_draft(self):
+        from tools.video_keyframes import create
+        from unittest.mock import Mock
+        renderer = Mock()
+        renderer.draw.return_value = movie(self.root/"new.mp4", [picture()]*9)
+        self.assertTrue(create(self.root/"art", prompt="a square", renderer=renderer).is_file())
+        renderer.draw.assert_called_once_with(self.root/"art/draft", "cinematic", "a square", seed=0)

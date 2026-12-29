@@ -1,0 +1,99 @@
+"""Local reference workflows. Run through video.py so all adapters use the same environment."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+from tools import ltx_pin, local_video_ai, video_catalog, video_keyframes, video_reference
+from tools.ltx_resources import MemoryDeferred
+
+
+class Renderer:
+    """Resolve per-role pins, benchmarking installed candidates only when needed."""
+    def __init__(self, ready, folder, bits, wait):
+        self.ready = ready
+        self.folder = folder
+        self.bits = bits
+        self.wait = wait
+        self.pins = {}
+
+    def deadline(self):
+        return time.monotonic() + self.wait if self.wait else None
+
+    def pin(self, role):
+        if role in self.pins:
+            return self.pins[role]
+        root = self.ready.ROOT
+        try:
+            ltx_pin.resolve(root, dict(role=role, bits=self.bits))
+        except (ValueError, OSError, KeyError):
+            import psutil
+            system = ltx_pin.runtime()
+            hardware = dict(system, ram_mib=psutil.virtual_memory().total >> 20)
+            ranked = video_catalog.rank(video_catalog.load(), hardware, role, self.bits)
+            self.folder.mkdir(parents=True, exist_ok=True)
+            trial = Path(tempfile.mkdtemp(dir=self.folder, prefix="benchmark-" + role + "-"))
+            report = dict(role=role, recommendations=ranked, hardware=system)
+            try:
+                self.ready.auto(report, trial, False, True, self.deadline(), role, self.bits)
+            finally:
+                (trial / "report.json").write_text(json.dumps(report, indent=2), encoding="utf8")
+        pin = json.loads(ltx_pin.pin_path(root, role=role).read_text(encoding="utf8"))
+        self.pins[role] = pin
+        return pin
+
+    def draw(self, folder, role, prompt, *, seed, reference=None, frames=None):
+        pin = self.pin(role)
+        row = self.ready.execution_probe(pin["model"], "generate", pin["size"] == [256,160],
+                                         self.deadline())
+        self.ready.require_ready(row)
+        folder.mkdir(parents=True, exist_ok=False)
+        take = dict(route="ltx", role=role, prompt=prompt, seed=seed, bits=pin["bits"])
+        if reference:
+            video_reference.still(reference, pin["size"]).save(folder / "reference.png")
+            take["first"] = "reference.png"
+        job = folder / "job.json"
+        job.write_text(json.dumps(dict(size=pin["size"], fps="24", frames=frames or pin["frames"],
+                                       take=take), indent=2), encoding="utf8")
+        result = local_video_ai.standalone(job, folder / "render")
+        return Path(result["video"])
+
+
+def runtime_options(parser):
+    parser.add_argument("--bits", type=int, choices=(4, 8, 16), default=0)
+    parser.add_argument("--wait", type=int, default=0, metavar="SECONDS")
+    parser.add_argument("--out", type=Path, required=True)
+
+
+def main(ready, argv):
+    parser = argparse.ArgumentParser(prog="video.py")
+    commands = parser.add_subparsers(dest="command", required=True)
+    keyframe = commands.add_parser("keyframe", help="Create a PNG from a video or local text-to-video draft")
+    source = keyframe.add_mutually_exclusive_group(required=True)
+    source.add_argument("--video", type=Path)
+    source.add_argument("--prompt")
+    keyframe.add_argument("--at", type=float, help="Use this exact time in seconds instead of ranking frames")
+    keyframe.add_argument("--seed", type=int, default=0)
+    keyframe.add_argument("--role", choices=("cinematic", "animation", "preview"), default="cinematic")
+    runtime_options(keyframe)
+    args = parser.parse_args(argv)
+    if args.wait < 0:
+        parser.error("--wait must be nonnegative")
+    ready.ROOT.mkdir(parents=True, exist_ok=True)
+    os.environ.update(STUDIO_LTX_ROOT=str(ready.ROOT), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+    try:
+        renderer = Renderer(ready, args.out, args.bits, args.wait)
+        path = video_keyframes.create(args.out, video=args.video, at=args.at, prompt=args.prompt,
+                                      renderer=renderer, role=args.role, seed=args.seed)
+        print(path.resolve())
+        return 0
+    except MemoryDeferred as exc:
+        print(exc, file=sys.stderr)
+        return 75
+    except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
