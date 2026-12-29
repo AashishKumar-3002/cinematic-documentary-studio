@@ -26,15 +26,20 @@ def chain(base, old, scale, face, wind, fps, hair):
     for step in range(steps):
         tip = [x + (y-x)*(step+1)/steps for x,y in zip(start, anchor)]
         new = [tip]
+        angle = 0.
         for i in range(1, links+1):
             acc = (-face*(360 + wind*(800 if hair else 1200)), 540)
-            raw = [a + (a-b)*math.exp(-5*dt) + g*scale*dt*dt
+            raw = [a + (a-b)*math.exp(-14*dt) + g*scale*dt*dt
                    for a,b,g in zip(points[i], prior[i], acc)]
             delta = [x-y for x,y in zip(raw, new[-1])]
-            d = math.hypot(*delta)
-            if d < 1e-8:
-                delta, d = [-face, 0], 1
-            new.append([x + v*length/d for x,v in zip(new[-1],delta)])
+            # Bound curvature in the actor's local frame. A tight turn of
+            # the root must not fold the free end back through the neck.
+            desired = math.atan2(delta[1], -face*delta[0])
+            bend = .95 if i == 1 else .24
+            angle += max(-bend, min(bend, desired-angle))
+            angle = max(-1.25,min(1.42,angle))
+            new.append([new[-1][0]-face*length*math.cos(angle),
+                        new[-1][1]+length*math.sin(angle)])
         prior, points = points, new
     return points, prior
 

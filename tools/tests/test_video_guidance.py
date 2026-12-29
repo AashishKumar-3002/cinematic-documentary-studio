@@ -35,3 +35,29 @@ class Guides(unittest.TestCase):
             args = run.call_args.args[0]
             self.assertEqual([args[i+2:i+4] for i,x in enumerate(args) if x=="--image"],
                              [["0","1.0"],["16","0.4"],["32","0.4"],["48","1.0"]])
+
+    def test_diffusers_owns_overlap_once(self):
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        import numpy as np
+        from PIL import Image
+        from tools import local_video_ai as ai
+
+        modules = {mod:MagicMock(__version__="fixture") for mod in ("torch", "diffusers", "transformers")}
+        modules["diffusers.pipelines.ltx.pipeline_ltx_condition"] = SimpleNamespace(LTXVideoCondition=dict)
+        calls = []
+
+        def model(**kwargs):
+            calls.append([(k["frame_index"], k.get("strength")) for k in kwargs["conditions"]])
+            return SimpleNamespace(frames=[np.zeros((17,64,64,3))])
+
+        with TemporaryDirectory() as tmp, patch.dict(sys.modules, modules):
+            folder = Path(tmp).resolve()
+            Image.new("RGB",(64,64)).save(folder/"reference.png")
+            take = dict(first="reference.png", last="reference.png", prompt="reach",
+                        chunk=17, keyframes=guides.schedule({},33))
+            with patch.object(ai, "load_model", return_value=(model,"cpu")), patch.object(ai.video_catalog,"entry",return_value=None):
+                ai.infer(take, {"name":"fixture"}, folder, folder, [64,64], 33, 24, False)
+            self.assertEqual(calls, [[(0,None),(8,.4),(16,.4)],[(0,None),(8,.4),(16,None)]])
+            self.assertEqual(len(list(folder.glob("0*.png"))),33)

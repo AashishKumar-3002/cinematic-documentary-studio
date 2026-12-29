@@ -250,7 +250,7 @@ def solve(scene, cast, n, voices=None, *, fps=24):
             validate_keys([[0, *offset]], n, 2, "offset")
             blend = grip.get("blend", 6)
             check(type(blend) is int and blend >= 0, "Invalid approach time.")
-            for t in range(max(0, a - blend + 1), min(n, b + blend) if blend else b + 1):
+            for t in range(max(0, a - max(1, blend) + 1), min(n, b + blend) if blend else b + 1):
                 check((name, hand, t) not in occupied, f"Conflicting grips for {name} at frame {t}.")
                 occupied.add((name, hand, t))
                 k = min(b, max(t, a))
