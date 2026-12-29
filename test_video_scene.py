@@ -89,3 +89,47 @@ class Scene(Files):
         with self.assertRaisesRegex(ValueError,"12 frames"):
             self.execute()
         self.engine.draw.assert_called_once()
+
+    def test_master_overlap_cut_and_immutable_destination(self):
+        from tools.video_assembly import assemble
+        from tools.local_cut import verify
+        self.shots.append(dict(id="cut",clip=self.a.name,prompt="angle"))
+        self.footage()
+        dest = self.root/"edit"
+        self.assertEqual(assemble(self.out,dest),0)
+        verify(dest/"master.mp4",24,26)
+        timeline = batch.read(dest/"timeline.json")
+        self.assertEqual([r["start"] for r in timeline["shots"]],[0,9,17])
+        self.assertEqual(len(timeline["joins"]),1)
+        with self.assertRaisesRegex(ValueError,"new folder"):
+            assemble(self.out,dest)
+
+    def test_no_publication_on_change(self):
+        from tools.video_assembly import assemble
+        self.footage()
+        report = self.report()
+        dest = self.root/"failed"
+        report["status"] = "needs_review"
+        batch.write(self.out/"sequence.json",report)
+        with self.assertRaisesRegex(ValueError,"passing"):
+            assemble(self.out,dest)
+        report["status"] = "passed"
+        batch.write(self.out/"sequence.json",report)
+        (self.out/report["shots"]["two"]["video"]).write_bytes(b"tampered")
+        with self.assertRaisesRegex(ValueError,"selection"):
+            assemble(self.out,dest)
+        self.assertFalse(dest.exists())
+
+    def test_audio_alignment_after_silent_shot(self):
+        from tools.local_cut import run, verify
+        sound = self.root/"sound.mp4"
+        run("ffmpeg","-i",self.b,"-f","lavfi","-i","anoisesrc=d=0.375:r=48000:a=0.1",
+            "-c:v","copy","-c:a","aac",sound)
+        self.b = sound
+        self.footage()
+        dest = self.root/"mix"
+        subprocess.run([sys.executable,"video.py","assemble",self.out,"--out",dest],check=True)
+        verify(dest/"master.mp4",24,17,sound=True)
+        pcm = run("ffmpeg","-i",dest/"master.mp4","-map","0:a","-ac","1","-f","s16le","-")
+        self.assertFalse(any(pcm[:32000]))
+        self.assertTrue(any(pcm[38000:60000]))
