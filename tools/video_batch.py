@@ -12,7 +12,7 @@ from tools import video_semantics, video_checks, video_direction, video_keyframe
 from tools.video_registry import linked
 
 OPTIONS = {"image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
-           "camera", "end", "region", "travel", "frames", "seed", "retries", "checks", "takes"}
+           "camera", "end", "region", "travel", "frames", "seed", "retries", "checks", "takes", "continuity"}
 
 
 def write(path, data):
@@ -65,6 +65,7 @@ class Shot:
     travel: float | None
     checks: dict
     takes: int
+    continuity: dict | None
 
     def describe(self):
         return dict(id=self.name, direction=self.direction, source=self.source, frames=self.frames,
@@ -124,8 +125,9 @@ def prepare(item, parent, root, fallback):
         raise ValueError("travel requires a region and a fraction from 0 to 1")
     direction = video_direction.prepare(prompt, style=item.get("style"), look=files.get("look"),
         pose=item.get("pose"), motion=item.get("motion"), camera=item.get("camera"))
-    return Shot(name, direction, source, files, frames, seed, retries, region, travel,
-                video_checks.validate(item.get("checks", {})), takes)
+    checks = video_checks.validate(item.get("checks", {}))
+    group = video_checks.continuity_policy(item["continuity"], checks) if "continuity" in item else None
+    return Shot(name, direction, source, files, frames, seed, retries, region, travel, checks, takes, group)
 
 
 def parse(plan, root, fallback=None, *, region=None, travel=None, checks=None, takes=None):
@@ -145,12 +147,18 @@ def parse(plan, root, fallback=None, *, region=None, travel=None, checks=None, t
     if travel is not None:
         defaults["travel"] = travel
     shots = {}
+    groups = {}
     for item in data["shots"]:
         if not isinstance(item, dict):
             raise ValueError("Each shot must be a JSON object")
         shot = prepare({**defaults, **item}, plan.parent, root, fallback)
         if shot.name in shots:
             raise ValueError(f"Duplicate shot {shot.name}")
+        if shot.continuity:
+            key = shot.continuity["group"]
+            names = shot.continuity["regions"]
+            if groups.setdefault(key, names) != names:
+                raise ValueError(f"Use matching region names in continuity group {key}")
         shots[shot.name] = shot
     return shots
 
@@ -226,7 +234,7 @@ def pending_video(trial, shot, pin, seed):
     return video
 
 
-def render_shot(shot, out, renderer, redo, review_only=False, vision=None):
+def render_shot(shot, out, renderer, redo, review_only=False, vision=None, anchor=None):
     pins = {"image-to-video": renderer.pin("image-to-video")}
     if "keyframe" in shot.source:
         pins["cinematic"] = renderer.pin("cinematic")
@@ -236,6 +244,9 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None):
     ref = reference(shot, out, renderer, pins, review_only)
     size = pins["image-to-video"]["size"]
     region = continuity.fitted_region(ref, shot.region, size) if shot.region else None
+    # Catch a region cropped off the reference before paying for a take.
+    for spec in shot.checks.get("regions", {}).values():
+        continuity.fitted_region(ref, spec["box"], size)
     evidence = dict(version=1, shot=shot.describe(), reference=assets.digest(ref), pins=pins)
     if review_only and not (out / shot.name / fingerprint(evidence) / "inputs.json").is_file():
         raise ValueError(f"No matching inputs for {shot.name}. Use the original plan, source and options.")
@@ -244,15 +255,19 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None):
         write(cache / "inputs.json", evidence)
     # Review policies can change independently of the generation fingerprint.
     policy = dict(checks=shot.checks, vision=vision)
+    if shot.continuity:
+        policy["continuity"] = dict(shot.continuity, anchor=anchor)
     previous = selection(cache)
-    compatible = previous and all(previous.get(k, {} if k == "checks" else None) == v
-                                  for k, v in policy.items())
+    compatible = (previous and previous.get("checks", {}) == shot.checks
+                  and previous.get("vision") == vision
+                  and previous.get("continuity") == policy.get("continuity"))
     attempts = []
 
     def success(record, status):
         return dict(status=status, video=(cache/record["video"]).relative_to(out).as_posix(),
                     seed=record["seed"], sha256=record["sha256"], attempts=attempts,
-                    score=record.get("score"), passing_takes=record.get("passing_takes", 1))
+                    score=record.get("score"), passing_takes=record.get("passing_takes", 1),
+                    continuity=record["review"].get("continuity"))
 
     if compatible and not redo and not review_only and previous.get("target", 1) >= shot.takes:
         return success(previous, "reused")
@@ -268,9 +283,13 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None):
         else:
             review = continuity.examine(path, reference=ref, end=shot.files.get("end"),
                        region=region, travel=shot.travel, direction=shot.direction, checks=shot.checks,
-                       expected=dict(size=size, frames=shot.frames))
+                       continuity=policy.get("continuity"), expected=dict(size=size, frames=shot.frames))
             if vision:
                 video_semantics.evaluate(path, shot.direction["prompt"], review, vision)
+        if review.get("vision"):
+            print(shot.name, "vision", review["vision"]["verdict"], flush=True)
+        if review["events"]:
+            print(shot.name, "flagged", ", ".join(review["events"]), flush=True)
         score = video_checks.score(review)
         review["score"] = score
         review["policy"] = policy
@@ -341,7 +360,8 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
         raise ValueError("Unknown --redo shot")
     if dry_run:
         print(json.dumps([dict(**s.describe(), retries=s.retries, takes=s.takes,
-                               checks=s.checks, vision=vision) for s in shots.values()], indent=2))
+                               checks=s.checks, vision=vision, continuity=s.continuity)
+                          for s in shots.values()], indent=2))
         return 0
     if review_only and not (out / "sequence.json").is_file():
         raise ValueError("Use an existing sequence directory with --review-only")
@@ -353,9 +373,21 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
         raise ValueError("Use an empty directory or an existing studio sequence")
     report = dict(format="studio-sequence-v1", status="running", shots={})
     write(index, report)
+    anchors = {}
     try:
         for name, shot in shots.items():
-            result = report["shots"][name] = render_shot(shot, out, renderer, name in redo, review_only, vision)
+            group = shot.continuity and shot.continuity["group"]
+            if group in anchors and anchors[group] is None:
+                report["shots"][name] = dict(status="blocked", missing_anchor=group)
+                print(name, "waiting for approved continuity anchor", group, flush=True)
+                write(index, report)
+                continue
+            result = report["shots"][name] = render_shot(
+                shot, out, renderer, name in redo, review_only, vision, anchors.get(group))
+            if group and group not in anchors:
+                anchors[group] = (dict(shot=name, sha256=result["sha256"],
+                                       signature=result["continuity"]["signature"])
+                                  if "video" in result else None)
             write(index, report)
             if "video" in result:
                 print(name, result["status"], out / result["video"], flush=True)

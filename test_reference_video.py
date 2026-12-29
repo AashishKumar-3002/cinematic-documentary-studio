@@ -217,6 +217,42 @@ class Sequence(Files):
             return target
         self.renderer.draw.side_effect = draw
 
+    def setup_group(self):
+        self.plan_data["defaults"].update(
+            checks=dict(regions=dict(costume=dict(box=[.05,.10,.37,.90]))),
+            continuity=dict(group="lead", regions=["costume"], max_error=28))
+        picture(colour="lime").save(self.root/"green.png")
+        self.green = movie(self.root/"green.mp4", [picture(10+i, "lime") for i in range(9)])
+
+    def test_cross_shot_change_and_cache(self):
+        self.setup_group()
+        self.outputs(self.good, self.good)
+        self.assertEqual(self.execute(), 0)
+        self.assertEqual(self.report()["two"]["continuity"]["anchor"], "one")
+        self.assertEqual(self.execute(), 0)
+        self.assertEqual(self.renderer.draw.call_count, 2)
+        # Both takes match their own reference, but the anchor changes costume.
+        self.plan_data["shots"][0]["image"] = "green.png"
+        self.outputs(self.green, self.good, self.good)
+        self.assertEqual(self.execute(), 2)
+        self.assertEqual(self.report()["one"]["status"], "accepted")
+        for attempt in self.report()["two"]["attempts"]:
+            self.assertEqual(attempt["events"], ["continuity_drift:costume"])
+
+    def test_missing_anchor_blocks_only_its_group(self):
+        self.setup_group()
+        self.outputs(self.bad, self.bad)
+        self.assertEqual(self.execute(), 2)
+        self.assertEqual(self.report()["two"]["status"], "blocked")
+        self.assertEqual(self.renderer.draw.call_count, 2)
+
+    def test_group_validation_before_render(self):
+        self.setup_group()
+        self.plan_data["shots"][1]["continuity"] = dict(group="lead", regions=["unknown"])
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.renderer.pin.assert_not_called()
+
     def test_best_passing_take_and_budget(self):
         self.plan_data["shots"] = [dict(id="one", prompt="test", takes=2)]
         self.outputs(self.good, self.bad, self.good)

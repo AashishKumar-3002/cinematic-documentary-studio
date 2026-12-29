@@ -88,6 +88,7 @@ def score(review):
         return None
     errors = [review.get("max_subject_error") or 0]
     errors.extend(r["max_error"] for r in review.get("regions", {}).values())
+    errors.extend(review.get("continuity", {}).get("max_error", {}).values())
     anchors = [review[k]["mean_rgb_error"] for k in ("conditioning", "end_conditioning")
                if k in review]
     pose = max((row["max_change"] for row in review.get("pose", {}).values()), default=0)
@@ -99,3 +100,49 @@ def score(review):
         vision={"revise": 20., "uncertain": 5.}.get(review.get("vision", {}).get("verdict"), 0.))
     return dict(total=round(100 - sum(penalties.values()), 3),
                 penalties={key: round(value, 3) for key, value in penalties.items()})
+
+
+def continuity_policy(spec, checks):
+    if not isinstance(spec, dict) or set(spec) - {"group", "regions", "max_error"}:
+        raise ValueError("Invalid continuity settings")
+    group = identifier(spec.get("group"))
+    regions = spec.get("regions")
+    if (not isinstance(regions, list) or not regions or
+            any(identifier(name) not in checks.get("regions", {}) for name in regions)
+            or len(set(regions)) != len(regions)):
+        raise ValueError("Continuity requires distinct tracked regions in this shot")
+    limit = spec.get("max_error", 32)
+    if type(limit) not in (int, float) or not 0 <= limit <= 255:
+        raise ValueError("Use a continuity max_error between 0 and 255")
+    return dict(group=group, regions=sorted(regions), max_error=limit)
+
+
+class Appearance:
+    """Compare aligned colour layouts against one fixed approved take per group."""
+    def __init__(self, policy):
+        self.policy = policy
+        self.anchor = policy["anchor"]
+        self.sums = {}
+        self.count = 0
+        self.errors = {}
+
+    def update(self, rgb, tracks, i):
+        import numpy as np
+        from PIL import Image
+        self.count += 1
+        for name in self.policy["regions"]:
+            patch, _, _, x, y, _ = tracks.patches[name]
+            h, w = patch.shape[:2]
+            image = Image.fromarray(rgb[y:y+h, x:x+w].astype(np.uint8))
+            layout = np.asarray(image.resize((4, 4), Image.Resampling.BOX), dtype=np.float32)
+            self.sums[name] = self.sums.get(name, 0) + layout
+            if self.anchor:
+                error = float(np.abs(layout - self.anchor["signature"][name]).mean())
+                self.errors[name] = max(self.errors.get(name, 0), round(error, 2))
+                tracks.sustained("continuity_drift:" + name, error > self.policy["max_error"], i)
+
+    def report(self):
+        return dict(group=self.policy["group"], anchor=self.anchor and self.anchor["shot"],
+                    max_error=self.errors, limit=self.policy["max_error"],
+                    signature={name: (total/self.count).round(1).tolist()
+                               for name, total in self.sums.items()})

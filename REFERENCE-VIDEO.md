@@ -106,6 +106,71 @@ paths inside the plan directory. CLI fallback paths resolve from the shell.
   Both options can also be supplied as sequence flags. Character add accepts
   `--region` to save a reusable box.
 
+## Review multiple regions and poses
+
+Use the [breeze settings](generation/breeze.review.json) only for the example
+framing with the near wrist on screen left. For other shots, copy the file
+and mark the features in your own starting image. Use normalized left, top,
+right, bottom coordinates. Here is how to review an existing take without
+rendering or changing its selection.
+
+    python3.12 video.py review clip.mp4 --camera locked --checks generation/breeze.review.json
+
+For a sequence, put the same object in `defaults.checks` or a shot's
+`checks`. The CLI supplies defaults. A shot-level object replaces the
+whole default object. Each region needs a box and can have its own
+`travel` limit. Up to 16 regions can be tracked. Pose rules measure how
+far a part moves relative to an anchor, allowing both to move together.
+A limit of 0.08 allows up to 8% of frame width horizontally and 8% of
+height vertically. The third consecutive violation triggers a flag.
+Reports include event names, first flagged frames, peak changes and scores.
+
+The tracker matches small patches on a 96 × 54 grid. Use textured details.
+Occlusion, scale, camera rotation or lighting can confuse it. Boxes are
+manual. These checks cannot establish skeletal accuracy or simulate physics.
+
+## Compare the result with the prompt
+
+    python3.12 video.py review clip.mp4 --prompt "Hold both hands still as the scarf moves" --vision advisory
+
+For sequences, append `--vision advisory` or `--vision required` to use
+the full prompt including camera, pose and action. Without the flag the
+reviewer makes no Ollama requests. With it, Studio queries the local
+Ollama service on 127.0.0.1 and checks for eligible installed vision
+models. Set STUDIO_VISION_MODEL to an exact discovered name to restrict
+selection. Studio never pulls a model for review. It submits five evenly
+spaced frames and up to two flagged samples, with their original indices.
+
+Advisory verdicts influence ranking and allow manual review. Unavailable
+models are reported. Required mode stops before rendering if no model is
+eligible. It accepts only a pass. A revise verdict can trigger a retry.
+Uncertain evidence stops further seeds for that shot. Verify fine detail
+and brief events such as blinks manually, as samples can miss them.
+
+## Select takes and keep continuity across shots
+
+    python3.12 video.py sequence plan.json --out output/film --takes 2
+    python3.12 video.py sequence generation/continuity.example.json --video input.mp4 --at 1.6 --out output/continuity --dry-run
+
+Use `takes` (1–16, default 1) to target several passing candidates. With
+two takes and one retry, a fresh shot costs at most three renders. After
+the budget runs out the best available passing take wins. Each passing take
+starts at 100. The report shows deductions for reference error, tracked
+appearance, palette, relative pose and optional vision verdict. Ties favour
+earlier attempts. This score compares takes of the same shot. Failed takes
+never enter the ranking. Use `--redo SHOT` for a fresh pool.
+
+The [two-shot example](generation/continuity.example.json) assigns a
+`continuity.group` and a list of tracked region names. Keep those names
+consistent within the group. Each shot may place its boxes differently.
+The first selected shot supplies a fixed 4 × 4 average colour layout
+per tracked patch. Later shots compare each frame against this anchor.
+Three consecutive mean absolute RGB errors above `max_error` (default
+32 on a 0–255 scale) trigger review. If the first shot fails, dependent
+shots wait for a valid anchor. Changing the anchor rechecks subsequent
+shots. Use separate groups for deliberate lighting or costume changes.
+Similar colours can hide a change of identity.
+
 ## Inspect and retry
 
     python3.12 video.py review clip.mp4 --camera locked --region 0.4 0.15 0.6 0.48 --travel 0.1
@@ -126,8 +191,9 @@ individual shots ready for editing. A failed visual check gets a new seed,
 up to `retries` additional attempts per invocation (default one). Use zero
 for a single attempt. A runtime or memory failure interrupts the run.
 Resume with the same command. Unchanged accepted shots are reused after a
-file hash check. Changing a prompt, asset, pin or review constraint creates
-a separate result. A failed explicit redo retains the prior good selection.
+file hash check. Changing the prompt, asset, pin or original region/travel options creates
+a separate result. Changing named checks, vision settings or continuity
+can reuse verified generation receipts and rescore the existing MP4s. A failed explicit redo retains the prior good selection.
 Exit codes are 0 for success, 2 for a visual review flag or CLI usage error,
 75 for memory deferral and 1 for other handled errors.
 
@@ -142,15 +208,19 @@ the example above:
 
 This mode never benchmarks, renders or retries. It verifies the saved job,
 model, input and MP4 hashes, then reviews the existing take. A passing
-take is selected as usual. A flagged take returns exit code 2 and retains
-the MP4. The durable file is `work/render/generated.mp4` under the attempt,
+take can be selected even after an interrupted review. This mode also
+rechecks already selected and earlier verified attempts. If none pass,
+the sequence returns exit code 2 and keeps the MP4s. The previous
+selection moves to superseded.json. To recheck a completed example with
+additional checks, preserve the original flags and append
+`--checks generation/breeze.review.json --review-only`. The durable file is `work/render/generated.mp4` under the attempt,
 even if the worker originally printed a temporary path. A normal rerun also
 tries to finish an interrupted review before spending another seed. Normal
 runs can generate a replacement if the review flags a take.
 
 ## Offline checks
 
-    python -m unittest test_reference_video test_video_catalog test_ltx_ready test_video_models test_video_registry tools.tests.test_local_video_ai
+    python -m unittest test_video_checks test_reference_video test_video_catalog test_ltx_ready test_video_models test_video_registry tools.tests.test_local_video_ai
 
 The reference tests use generated FFmpeg media and substitute the inference
 step. Validate real model performance on each target machine.

@@ -78,7 +78,8 @@ def fitted_region(path, region, size):
                 for i, value in enumerate(box(region))])
 
 
-def examine(video, *, reference=None, end=None, region=None, direction=None, expected=None, travel=None, checks=None):
+def examine(video, *, reference=None, end=None, region=None, direction=None, expected=None,
+            travel=None, checks=None, continuity=None):
     """Report signal-level failures. Review the original video for performance and intent."""
     direction = direction or {}
     info = json.loads(subprocess.check_output([find_tool("ffprobe"), "-v", "error", "-select_streams", "v:0",
@@ -96,6 +97,7 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
         checks = dict(checks, regions={
             name: dict(spec, box=fitted_region(reference, spec["box"], size))
             for name, spec in checks["regions"].items()})
+    appearance = video_checks.Appearance(continuity) if continuity else None
     events = {}
     result = dict(size=size, fps=str(fps), events=events, subject_region=region)
     if travel is not None and (region is None or type(travel) not in (float,int) or not 0 <= travel <= 1):
@@ -169,9 +171,13 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
                 if drift >= 3:
                     flag("subject_drift", i)
             tracks.update(rgb, i, track)
+            if appearance:
+                appearance.update(rgb, tracks, i)
             previous = rgb
     if count < 2 or (expected and count != expected["frames"]):
         raise ValueError(f"Unexpected frame count {count}")
+    if appearance:
+        result["continuity"] = appearance.report()
     if end:
         result["end_conditioning"] = ref.compare(ref.thumbnail(ref.still(end, size)), previous)
         if not result["end_conditioning"]["verified"]:
