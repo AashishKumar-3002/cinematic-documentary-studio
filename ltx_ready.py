@@ -326,6 +326,12 @@ def run_trial(report, folder, job, base):
         raise ValueError("Unexpected benchmark geometry or timing")
     if catalog.load()["roles"][job["take"]["role"]].get("audio"):
         report["audio"] = native_mlx.check_audio(videos[0], Fraction(24), job["frames"])
+    if "first" in job["take"]:
+        from tools.video_reference import validate
+        report["conditioning"] = validate(folder / job["take"]["first"], videos[0])
+        if not report["conditioning"]["verified"]:
+            report.update(failure_kind="conditioning", failure_stage="reference validation")
+            raise ValueError("First frame differs from the benchmark reference")
     stats = report["visual"] = video_models.motion_stats(videos[0], job["frames"])
     if stats["rejection"]:
         rejected = folder / "rejected.mp4"
@@ -451,13 +457,18 @@ def render_prompt(args, report, folder):
     spec = folder / "job.json"
     take = dict(route="ltx", prompt=args.prompt, role=args.role, bits=args.bits)
     if args.image:
-        from PIL import Image
-        with Image.open(args.image) as src:
-            src.convert("RGB").save(folder / "reference.png")
+        from tools.video_reference import still
+        still(args.image, size).save(folder / "reference.png")
         take["first"] = "reference.png"
     spec.write_text(json.dumps(dict(size=size, fps="24", frames=args.frames or data.get("frames", 9), take=take)))
     result = standalone(spec, folder / "render")
     report["render_seconds"] = result["seconds"]
+    if args.image:
+        from tools.video_reference import validate
+        report["conditioning"] = validate(folder / "reference.png", result["video"])
+        if not report["conditioning"]["verified"]:
+            report["rejected_output"] = "render/generated.mp4"
+            raise ValueError("First frame differs from the supplied image. Output kept for review.")
     report["output"] = "render/generated.mp4"
     print(result["video"])
 

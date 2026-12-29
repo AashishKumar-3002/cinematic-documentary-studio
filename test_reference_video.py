@@ -1,0 +1,59 @@
+"""Real offline media fixtures for the reference workflow. No model downloads."""
+from pathlib import Path
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from PIL import Image, ImageDraw
+from tools import ltx_pin, video_reference as ref
+
+
+def picture(x=10, colour="red", background="navy"):
+    img = Image.new("RGB", (160, 96), background)
+    ImageDraw.Draw(img).rectangle((x, 15, x+45, 80), fill=colour)
+    return img
+
+
+def movie(path, images):
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                    "-s", "160x96", "-r", "24", "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                    str(path)], input=b"".join(im.tobytes() for im in images), check=True)
+    return path
+
+
+class Files(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.image = self.root / "subject.png"
+        picture().save(self.image)
+
+
+class Reference(Files):
+    def test_first_frame(self):
+        clip = movie(self.root/"test.mp4", [picture(10+i) for i in range(9)])
+        self.assertTrue(ref.validate(self.image, clip)["verified"])
+        picture(110).save(self.image)
+        self.assertFalse(ref.validate(self.image, clip)["verified"])
+        self.assertEqual(ref.still(self.image, (96,64)).size, (96,64))
+        Image.new("RGBA", (160,96)).save(self.image)
+        with self.assertRaises(ValueError):
+            ref.still(self.image)
+
+    def test_pin_requires_visual_evidence(self):
+        role = "image-to-video"
+        system = dict(device="mps")
+        take = dict(model="test", device="mps", role=role, steps=8, chunk=9, first="img.png")
+        receipt = dict(job=dict(take=take, size=[320,192], frames=9), device="mps",
+                       model=dict(name="test",sha256="test-sha"))
+        row = dict(role=role, exit_code=0, stream={"nb_read_frames":"9"}, seconds=10)
+        with self.assertRaises(ValueError):
+            ltx_pin.save(self.root, row, receipt, system)
+        row["conditioning"] = dict(verified=True)
+        ltx_pin.save(self.root, row, receipt, system)
+        with patch.object(ltx_pin, "runtime", return_value=system):
+            self.assertEqual(ltx_pin.resolve(self.root, dict(role=role))[1], "test-sha")

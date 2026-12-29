@@ -41,7 +41,8 @@ def save(root, report, receipt, system):
     spec = catalog.load()["roles"][role]
     if (take.get("role", catalog.DEFAULT_ROLE) != role
             or (spec.get("audio") and not report.get("audio", {}).get("verified"))
-            or (spec["task"] == "image-to-video" and not take.get("first"))
+            or (spec["task"] == "image-to-video" and
+                (not take.get("first") or not report.get("conditioning", {}).get("verified")))
             or report.get("bits", 0) != take.get("bits", 0)):
         raise ValueError("Benchmark task or precision mismatch")
     if (report.get("exit_code") != 0 or report.get("blockers") or
@@ -59,6 +60,8 @@ def save(root, report, receipt, system):
                 size=job["size"], peak_mib=report.get("sampled_tree_peak_mib", report.get("sampled_parent_peak_mib")),
                 frames=job["frames"], precision=take.get("precision", "auto"),
                 chunk=take["chunk"], steps=take["steps"], seconds=report["seconds"])
+    if spec["task"] == "image-to-video":
+        data["conditioning"] = report["conditioning"]
     with tempfile.NamedTemporaryFile(mode="w", dir=root, delete=False) as temp:
         json.dump(data, temp, indent=2)
     try:
@@ -79,6 +82,9 @@ def resolve(root, take):
     pin = json.loads(path.read_text(encoding="utf8"))
     if pin.get("role", catalog.DEFAULT_ROLE) != role or (take.get("bits") and pin.get("bits") != take["bits"]):
         raise ValueError("Requested role or quantization has no matching pin. Run auto --refresh.")
+    if (catalog.load()["roles"][role]["task"] == "image-to-video"
+            and not pin.get("conditioning", {}).get("verified")):
+        raise ValueError("Image pin predates reference validation. Run auto again.")
     if pin["system"] != system:
         raise ValueError("Runtime or hardware changed. Run benchmark --pin again.")
     device = pin["system"]["device"]
