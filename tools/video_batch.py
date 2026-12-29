@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 
 from tools import local_cut, video_characters as assets, video_continuity as continuity
-from tools import video_checks, video_direction, video_keyframes, video_reference
+from tools import video_semantics, video_checks, video_direction, video_keyframes, video_reference
 from tools.video_registry import linked
 
 OPTIONS = {"image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
@@ -220,7 +220,7 @@ def pending_video(trial, shot, pin, seed):
     return video
 
 
-def render_shot(shot, out, renderer, redo, review_only=False):
+def render_shot(shot, out, renderer, redo, review_only=False, vision=None):
     pins = {"image-to-video": renderer.pin("image-to-video")}
     if "keyframe" in shot.source:
         pins["cinematic"] = renderer.pin("cinematic")
@@ -238,7 +238,7 @@ def render_shot(shot, out, renderer, redo, review_only=False):
         write(cache / "inputs.json", evidence)
     # Review policies can change independently of the generation fingerprint.
     previous = selection(cache)
-    stale = previous and previous.get("checks", {}) != shot.checks
+    stale = previous and (previous.get("checks", {}) != shot.checks or previous.get("vision") != vision)
     if stale:
         previous = None
     attempts = []
@@ -282,11 +282,15 @@ def render_shot(shot, out, renderer, redo, review_only=False):
             review = continuity.examine(path, reference=ref, end=shot.files.get("end"),
                        region=region, travel=shot.travel, direction=shot.direction, checks=shot.checks,
                        expected=dict(size=size, frames=shot.frames))
+            if vision:
+                video_semantics.evaluate(path, shot.direction["prompt"], review, vision)
         write(trial / "review.json", review)
         attempts.append(dict(seed=seed, events=list(review["events"]),
                              review=(trial/"review.json").relative_to(out).as_posix()))
+        if "vision_uncertain" in review["events"]:
+            break  # Insufficient evidence or runtime failure. Do not spend a seed.
         if review["passed"]:
-            record = dict(seed=seed, checks=shot.checks, review=review, sha256=assets.digest(path),
+            record = dict(seed=seed, checks=shot.checks, vision=vision, review=review, sha256=assets.digest(path),
                           video=path.relative_to(cache).as_posix())
             write(cache / "selected.json", record)
             return success(record, "accepted")
@@ -297,7 +301,7 @@ def render_shot(shot, out, renderer, redo, review_only=False):
 
 
 def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, region=None, travel=None,
-        review_only=False, checks=None):
+        review_only=False, checks=None, vision=None):
     shots = parse(plan, root, fallback, region=region, travel=travel, checks=checks)
     if set(redo) - shots.keys():
         raise ValueError("Unknown --redo shot")
@@ -306,6 +310,7 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
         return 0
     if review_only and not (out / "sequence.json").is_file():
         raise ValueError("Use an existing sequence directory with --review-only")
+    vision = video_semantics.resolve(vision)
     out = directory(out.absolute())
     index = out / "sequence.json"
     if any(out.iterdir()) and (not index.is_file() or linked(index)
@@ -315,7 +320,7 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
     write(index, report)
     try:
         for name, shot in shots.items():
-            result = report["shots"][name] = render_shot(shot, out, renderer, name in redo, review_only)
+            result = report["shots"][name] = render_shot(shot, out, renderer, name in redo, review_only, vision)
             write(index, report)
             if "video" in result:
                 print(name, result["status"], out / result["video"], flush=True)

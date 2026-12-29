@@ -43,3 +43,34 @@ class RelativePose(unittest.TestCase):
     def test_invalid_pair(self):
         with self.assertRaises(ValueError):
             video_checks.validate(dict(pose=[dict(part="hand", anchor="torso", limit=.1)]))
+
+
+class Semantics(Files):
+    def test_required_and_advisory(self):
+        from unittest.mock import patch
+        from tools import video_semantics
+        video = movie(self.root/"moving.mp4", [picture(10+i) for i in range(9)])
+        with patch("tools.shot_review.review_samples") as reviewer:
+            for mode, verdict, passed in (("advisory","revise",True), ("required","uncertain",False),
+                                          ("required","revise",False), ("required","pass",True)):
+                reviewer.return_value = dict(verdict=verdict, evidence="test",
+                    defects=[dict(frame=4)] if verdict=="revise" else [])
+                report = dict(frames=9, events={}, passed=True)
+                video_semantics.evaluate(video, "keep both hands still", report,
+                                         dict(mode=mode, models=["fixture"]))
+                self.assertEqual(report["passed"], passed)
+                models, prompt, images, indices = reviewer.call_args.args
+                self.assertIn("keep both hands still", prompt)
+                self.assertEqual(indices, [0,2,4,6,8])
+                self.assertEqual(len(images), len(indices))
+                self.assertTrue(all(image.startswith("/9j/") for image in images))
+
+    def test_no_local_model(self):
+        from unittest.mock import patch
+        from tools import video_semantics
+        with patch("tools.shot_review.automatic_models", return_value=[]):
+            with self.assertRaisesRegex(ValueError, "unavailable"):
+                video_semantics.resolve("required")
+            result = {}
+            video_semantics.evaluate(None, "test", result, video_semantics.resolve("advisory"))
+            self.assertEqual(result["vision"]["verdict"], "unavailable")

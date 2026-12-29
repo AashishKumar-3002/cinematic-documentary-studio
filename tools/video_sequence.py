@@ -100,6 +100,7 @@ def main(ready, argv):
     actions.add_parser("list")
     review = commands.add_parser("review", help="Check one continuous shot locally")
     review.add_argument("video", type=Path)
+    review.add_argument("--prompt", help="Intended shot for local vision review")
     review.add_argument("--image", type=Path)
     review.add_argument("--end-image", type=Path)
     review.add_argument("--region", type=float, nargs=4)
@@ -119,6 +120,8 @@ def main(ready, argv):
                           help="Finish interrupted reviews without benchmarking, rendering or retrying")
     sequence.add_argument("--dry-run", action="store_true", help="Validate inputs and print resolved directions")
     for command in (review, sequence):
+        command.add_argument("--vision", choices=("advisory", "required"),
+                             help="Compare ordered frames with the prompt using local Ollama")
         command.add_argument("--checks", type=Path, help="JSON review policy with named regions")
     runtime_options(sequence)
     args = parser.parse_args(argv)
@@ -133,9 +136,15 @@ def main(ready, argv):
             checks = read(args.checks)
         if args.command == "review":
             from tools.video_continuity import examine
-            direction = video_direction.prepare("review", camera=args.camera, look=args.look)
+            from tools import video_semantics
+            if args.vision and not (args.prompt or "").strip():
+                raise ValueError("--vision requires --prompt for standalone review")
+            vision = video_semantics.resolve(args.vision)
+            direction = video_direction.prepare(args.prompt or "review", camera=args.camera, look=args.look)
             result = examine(args.video, reference=args.image, end=args.end_image,
                              region=args.region, direction=direction, travel=args.travel, checks=checks)
+            if vision:
+                video_semantics.evaluate(args.video, direction["prompt"], result, vision)
             print(json.dumps(result, indent=2))
             return 0 if result["passed"] else 2
         if args.command == "character":
@@ -159,7 +168,7 @@ def main(ready, argv):
                 ("image", args.image, None) if args.image else None)
             return run(args.plan, args.out, renderer, ready.ROOT, fallback=source,
                        redo=args.redo, dry_run=args.dry_run, region=args.region, travel=args.travel,
-                       review_only=args.review_only, checks=checks)
+                       review_only=args.review_only, checks=checks, vision=args.vision)
         if args.style or args.look:
             if not args.prompt:
                 raise ValueError("Style and palette options require a prompt draft")
