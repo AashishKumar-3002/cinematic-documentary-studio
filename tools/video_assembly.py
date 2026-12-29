@@ -1,6 +1,5 @@
 """Publish one offline, frame-accurate MP4 from a passing sequence and its selections."""
 import argparse
-import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -53,7 +52,8 @@ def inputs(root):
                   rows[-1]["sha256"] == spec["source"]["previous_sha256"]
                   and selected["review"]["conditioning"]["verified"] is True,
                   f"Stale or unverified predecessor for {name}")
-        check(not rows or rows[0]["size"] == size, "Use a common frame size throughout the edit")
+            w,h = rows[-1]["size"]
+            check(size[0]*h == size[1]*w, f"Aspect ratio changed at continuation {name}. Use a cut.")
         audio = bool(local_cut.run("ffprobe","-select_streams","a:0","-show_entries","stream=index",
                                    "-of","csv=p=0",path).strip())
         skip = int(bool(parent))
@@ -126,8 +126,12 @@ def encode(root, rows, target, mix):
     args += ["-c:v","libx264","-crf","16","-movflags","+faststart",target]
     with subprocess.Popen(args, stdin=subprocess.PIPE) as encoder:
         for row in rows:
+            filters = [f"trim=start_frame={row['trim_start']}"]
+            if row["size"] != [width,height]:
+                filters += [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2", "setsar=1"]
             cmd = [ffmpeg, "-v","error","-nostdin","-protocol_whitelist","file","-i",root/row["video"],
-                   "-map","0:v:0","-vf",f"trim=start_frame={row['trim_start']}", *sync,
+                   "-map","0:v:0","-vf",",".join(filters), *sync,
                    "-pix_fmt","yuv420p","-f","rawvideo","pipe:1"]
             with subprocess.Popen(cmd, stdout=subprocess.PIPE) as decoder:
                 shutil.copyfileobj(decoder.stdout, encoder.stdin, 1024*1024)
@@ -151,7 +155,7 @@ def assemble(source, out, *, silent=False):
         encode(root, rows, movie, mix)
         local_cut.verify(movie, 24, frames, sound=bool(mix))
         check(inputs(root) == rows, "Selections changed during export")
-        batch.write(result/"timeline.json", dict(format="studio-master-v1", fps=24, frames=frames,
+        batch.write(result/"timeline.json", dict(format="studio-master-v1", fps=24, frames=frames, size=rows[0]["size"],
                     audio="source" if mix else "silent", sha256=assets.digest(movie), shots=rows, joins=seams))
         check(not out.exists() and not linked(out), "Master folder appeared during export")
         result.rename(out)

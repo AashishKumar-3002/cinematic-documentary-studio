@@ -133,3 +133,37 @@ class Scene(Files):
         pcm = run("ffmpeg","-i",dest/"master.mp4","-map","0:a","-ac","1","-f","s16le","-")
         self.assertFalse(any(pcm[:32000]))
         self.assertTrue(any(pcm[38000:60000]))
+
+    def test_mixed_dimensions_on_cut(self):
+        from tools.video_assembly import assemble
+        from tools.local_cut import run
+        alternate = self.root/"square.mp4"
+        run("ffmpeg","-i",self.b,"-vf","scale=128:128,setsar=1",alternate)
+        self.b = alternate
+        self.footage()
+        with self.assertRaisesRegex(ValueError,"Aspect ratio"):
+            assemble(self.out,self.root/"wrong")
+        del self.shots[1]["continue_from"]
+        self.assertEqual(self.execute(),0)
+        dest = self.root/"padded"
+        assemble(self.out,dest)
+        timeline = batch.read(dest/"timeline.json")
+        self.assertEqual(timeline["size"],[160,96])
+        self.assertEqual(timeline["frames"],18)
+        self.assertLess(max(video_reference.frame(dest/"master.mp4",.5).getpixel((4,40))),10)
+
+    def test_sequence_export_option_and_dry_run(self):
+        from tools import video_sequence
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import os
+        self.footage()
+        dest = self.root/"sequence edit"
+        cmd = ["sequence",str(self.plan),"--out",str(self.out),"--assemble",str(dest)]
+        ready = SimpleNamespace(ROOT=self.root)
+        with patch.dict(os.environ):
+            self.assertEqual(video_sequence.main(ready,cmd+["--dry-run"]),0)
+            self.assertFalse(dest.exists())
+            self.assertEqual(video_sequence.main(ready,cmd),0)
+            self.assertTrue((dest/"master.mp4").exists())
+            self.assertEqual(video_sequence.main(ready,cmd),1)
