@@ -9,10 +9,11 @@ import tempfile
 
 from tools import local_cut, video_characters as assets, video_continuity as continuity
 from tools import video_semantics, video_checks, video_direction, video_keyframes, video_reference
+from tools import video_strategy as strategy
 from tools.video_registry import linked
 
 OPTIONS = {"image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
-           "camera", "end", "region", "travel", "frames", "seed", "retries", "checks", "takes", "continuity"}
+           "camera", "end", "region", "travel", "frames", "seed", "retries", "checks", "takes", "continuity", "anchors"}
 
 
 def write(path, data):
@@ -66,6 +67,7 @@ class Shot:
     checks: dict
     takes: int
     continuity: dict | None
+    anchors: str
 
     def describe(self):
         return dict(id=self.name, direction=self.direction, source=self.source, frames=self.frames,
@@ -127,7 +129,8 @@ def prepare(item, parent, root, fallback):
         pose=item.get("pose"), motion=item.get("motion"), camera=item.get("camera"))
     checks = video_checks.validate(item.get("checks", {}))
     group = video_checks.continuity_policy(item["continuity"], checks) if "continuity" in item else None
-    return Shot(name, direction, source, files, frames, seed, retries, region, travel, checks, takes, group)
+    anchors = strategy.validate_anchor(item.get("anchors", "auto"), direction, "end" in files)
+    return Shot(name, direction, source, files, frames, seed, retries, region, travel, checks, takes, group, anchors)
 
 
 def parse(plan, root, fallback=None, *, region=None, travel=None, checks=None, takes=None):
@@ -203,7 +206,7 @@ def selection(cache):
     return record
 
 
-def pending_video(trial, shot, pin, seed):
+def pending_video(trial, shot, pin, seed, ref):
     """Reuse only the committed output of standalone(), never a worker scratch file."""
     work = trial / "work"
     render = work / "render"
@@ -211,7 +214,17 @@ def pending_video(trial, shot, pin, seed):
     receipt = render / "generation.json"
     job = work / "job.json"
     names = ["job.json", "reference.png"]
-    if "end" in shot.files:
+    decision = trial / "strategy.json"
+    if linked(decision):
+        return None
+    try:
+        # Old completed jobs predate per-attempt controls.
+        plan = read(decision) if decision.exists() else dict(
+            version=1, anchor="end" if "end" in shot.files else "first")
+        prompt, end = strategy.resolve(shot, ref, plan)
+    except (ValueError, KeyError, TypeError, OSError):
+        return None
+    if end:
         names.append("end.png")
     paths = [trial, work, render, video, receipt, *(work / name for name in names)]
     if any(linked(path) for path in paths) or not video.is_file() or not receipt.is_file():
@@ -222,16 +235,16 @@ def pending_video(trial, shot, pin, seed):
         take = spec["take"]
         if (spec != data["job"] or spec["size"] != pin["size"] or spec["frames"] != shot.frames
                 or spec["fps"] != "24" or take["role"] != "image-to-video"
-                or take["prompt"] != shot.direction["prompt"] or take["seed"] != seed
+                or take["prompt"] != prompt or take["seed"] != seed
                 or take["bits"] != pin["bits"] or take["first"] != "reference.png"
-                or take.get("last") != ("end.png" if "end" in shot.files else None)
+                or take.get("last") != ("end.png" if end else None)
                 or data["model"]["name"] != pin["model"] or data["model"]["sha256"] != pin["sha256"]
                 or data["inputs"] != local_cut.engine.fingerprint(work.resolve(), names)
                 or data["output"] != {"generated.mp4": assets.digest(video)}):
             return None
     except (KeyError, TypeError, ValueError, OSError):
         return None
-    return video
+    return video, plan
 
 
 def render_shot(shot, out, renderer, redo, review_only=False, vision=None, anchor=None):
@@ -241,6 +254,8 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
     # Timing and sampled memory can change after an equivalent rebenchmark.
     pins = {role: {k: v for k, v in pin.items() if k not in ("seconds", "peak_mib")}
             for role, pin in pins.items()}
+    pin = pins["image-to-video"]
+    initial_plan = strategy.plan(shot, pin)
     ref = reference(shot, out, renderer, pins, review_only)
     size = pins["image-to-video"]["size"]
     region = continuity.fitted_region(ref, shot.region, size) if shot.region else None
@@ -257,8 +272,11 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
     policy = dict(checks=shot.checks, vision=vision)
     if shot.continuity:
         policy["continuity"] = dict(shot.continuity, anchor=anchor)
+    if shot.anchors != "auto":
+        policy["anchors"] = shot.anchors
     previous = selection(cache)
     compatible = (previous and previous.get("checks", {}) == shot.checks
+                  and previous.get("anchors", "auto") == shot.anchors
                   and previous.get("vision") == vision
                   and previous.get("continuity") == policy.get("continuity"))
     attempts = []
@@ -277,11 +295,12 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
     number = prior[-1][0]+1 if prior else 0
     eligible = []
 
-    def assess(trial, path, seed):
+    def assess(trial, path, seed, plan):
+        _, end = strategy.resolve(shot, ref, plan)
         if path is None:
             review = dict(passed=False, events={"low_motion": dict(first_frame=0, count=1)})
         else:
-            review = continuity.examine(path, reference=ref, end=shot.files.get("end"),
+            review = continuity.examine(path, reference=ref, end=end,
                        region=region, travel=shot.travel, direction=shot.direction, checks=shot.checks,
                        continuity=policy.get("continuity"), expected=dict(size=size, frames=shot.frames))
             if vision:
@@ -290,11 +309,15 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
             print(shot.name, "vision", review["vision"]["verdict"], flush=True)
         if review["events"]:
             print(shot.name, "flagged", ", ".join(review["events"]), flush=True)
+        if shot.anchors != "auto" and plan["anchor"] != shot.anchors:
+            review["events"]["anchor_mode_mismatch"] = dict(first_frame=0, count=1)
+            review["passed"] = False
+        review["strategy"] = plan
         score = video_checks.score(review)
         review["score"] = score
         review["policy"] = policy
         write(trial / "review.json", review)
-        attempts.append(dict(seed=seed, events=list(review["events"]), score=score,
+        attempts.append(dict(seed=seed, strategy=plan, events=list(review["events"]), score=score,
                              review=(trial/"review.json").relative_to(out).as_posix()))
         if review["passed"]:
             eligible.append(dict(seed=seed, **policy, review=review, sha256=assets.digest(path),
@@ -315,12 +338,13 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
             if not rescore and last_result:
                 continue
             seed = (shot.seed + index) % (2**31)
-            path = pending_video(trial, shot, pins["image-to-video"], seed)
-            if path is None:
+            saved = pending_video(trial, shot, pin, seed, ref)
+            if saved is None:
                 continue
+            path, plan = saved
             print(f"Resuming review of {shot.name}, seed {seed}: {path}", flush=True)
             interrupted = not (trial / "review.json").exists()
-            uncertain |= assess(trial, path, seed)
+            uncertain |= assess(trial, path, seed, plan)
             if interrupted or attempts[-1]["score"] is not None:
                 budget -= 1
     if review_only and not attempts:
@@ -331,13 +355,16 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
             break
         seed = (shot.seed + index) % (2**31)
         trial = Path(tempfile.mkdtemp(prefix=f"attempt-{index:04}-", dir=cache))
-        print(f"Rendering {shot.name}, seed {seed}", flush=True)
+        plan = initial_plan
+        prompt, end = strategy.resolve(shot, ref, plan)
+        write(trial / "strategy.json", plan)
+        print(f"Rendering {shot.name}, seed {seed}, anchor {plan['anchor']}", flush=True)
         try:
-            path = renderer.draw(trial / "work", "image-to-video", shot.direction["prompt"],
-                                 reference=ref, end=shot.files.get("end"), frames=shot.frames, seed=seed)
+            path = renderer.draw(trial / "work", "image-to-video", prompt,
+                                 reference=ref, end=end, frames=shot.frames, seed=seed)
         except local_cut.NoVisibleMotion:
             path = None
-        uncertain = assess(trial, path, seed)
+        uncertain = assess(trial, path, seed, plan)
 
     if eligible:
         record = max(eligible, key=lambda row: row["score"]["total"])
@@ -360,7 +387,7 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
         raise ValueError("Unknown --redo shot")
     if dry_run:
         print(json.dumps([dict(**s.describe(), retries=s.retries, takes=s.takes,
-                               checks=s.checks, vision=vision, continuity=s.continuity)
+                               checks=s.checks, vision=vision, continuity=s.continuity, anchors=s.anchors)
                           for s in shots.values()], indent=2))
         return 0
     if review_only and not (out / "sequence.json").is_file():
