@@ -44,6 +44,8 @@ def register(subs):
         if task in ("prepare", "split", "track", "face"):
             command.add_argument("--model", type=Path, required=task in ("track", "face"))
             command.add_argument("--actor", default="Lead")
+        if task == "track":
+            command.add_argument("--world", action="store_true", help="Keep depth for Blender retargeting")
         if task == "prepare":
             command.add_argument("--classes", type=Path)
             command.add_argument("--repair", type=Path)
@@ -304,7 +306,8 @@ def execute(root, args):
                 pose_capture.split(args.source, args.model, target, args.actor)
             elif args.task in ("track", "face"):
                 capture_fn = pose_capture.track if args.task == "track" else pose_capture.face_track
-                scene = capture_fn(args.source, args.model, rate(args.fps), args.actor)
+                options = {"world": True} if getattr(args, "world", False) else {}
+                scene = capture_fn(args.source, args.model, rate(args.fps), args.actor, **options)
                 count = scene["actors"][args.actor]["pelvis" if args.task == "track" else "mouth"][-1][0] + 1
                 print(f"Use --count {count} for this scene.", file=sys.stderr)
                 character_motion.solve(scene, {args.actor: {}}, count)
@@ -331,12 +334,19 @@ def execute(root, args):
                     scene = read(args.scene)
                     check(args.count > 0 and args.actor in scene["actors"], "Check actor and frame count.")
                     poses = character_motion.solve(scene, {name: {} for name in scene["actors"]}, args.count)
+                    world = scene["actors"][args.actor].get("worldPose")
+                    directions = None
+                    if world is not None:
+                        from tools.body_space import directions as retarget
+                        directions = retarget(world, args.count, rate(args.fps))
+                        report["retarget"] = "world"
                     keys = temp / "keys.json"
                     keys.write_text(
                         json.dumps(
                             dict(
                                 fps=float(rate(args.fps)),
                                 frames=[f["actors"][args.actor]["joints"] for f in poses],
+                                directions=directions,
                             )
                         ),
                         encoding="utf8",

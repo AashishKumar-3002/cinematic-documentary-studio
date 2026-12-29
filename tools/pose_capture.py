@@ -52,7 +52,7 @@ def fit(points, origin, ratio):
     return result
 
 
-def track(source, model, fps, actor):
+def track(source, model, fps, actor, *, world=False):
     with detector(model, True) as landmarker:
         try:
             import cv2
@@ -89,6 +89,9 @@ def track(source, model, fps, actor):
                     points = [[0.7 * x + 0.3 * y for x, y in zip(a, b)] for a, b in zip(points, previous)]
                 previous = points
                 t = round(count * float(fps) / hz)
+                if world:
+                    from tools.body_space import capture
+                    keys.setdefault("worldPose", {})[t] = [t, *capture(result, count)]
                 for k, v in fit(points, origin, ratio).items():
                     keys.setdefault(k, {})[t] = [t, *[round(x, 3) for x in v]]
                 count += 1

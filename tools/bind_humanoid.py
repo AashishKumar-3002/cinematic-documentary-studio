@@ -109,9 +109,26 @@ if extra:
         )
         root.keyframe_insert(data_path="location", frame=frame)
         bpy.context.view_layer.update()
-        for key, a, b in pairs:
+        axes = data["directions"][frame-1] if data.get("directions") else None
+        if axes:
+            from mathutils import Quaternion
+            axis = axes["pelvis"]
+            yaw = Quaternion((0,0,1), math.atan2(axis[1],axis[0]))
+            basis = root.bone.matrix_local.to_quaternion()
+            q = basis.inverted() @ yaw @ basis
+            if q.dot(root.rotation_quaternion) < 0:
+                q.negate()
+            root.rotation_quaternion = q
+            root.keyframe_insert(data_path="rotation_quaternion", frame=frame)
+            bpy.context.view_layer.update()
+            # Parent-first order is required to compute the new local axes.
+            active = [(name, None, None) for name in axes if name != "pelvis"]
+            active.sort(key=lambda row: len(rig.pose.bones[row[0]].parent_recursive))
+        else:
+            active = pairs
+        for key, a, b in active:
             pb = rig.pose.bones[key]
-            direction = Vector((j[b][0] - j[a][0], 0, j[a][1] - j[b][1]))
+            direction = Vector(axes[key]) if axes else Vector((j[b][0] - j[a][0], 0, j[a][1] - j[b][1]))
             rest = pb.bone.matrix_local
             if pb.parent:
                 rest = pb.parent.matrix @ pb.parent.bone.matrix_local.inverted() @ rest
@@ -122,4 +139,10 @@ if extra:
             pb.rotation_quaternion = rotation
             pb.keyframe_insert(data_path="rotation_quaternion", frame=frame)
             bpy.context.view_layer.update()
+        if axes:
+            for key, _, _ in active:
+                pb = rig.pose.bones[key]
+                if (pb.tail-pb.head).normalized().dot(Vector(axes[key])) < .999:
+                    raise ValueError(f"Retargeting drift at {key}, frame {frame}")
+    scene.frame_set(1)
 bpy.ops.wm.save_as_mainfile(filepath=target)
