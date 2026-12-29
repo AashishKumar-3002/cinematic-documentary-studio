@@ -217,6 +217,29 @@ class Sequence(Files):
             return target
         self.renderer.draw.side_effect = draw
 
+    def test_best_passing_take_and_budget(self):
+        self.plan_data["shots"] = [dict(id="one", prompt="test", takes=2)]
+        self.outputs(self.good, self.bad, self.good)
+        with patch("tools.video_continuity.examine", side_effect=[
+                dict(passed=True, events={}, max_colour_error=24),
+                dict(passed=False, events={"drift": {}}),
+                dict(passed=True, events={}, max_colour_error=3)]):
+            self.assertEqual(self.execute(), 0)
+        result = self.report()["one"]
+        self.assertEqual(result["seed"], 2)
+        self.assertIsNone(result["attempts"][1]["score"])
+        self.assertEqual(result["passing_takes"], 2)
+        self.assertEqual(self.execute(), 0)
+        self.assertEqual(self.renderer.draw.call_count, 3)
+
+    def test_uncertain_vision_does_not_spend_retry(self):
+        self.plan_data["shots"] = [dict(id="one", prompt="test", takes=2)]
+        self.outputs(self.good)
+        with patch("tools.shot_review.automatic_models", return_value=["fixture"]), \
+                patch("tools.shot_review.review_samples", return_value=dict(verdict="uncertain")):
+            self.assertEqual(self.execute(vision="required"), 2)
+        self.assertEqual(self.renderer.draw.call_count, 1)
+
     def test_selective_retry_resume_and_edits(self):
         self.outputs(self.good, self.bad, self.good)
         self.assertEqual(self.execute(), 0)
@@ -372,6 +395,16 @@ class ResumeReview(Files):
         with patch.object(video_continuity, "examine", side_effect=ValueError("FFmpeg failed")):
             self.assertEqual(self.run_cli(), 1)
         self.original = next(self.out.glob("one/*/attempt-*/work/render/generated.mp4"))
+        self.assertEqual(self.inference.call_count, 1)
+
+    def test_policy_change_rechecks_selected_without_inference(self):
+        self.assertEqual(self.run_cli(), 0)
+        policy = self.root / "policy.json"
+        policy.write_text(json.dumps(dict(regions=dict(
+            subject=dict(box=[.04,.1,.38,.9], travel=.01)))))
+        self.assertEqual(self.run_cli("--review-only", "--checks", str(policy)), 2)
+        self.assertTrue(self.original.is_file())
+        self.assertEqual(self.run_cli("--review-only"), 0)
         self.assertEqual(self.inference.call_count, 1)
 
     def test_automatic_resume(self):

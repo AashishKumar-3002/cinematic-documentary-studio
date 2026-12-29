@@ -80,3 +80,22 @@ class Tracks:
             if round(change, 4) > row["max_change"]:
                 row.update(max_change=round(change, 4), peak_frame=i)
             self.sustained("pose_change:" + key, change > pair["limit"], i)
+
+
+def score(review):
+    """Rank eligible takes by visible deviations. A score cannot override a veto."""
+    if not review["passed"]:
+        return None
+    errors = [review.get("max_subject_error") or 0]
+    errors.extend(r["max_error"] for r in review.get("regions", {}).values())
+    anchors = [review[k]["mean_rgb_error"] for k in ("conditioning", "end_conditioning")
+               if k in review]
+    pose = max((row["max_change"] for row in review.get("pose", {}).values()), default=0)
+    penalties = dict(
+        reference=min(25., max(anchors, default=0)*.65),
+        appearance=min(25., max(errors)*.5),
+        palette=min(15., review.get("max_colour_error", 0)/3),
+        pose=min(15., pose*100),
+        vision={"revise": 20., "uncertain": 5.}.get(review.get("vision", {}).get("verdict"), 0.))
+    return dict(total=round(100 - sum(penalties.values()), 3),
+                penalties={key: round(value, 3) for key, value in penalties.items()})

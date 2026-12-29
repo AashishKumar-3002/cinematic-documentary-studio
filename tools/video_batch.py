@@ -12,7 +12,7 @@ from tools import video_semantics, video_checks, video_direction, video_keyframe
 from tools.video_registry import linked
 
 OPTIONS = {"image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
-           "camera", "end", "region", "travel", "frames", "seed", "retries", "checks"}
+           "camera", "end", "region", "travel", "frames", "seed", "retries", "checks", "takes"}
 
 
 def write(path, data):
@@ -64,6 +64,7 @@ class Shot:
     region: list | None
     travel: float | None
     checks: dict
+    takes: int
 
     def describe(self):
         return dict(id=self.name, direction=self.direction, source=self.source, frames=self.frames,
@@ -83,6 +84,9 @@ def prepare(item, parent, root, fallback):
         raise ValueError("Use 8k+1 frames, minimum 9")
     if type(seed) is not int or not 0 <= seed < 2**31 or type(retries) is not int or retries < 0:
         raise ValueError("Use a 31-bit nonnegative seed and nonnegative integer retries")
+    takes = item.get("takes", 1)
+    if type(takes) is not int or not 1 <= takes <= 16:
+        raise ValueError("Use 1 to 16 passing takes per shot")
     sources = set(item) & {"image","video","character","keyframe"}
     if len(sources) > 1 or ("at" in item and "video" not in item):
         raise ValueError("Use one source per shot. Only video accepts at.")
@@ -121,10 +125,10 @@ def prepare(item, parent, root, fallback):
     direction = video_direction.prepare(prompt, style=item.get("style"), look=files.get("look"),
         pose=item.get("pose"), motion=item.get("motion"), camera=item.get("camera"))
     return Shot(name, direction, source, files, frames, seed, retries, region, travel,
-                video_checks.validate(item.get("checks", {})))
+                video_checks.validate(item.get("checks", {})), takes)
 
 
-def parse(plan, root, fallback=None, *, region=None, travel=None, checks=None):
+def parse(plan, root, fallback=None, *, region=None, travel=None, checks=None, takes=None):
     plan = plan.resolve()
     data = read(plan)
     defaults = data.get("defaults", {})
@@ -132,6 +136,8 @@ def parse(plan, root, fallback=None, *, region=None, travel=None, checks=None):
             or not isinstance(defaults,dict) or set(defaults) - OPTIONS
             or not isinstance(data.get("shots"),list) or not data["shots"]):
         raise ValueError("Use a version 1 sequence with defaults and a nonempty shots array")
+    if takes is not None:
+        defaults["takes"] = takes
     if checks:
         defaults["checks"] = checks
     if region is not None:
@@ -237,45 +243,26 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None):
     if not review_only:
         write(cache / "inputs.json", evidence)
     # Review policies can change independently of the generation fingerprint.
+    policy = dict(checks=shot.checks, vision=vision)
     previous = selection(cache)
-    stale = previous and (previous.get("checks", {}) != shot.checks or previous.get("vision") != vision)
-    if stale:
-        previous = None
+    compatible = previous and all(previous.get(k, {} if k == "checks" else None) == v
+                                  for k, v in policy.items())
     attempts = []
 
     def success(record, status):
         return dict(status=status, video=(cache/record["video"]).relative_to(out).as_posix(),
-                    seed=record["seed"], sha256=record["sha256"], attempts=attempts)
+                    seed=record["seed"], sha256=record["sha256"], attempts=attempts,
+                    score=record.get("score"), passing_takes=record.get("passing_takes", 1))
 
-    if previous and not redo and not review_only:
+    if compatible and not redo and not review_only and previous.get("target", 1) >= shot.takes:
         return success(previous, "reused")
-    # The previous CLI already wrote generation.json before starting review.
-    # Its input fingerprint includes the reference, direction and pinned model.
-    prior = {int(p.name.split("-")[1]): p for p in cache.glob("attempt-*-*")
-             if p.name.split("-")[1].isdigit() and p.is_dir() and not linked(p)}
-    number = max(prior, default=-1) + 1
-    pending = None
-    if prior and not redo:
-        latest = prior[number-1]
-        if review_only or stale or not (latest / "review.json").exists():
-            pending = pending_video(latest, shot, pins["image-to-video"],
-                                    (shot.seed + number - 1) % (2**31))
-    if review_only and not pending:
-        raise ValueError(f"No verified render to review for {shot.name}. No new render started.")
-    start = number - 1 if pending else number
-    for offset in range(1 if review_only else shot.retries + 1):
-        seed = (shot.seed + start + offset) % (2**31)
-        if pending and offset == 0:
-            trial, path = latest, pending
-            print(f"Resuming review of {shot.name}, seed {seed}: {path}", flush=True)
-        else:
-            trial = Path(tempfile.mkdtemp(prefix=f"attempt-{start+offset:04}-", dir=cache))
-            print(f"Rendering {shot.name}, seed {seed}", flush=True)
-            try:
-                path = renderer.draw(trial / "work", "image-to-video", shot.direction["prompt"],
-                                     reference=ref, end=shot.files.get("end"), frames=shot.frames, seed=seed)
-            except local_cut.NoVisibleMotion:
-                path = None
+
+    prior = sorted((int(p.name.split("-")[1]), p) for p in cache.glob("attempt-*-*")
+                   if p.name.split("-")[1].isdigit() and p.is_dir() and not linked(p))
+    number = prior[-1][0]+1 if prior else 0
+    eligible = []
+
+    def assess(trial, path, seed):
         if path is None:
             review = dict(passed=False, events={"low_motion": dict(first_frame=0, count=1)})
         else:
@@ -284,29 +271,77 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None):
                        expected=dict(size=size, frames=shot.frames))
             if vision:
                 video_semantics.evaluate(path, shot.direction["prompt"], review, vision)
+        score = video_checks.score(review)
+        review["score"] = score
+        review["policy"] = policy
         write(trial / "review.json", review)
-        attempts.append(dict(seed=seed, events=list(review["events"]),
+        attempts.append(dict(seed=seed, events=list(review["events"]), score=score,
                              review=(trial/"review.json").relative_to(out).as_posix()))
-        if "vision_uncertain" in review["events"]:
-            break  # Insufficient evidence or runtime failure. Do not spend a seed.
         if review["passed"]:
-            record = dict(seed=seed, checks=shot.checks, vision=vision, review=review, sha256=assets.digest(path),
-                          video=path.relative_to(cache).as_posix())
-            write(cache / "selected.json", record)
-            return success(record, "accepted")
-    # A failed explicit replacement never erases the known-good take.
-    if previous:
+            eligible.append(dict(seed=seed, **policy, review=review, sha256=assets.digest(path),
+                                 score=score, video=path.relative_to(cache).as_posix()))
+        return "vision_uncertain" in review["events"]
+
+    # Re-evaluate existing verified media on policy changes, recovery and
+    # explicit review. Disk contents alone are never evidence of a valid job.
+    uncertain = False
+    budget = shot.takes + shot.retries
+    if prior and not redo:
+        last = prior[-1][1] / "review.json"
+        last_result = read(last) if last.is_file() and not linked(last) else {}
+        rescore = (review_only or previous is not None or shot.takes > 1 or
+                   "vision_uncertain" in last_result.get("events", {}) or
+                   (last_result and last_result.get("policy") != policy))
+        for index, trial in (prior if rescore else prior[-1:]):
+            if not rescore and last_result:
+                continue
+            seed = (shot.seed + index) % (2**31)
+            path = pending_video(trial, shot, pins["image-to-video"], seed)
+            if path is None:
+                continue
+            print(f"Resuming review of {shot.name}, seed {seed}: {path}", flush=True)
+            interrupted = not (trial / "review.json").exists()
+            uncertain |= assess(trial, path, seed)
+            if interrupted or attempts[-1]["score"] is not None:
+                budget -= 1
+    if review_only and not attempts:
+        raise ValueError(f"No verified render to review for {shot.name}. No new render started.")
+
+    for index in range(number, number+budget):
+        if review_only or uncertain or len(eligible) >= shot.takes:
+            break
+        seed = (shot.seed + index) % (2**31)
+        trial = Path(tempfile.mkdtemp(prefix=f"attempt-{index:04}-", dir=cache))
+        print(f"Rendering {shot.name}, seed {seed}", flush=True)
+        try:
+            path = renderer.draw(trial / "work", "image-to-video", shot.direction["prompt"],
+                                 reference=ref, end=shot.files.get("end"), frames=shot.frames, seed=seed)
+        except local_cut.NoVisibleMotion:
+            path = None
+        uncertain = assess(trial, path, seed)
+
+    if eligible:
+        record = max(eligible, key=lambda row: row["score"]["total"])
+        record.update(passing_takes=len(eligible), target=min(shot.takes, len(eligible))
+                      if review_only else shot.takes)
+        write(cache / "selected.json", record)
+        return success(record, "accepted")
+    if compatible and redo:
         return success(previous, "retained")
+    if previous and not redo:
+        # Keep the media and old selection evidence. Never reuse a failed recheck.
+        os.replace(cache / "selected.json", cache / "superseded.json")
     return dict(status="rejected", attempts=attempts)
 
 
 def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, region=None, travel=None,
-        review_only=False, checks=None, vision=None):
-    shots = parse(plan, root, fallback, region=region, travel=travel, checks=checks)
+        review_only=False, checks=None, vision=None, takes=None):
+    shots = parse(plan, root, fallback, region=region, travel=travel, checks=checks, takes=takes)
     if set(redo) - shots.keys():
         raise ValueError("Unknown --redo shot")
     if dry_run:
-        print(json.dumps([dict(**s.describe(), retries=s.retries, checks=s.checks) for s in shots.values()], indent=2))
+        print(json.dumps([dict(**s.describe(), retries=s.retries, takes=s.takes,
+                               checks=s.checks, vision=vision) for s in shots.values()], indent=2))
         return 0
     if review_only and not (out / "sequence.json").is_file():
         raise ValueError("Use an existing sequence directory with --review-only")
