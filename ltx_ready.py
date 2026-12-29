@@ -490,6 +490,8 @@ def main():
     parser.add_argument("--role", choices=list(data["roles"]), default=catalog.DEFAULT_ROLE)
     parser.add_argument("--bits", type=int, choices=(4, 8, 16), default=0, help="Require this transformer weight format")
     parser.add_argument("--engine", choices=("mlx", "nf4", "av"), help="Install an optional renderer with setup")
+    from tools import video_direction
+    video_direction.flags(parser)
     reference = parser.add_mutually_exclusive_group()
     reference.add_argument("--image", type=Path, help="First frame for image-to-video")
     reference.add_argument("--character", help="ID registered with video.py character add")
@@ -544,6 +546,10 @@ def main():
         args.role = "image-to-video"
     if args.prompt and args.role == "image-to-video" and not args.image:
         parser.error("Provide --image for image-to-video")
+    if (args.style or args.look) and not args.prompt:
+        parser.error("Style and palette options require --prompt")
+    if args.look:
+        args.look = args.look.resolve()
     if args.model == "auto":
         parser.error("Run auto without --model")
     if args.model is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.model):
@@ -581,6 +587,9 @@ def main():
         report["character"] = character
     try:
         from tools import ltx_pin, local_video_ai
+        if args.style or args.look:
+            report["direction"] = video_direction.prepare(args.prompt, style=args.style, look=args.look)
+            args.prompt = report["direction"]["prompt"]
         system = report["hardware"] = ltx_pin.runtime()
         # Capture exact totals for admission without changing legacy pin identity.
         import psutil

@@ -79,6 +79,8 @@ def main(ready, argv):
     keyframe.add_argument("--at", type=float, help="Use this exact time in seconds instead of ranking frames")
     keyframe.add_argument("--seed", type=int, default=0)
     keyframe.add_argument("--role", choices=("cinematic", "animation", "preview"), default="cinematic")
+    from tools import video_direction
+    video_direction.flags(keyframe)
     runtime_options(keyframe)
     character = commands.add_parser("character", help="Manage local reference images")
     actions = character.add_subparsers(dest="action", required=True)
@@ -103,6 +105,10 @@ def main(ready, argv):
             print(json.dumps(result, indent=2))
             return 0
         renderer = Renderer(ready, args.out, args.bits, args.wait)
+        if args.style or args.look:
+            if not args.prompt:
+                raise ValueError("Style and palette options require a prompt draft")
+            args.prompt = video_direction.prepare(args.prompt, style=args.style, look=args.look)["prompt"]
         path = video_keyframes.create(args.out, video=args.video, at=args.at, prompt=args.prompt,
                                       renderer=renderer, role=args.role, seed=args.seed)
         print(path.resolve())

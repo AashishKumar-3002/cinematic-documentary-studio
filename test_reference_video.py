@@ -102,3 +102,17 @@ class Characters(Files):
         with self.assertRaises(ValueError):
             assets.register(self.root, "ember", self.image, region=[0,.5,1,.2])
         self.assertEqual(assets.list_all(self.root), [])
+
+
+class Style(Files):
+    def test_consistent_palette(self):
+        from tools import video_direction as vd
+        a = vd.prepare("scene one", style="anime", look=self.image)
+        b = vd.prepare("scene two", style="anime", look=self.image)
+        self.assertEqual(a["palette"], b["palette"])
+        self.assertIn("#ff0000", a["prompt"])
+        self.assertIn("cel shadows", b["prompt"])
+        self.assertEqual(vd.colour_error(a["colour_profile"], ref.thumbnail(picture())), 0)
+        self.assertGreater(vd.colour_error(a["colour_profile"], ref.thumbnail(picture(background="white"))), 40)
+        with self.assertRaises(ValueError):
+            vd.prepare("shot", style="typo")
