@@ -31,3 +31,39 @@ def boundary(path, sha, index, root, review_only):
     if read(receipt) != dict(source=sha, frame=index, sha256=assets.digest(image)):
         raise ValueError("Cached handoff changed. Use a new output directory.")
     return image
+
+
+def inspect_clip(path, count):
+    import json
+    if path.suffix.lower() not in (".mp4", ".mov", ".mkv"):
+        raise ValueError("Use a local MP4, MOV or MKV clip")
+    local_cut.verify(path, 24, count)
+    raw = local_cut.run("ffprobe", "-select_streams", "v:0", "-show_streams", "-of", "json", path)
+    stream = json.loads(raw)["streams"][0]
+    if (stream["avg_frame_rate"] != "24/1" or stream.get("sample_aspect_ratio", "1:1") not in ("1:1", "N/A")
+            or any(meta.get("rotation") for meta in stream.get("side_data_list", []))):
+        raise ValueError("Normalize footage to upright square pixels at 24 fps")
+    size = [stream["width"], stream["height"]]
+    if min(size) < 32 or any(n % 2 for n in size):
+        raise ValueError("Use even dimensions of at least 32 pixels")
+    return size
+
+
+def snapshot(source, sha, cache, review_only):
+    """Keep immutable reviewed media in the sequence, including its original audio."""
+    from tools.video_batch import directory
+    import shutil
+    trial = directory(cache / "footage")
+    copy = trial / ("clip" + source.suffix.lower())
+    if linked(copy):
+        raise ValueError("Linked footage copy")
+    if not copy.exists() and not review_only:
+        with TemporaryDirectory(dir=trial) as tmp:
+            staged = Path(tmp) / copy.name
+            shutil.copyfile(source, staged)
+            if assets.digest(staged) != sha:
+                raise ValueError("Clip changed during import")
+            staged.rename(copy)
+    if not copy.is_file() or assets.digest(copy) != sha:
+        raise ValueError("Missing or changed footage copy. Use a new output directory.")
+    return copy

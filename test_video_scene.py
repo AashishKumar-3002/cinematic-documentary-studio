@@ -63,3 +63,29 @@ class Scene(Files):
             with self.assertRaises(ValueError):
                 self.execute()
         self.engine.pin.assert_not_called()
+
+    def footage(self):
+        del self.shots[0]["image"]
+        self.shots[0]["clip"] = self.a.name
+        self.shots[1]["clip"] = self.b.name
+        self.assertEqual(self.execute(),0)
+        self.engine.pin.assert_not_called()
+
+    def test_local_review_and_resume(self):
+        self.footage()
+        self.assertEqual(self.execute(review_only=True),0)
+        self.engine.draw.assert_not_called()
+        row = self.report()["shots"]["two"]
+        self.assertEqual((self.out/row["video"]).read_bytes(),self.b.read_bytes())
+        (self.out/row["video"]).write_bytes(b"oops")
+        with self.assertRaisesRegex(ValueError,"footage copy"):
+            self.execute(review_only=True)
+
+    def test_clip_to_generated(self):
+        self.shots[0] = dict(id="one",clip=self.a.name,prompt="start")
+        self.assertEqual(self.execute(self.b),0)
+        self.engine.draw.assert_called_once()
+        self.shots[1].update(clip=self.b.name,frames=12)
+        with self.assertRaisesRegex(ValueError,"12 frames"):
+            self.execute()
+        self.engine.draw.assert_called_once()

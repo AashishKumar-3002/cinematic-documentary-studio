@@ -9,10 +9,10 @@ import tempfile
 
 from tools import local_cut, video_characters as assets, video_continuity as continuity
 from tools import video_semantics, video_checks, video_direction, video_keyframes, video_reference
-from tools import video_guidance, video_regions, video_strategy as strategy
+from tools import video_scene, video_guidance, video_regions, video_strategy as strategy
 from tools.video_registry import linked
 
-OPTIONS = {"continue_from", "guidance", "image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
+OPTIONS = {"clip", "continue_from", "guidance", "image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
            "camera", "end", "region", "travel", "frames", "seed", "retries", "checks", "takes", "continuity", "anchors", "motion_regions"}
 
 
@@ -84,7 +84,13 @@ def prepare(item, parent, root, fallback):
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError(f"Missing prompt for {name}")
     frames, seed, retries = item.get("frames",25), item.get("seed",0), item.get("retries",1)
-    if type(frames) is not int or frames < 9 or frames % 8 != 1:
+    imported = "clip" in item
+    if imported:
+        if type(frames) is not int or frames < 2:
+            raise ValueError("Provide a clip length of at least two frames")
+        if set(item) & {"video","image","character","keyframe","guidance","motion_regions","end","anchors"}:
+            raise ValueError("Use clip without generation sources, masking or anchors")
+    elif type(frames) is not int or frames < 9 or frames % 8 != 1:
         raise ValueError("Use 8k+1 frames, minimum 9")
     if type(seed) is not int or not 0 <= seed < 2**31 or type(retries) is not int or retries < 0:
         raise ValueError("Use a 31-bit nonnegative seed and nonnegative integer retries")
@@ -97,6 +103,10 @@ def prepare(item, parent, root, fallback):
     files = {key: input_path(parent, item[key]) for key in ("image","video","look","end") if key in item}
     region = item.get("region")
     source = {}
+    if imported:
+        files["clip"] = input_path(parent, item["clip"])
+        source["clip_size"] = video_scene.inspect_clip(files["clip"], frames)
+        takes, retries = 1, 0
     if "continue_from" in item:
         if sources:
             raise ValueError("A continuation takes its opening image from the preceding shot")
@@ -107,7 +117,7 @@ def prepare(item, parent, root, fallback):
         region = item.get("region", data["region"])
         if data["description"]:
             prompt = data["description"] + ". " + prompt
-    elif not sources and fallback:
+    elif not imported and not sources and fallback:
         kind, path, at = fallback
         if not path.is_file():
             raise ValueError(f"Missing {kind} file {path}")
@@ -119,7 +129,7 @@ def prepare(item, parent, root, fallback):
         if at is not None and (type(at) not in (float,int) or not math.isfinite(at) or at < 0):
             raise ValueError("Use a nonnegative frame time")
         source["at"] = at
-    elif "image" not in files and "continue_from" not in source:
+    elif not imported and "image" not in files and "continue_from" not in source:
         source["keyframe"] = video_direction.prepare(item.get("keyframe", prompt), style=item.get("style"),
             look=files.get("look"), pose=item.get("pose"))["prompt"]
     for key in ("image", "end"):
@@ -329,7 +339,12 @@ def feedback(out, key, shot, pin, *, save=None):
 
 def render_shot(shot, out, renderer, redo, review_only=False, vision=None, anchor=None,
                 max_renders=None, history=True):
-    pins = {"image-to-video": renderer.pin("image-to-video")}
+    imported = "clip" in shot.files
+    if imported and "image" not in shot.files:
+        clip = shot.files["clip"]
+        shot.files["image"] = video_scene.boundary(clip, assets.digest(clip), 0, out, review_only)
+    pins = {"image-to-video": (dict(backend="clip", size=shot.source["clip_size"])
+                               if imported else renderer.pin("image-to-video"))}
     if "keyframe" in shot.source:
         pins["cinematic"] = renderer.pin("cinematic")
     # Timing and sampled memory can change after an equivalent rebenchmark.
@@ -429,7 +444,11 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
     # explicit review. Disk contents alone are never evidence of a valid job.
     uncertain = False
     budget = shot.takes + shot.retries
-    if prior and not redo:
+    if imported:
+        path = video_scene.snapshot(shot.files["clip"], evidence["shot"]["inputs"]["clip"], cache, review_only)
+        assess(path.parent, path, shot.seed, initial_plan)
+        budget = 0
+    elif prior and not redo:
         for index, trial in prior:
             seed = (shot.seed + index) % (2**31)
             saved = pending_video(trial, shot, pin, seed, ref)
@@ -446,7 +465,8 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
 
     # A composite passing checks does not establish that the raw generation
     # strategy worked. Never use those results for future generation.
-    learn = history and not review_only and not shot.motion_regions and "guidance" not in shot.source
+    learn = (history and not imported and not review_only and not shot.motion_regions
+             and "guidance" not in shot.source)
     key = feedback_key(shot, pin, policy) if learn else None
     if learn and not attempts:
         initial_plan = feedback(out, key, shot, pin) or initial_plan
@@ -537,10 +557,9 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
                     print(name, "waiting for accepted predecessor", parent, flush=True)
                     write(index, report)
                     continue
-                from tools.video_scene import boundary
                 path = local_cut.inside(out.resolve(), prior["video"])
                 shot.source["previous_sha256"] = prior["sha256"]
-                shot.files["image"] = boundary(path, prior["sha256"], shots[parent].frames-1, out, review_only)
+                shot.files["image"] = video_scene.boundary(path, prior["sha256"], shots[parent].frames-1, out, review_only)
             group = shot.continuity and shot.continuity["group"]
             if group in anchors and anchors[group] is None:
                 report["shots"][name] = dict(status="blocked", missing_anchor=group)
