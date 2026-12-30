@@ -107,6 +107,12 @@ def prepare(args):
                 if "match_from" in row["world"]:
                     check(not args.animatic, "Use a generated shot to match a previous cut")
                     check(not row["follow"], "Use a cut for match_from, or pass --transition cuts")
+        if getattr(args,"auto_sound",False):
+            from tools import production_sound
+            spec = production_sound.direction(board)
+            video_batch.write(folder/"auto-audio.json", spec)
+            if spec["tracks"] and not args.plan_only:
+                args.audio = folder/"auto-audio.json"
         if args.audio:
             from tools import video_score
             video_score.prepare(args.audio, folder/"audio", board, fixed=args.frames is not None)
