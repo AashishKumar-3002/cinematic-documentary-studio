@@ -51,3 +51,13 @@ class Photography(unittest.TestCase):
             self.assertEqual(b.getpixel((640,360)),(64,0,0))
             with self.assertRaises(ValueError):
                 source(root,"../a.png")
+
+    def test_grade(self):
+        from tools.cine_grade import grade,curve,LOOKS
+        from PIL import Image
+        ramp = Image.linear_gradient("L").convert("RGB")
+        self.assertEqual(grade(ramp,{}).tobytes(),ramp.tobytes())
+        for look in LOOKS:
+            for i in range(3):
+                c = curve(look)[256*i:256*(i+1)]
+                self.assertEqual(c,sorted(c))
