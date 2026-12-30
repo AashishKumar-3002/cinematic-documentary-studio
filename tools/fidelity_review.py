@@ -14,7 +14,7 @@ def measure(image):
     return float(np.sqrt(energy)),float(((luma<=1)|(luma>=254)).mean())
 
 
-def protect(base, proposed, entry):
+def protect(base, proposed, entry, ordinal=0):
     width,height = base.size
     small = max(32,width//8),max(32,height//8)
     a,b = base.resize(small),proposed.resize(small)
@@ -22,6 +22,7 @@ def protect(base, proposed, entry):
     before,clip = measure(base)
     after,end = measure(proposed)
     if drift>12 or end-clip>.04 or after<.65*before:
+        entry.setdefault("first_revert",ordinal)
         entry["reverted"] = entry.get("reverted",0)+1
         return base
     if drift>6 or end-clip>.015 or after>2.8*max(2,before):
@@ -64,7 +65,10 @@ def inspect(original, movie, rows, size, target, detail, events):
                                   encoded=round(float(np.mean(scores,axis=0)[1]),3),
                                   peak_change=round(peak,3))
             if entry.get("reverted"):
-                flag("unsafe_detail_reverted",row["start"])
+                events["unsafe_detail_reverted_"+entry["id"]] = dict(
+                    first_frame=row["start"]+entry["first_revert"],count=entry["reverted"])
+            if entry.get("lost_regions",0) and not entry["detail_frames"]:
+                flag("untracked_detail",row["start"])
             if entry.get("reference",{}).get("matched") is False:
                 flag("unmatched_reference",row["start"])
     if detail["degraded"]:

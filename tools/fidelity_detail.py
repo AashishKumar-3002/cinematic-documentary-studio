@@ -27,7 +27,7 @@ class Stabilize:
 
 
 class Reference:
-    """Restore a bounded high-pass layer where a supplied still still matches."""
+    """Restore a bounded high-pass layer where the opening image remains aligned."""
     def __init__(self, path, size, content, entry):
         from tools import video_reference
         from PIL import ImageOps
@@ -93,7 +93,7 @@ class Regions:
             patch,x,y = record
             h,w = patch.shape[:2]
             error,u,v = track(patch,rgb,x,y,6)
-            if error>22 or patch.std()<4:
+            if error>22 or patch.mean(axis=2).std()<4:
                 self.entry["lost_regions"] += 1
                 continue
             record[1:] = [u,v]
@@ -112,3 +112,13 @@ class Regions:
         # Refine visible contours only. Avoid identity synthesis or invented fingers.
         sharp = result.filter(ImageFilter.UnsharpMask(radius=1.6,percent=48,threshold=3))
         return Image.composite(sharp,result,mask.filter(ImageFilter.GaussianBlur(8)))
+
+def blend(base, restored, strength):
+    """Prefer the model on outlines but retain faint texture it smooths away."""
+    # A low-contrast detail such as rain can disappear in otherwise smooth sky.
+    def ridge(image):
+        luma = image.convert("L")
+        return ImageChops.difference(luma,luma.filter(ImageFilter.GaussianBlur(2)))
+    lost = ImageChops.subtract(ridge(base),ridge(restored))
+    mask = lost.point([min(125,i*25) for i in range(256)]).filter(ImageFilter.GaussianBlur(1.5))
+    return Image.composite(base,Image.blend(base,restored,strength),mask)

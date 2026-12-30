@@ -64,6 +64,9 @@ class Restorer:
         check(verified(data,spec), "Unverified restoration weights")
         if device=="auto":
             device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+        check(device=="cpu" or (device=="cuda" and torch.cuda.is_available())
+              or (device=="mps" and torch.backends.mps.is_available()),
+              f"Requested enhancement device {device} unavailable. Use --enhance-device auto")
         self.device = device
         self.tile = 256 if device=="cuda" else 384 if device=="mps" else 320
         self.halo = spec["depth"]+2

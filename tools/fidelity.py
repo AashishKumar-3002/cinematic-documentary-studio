@@ -5,7 +5,7 @@ from importlib.util import find_spec
 from PIL import Image
 from tools import fidelity_models as models, production_scale, fidelity_review
 from tools.director import check
-from tools.fidelity_detail import Stabilize, Reference, Regions, boxes
+from tools.fidelity_detail import Stabilize, Reference, Regions, boxes, blend
 
 LANCZOS = Image.Resampling.LANCZOS
 
@@ -38,10 +38,10 @@ def resolve(args,style):
 
 def fit(size, target):
     factor = min(d/s for s,d in zip(size,target))
-    return tuple(min(d,2*round(s*factor/2)) for s,d in zip(size,target))
+    return tuple(max(2,min(d,2*round(s*factor/2))) for s,d in zip(size,target))
 
 
-def engine(args, size, report):
+def engine(args, report):
     if args.enhancer is not None:
         session = models.Restorer(args.style,args.enhancer,args.enhance_device)
         report.update(engine=session.info,scaling=session.info["model"].removesuffix(".pth"))
@@ -54,7 +54,7 @@ def engine(args, size, report):
 
 
 def stream(images, rows, size, target, args, stage, report):
-    session = engine(args,size,report)
+    session = engine(args,report)
     content = fit(size,target)
     report.update(content_size=content,shots=[])
     selected = session is not None or bool(args.sr)
@@ -71,6 +71,8 @@ def stream(images, rows, size, target, args, stage, report):
             path = getattr(args,"references",{}).get(index)
             reference = Reference(path,size,content,entry) if path and selected else None
             for ordinal in range(entry["frames"]):
+                if selected and (ordinal%12==0 or ordinal+1==entry["frames"]):
+                    print("Restoring",entry["id"],ordinal+1,"/",entry["frames"],flush=True)
                 frame = next(images)
                 base = frame.resize(content,LANCZOS)
                 result = base
@@ -82,11 +84,13 @@ def stream(images, rows, size, target, args, stage, report):
                             yield frame
                         with closing(production_scale.upscale(one(),size,stage,args.sr)) as source:
                             restored = next(source)
-                    result = Image.blend(base,restored.resize(content,LANCZOS),strength)
+                    result = blend(base,restored.resize(content,LANCZOS),strength)
                     if reference:
                         result = reference.apply(frame,result)
                     result = local.apply(frame,result)
-                    result = fidelity_review.protect(base,stabilize.apply(frame,base,result),entry)
+                    result = fidelity_review.protect(base,stabilize.apply(frame,base,result),entry,ordinal)
+                    if result is base:
+                        stabilize = Stabilize()
                 canvas = Image.new("RGB",target)
                 canvas.paste(result,tuple((a-b)//2 for a,b in zip(target,content)))
                 yield canvas
