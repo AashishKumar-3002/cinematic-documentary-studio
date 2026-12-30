@@ -139,6 +139,8 @@ def mix(folder, rows, stage, result, source=None):
                     voice += next(reader)
                 else:
                     bed += next(reader)
+                if frame+1 == track["start"]+track["frames"]:
+                    reader.close()
             active = [(t,r) for t,r in active if frame+1 < t["start"]+t["frames"]]
             speaking = np.max(np.abs(voice)) > .008
             target = duck if speaking else 1.

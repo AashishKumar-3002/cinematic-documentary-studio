@@ -109,10 +109,9 @@ def speak(folder, root, voice, text):
     return engine, out
 
 
-def pcm(path, channels=1, filters="anull", limit=None):
+def pcm(path, filters="anull"):
     return local_cut.run("ffmpeg", "-nostdin", "-protocol_whitelist", "file", "-i", path,
-                         "-map", "0:a:0", "-af", filters, "-ar", str(RATE), "-ac", str(channels),
-                         *(["-t", str(limit)] if limit else []), "-f", "s16le", "-")
+                         "-map", "0:a:0", "-af", filters, "-ar", str(RATE), "-ac", "1", "-f", "s16le", "-")
 
 
 def write_wav(path, data, channels=1):
@@ -127,19 +126,24 @@ def estimate(samples):
     energy = np.sqrt(np.mean(frames**2, axis=1))
     level = energy / max(1., float(np.percentile(energy[energy > 0], 90)))
     hiss = np.abs(np.diff(frames, axis=1)).mean(axis=1) / np.maximum(energy, 1.)
+    # Similar loudness can mask vowel changes. Use low-band energy to narrow
+    # rounded shapes instead of leaving the jaw fully open through whole words.
+    power = np.abs(np.fft.rfft(frames*np.hanning(STEP)))**2
+    low = power[:,12:24].sum(axis=1) / np.maximum(power[:,12:100].sum(axis=1), 1.)
     return ["X" if v < .055 else "G" if h > .42 else "B" if v < .25 else
-            "C" if v < .68 else "D" for v, h in zip(level, hiss)]
+            "F" if f > .9 else "E" if f > .62 else "C" if v < .9 else "D"
+            for v, h, f in zip(level, hiss, low)]
 
 
 def prepare(root, voice, line, target, sync):
     """Return the exact performance used by both the audio mixer and rig."""
-    text = line["text"]
+    text = line.get("text")
     emotion = line.get("emotion", "neutral")
     check(filled(text) and "\x00" not in text and emotion in DELIVERY, "Check speech text and emotion")
     speed = number(voice.get("speed", 1), .75, 1.3)
     pitch = number(voice.get("pitch", 1), .8, 1.2)
     with TemporaryDirectory(dir=target.parent) as tmp:
-        folder = Path(tmp)
+        folder = Path(tmp).resolve()
         if "recording" in line:
             engine = "recording"
             data = pcm(asset(root, line["recording"]))
@@ -150,7 +154,7 @@ def prepare(root, voice, line, target, sync):
             data = pcm(sound, filters=f"aresample={RATE},asetrate={round(RATE*shift)},"
                        f"aresample={RATE},atempo={t*speed/shift:.6f}")
         samples = np.frombuffer(data, dtype="<i2")
-        check(len(samples) and np.max(np.abs(samples.astype(np.int32))) > 50, "Empty or silent dialogue")
+        check(len(samples) and np.max(np.abs(samples.astype(np.int32))) > 164, "Empty or silent dialogue")
         write_wav(target, data)
         count = (len(samples)+STEP-1)//STEP
         if "cues" in line:

@@ -21,6 +21,7 @@ def arguments(argv):
     p.add_argument("--out",type=Path,required=True,help="New folder for plan, storyboard and takes")
     p.add_argument("--studio",help="Recipe ID from studio.py bible")
     p.add_argument("--style",choices=sorted(video_direction.styles()))
+    p.add_argument("--audio",type=Path,help="Local dialogue, voices, music and effects JSON")
     p.add_argument("--world",type=Path,help="Local cast, locations, props and feature references")
     p.add_argument("--context",default="",help="Shared cast, geography or design details")
     p.add_argument("--transition",choices=("auto","cuts","follow"),default="auto")
@@ -30,7 +31,7 @@ def arguments(argv):
     p.add_argument("--image",type=Path,help="Opening image for shot one")
     p.add_argument("--clip",action="append",default=[],metavar="N=FILE",help="Use footage for beat N, starting at 1")
     mode = p.add_mutually_exclusive_group()
-    mode.add_argument("--animatic",action="store_true",help="Render a silent robot blocking rehearsal")
+    mode.add_argument("--animatic",action="store_true",help="Render a robot blocking rehearsal")
     mode.add_argument("--render",action="store_true",help="Render approved material via local sequence pins")
     p.add_argument("--bits",type=int,choices=(4,8,16))
     p.add_argument("--wait",type=int,default=0)
@@ -88,7 +89,12 @@ def prepare(args):
                 if "match_from" in row["world"]:
                     check(not args.animatic, "Use a generated shot to match a previous cut")
                     check(not row["follow"], "Use a cut for match_from, or pass --transition cuts")
+        if args.audio:
+            from tools import video_score
+            video_score.prepare(args.audio, folder/"audio", board, fixed=args.frames is not None)
         plan = story_plan.sequence(board)
+        if args.audio:
+            video_score.direct_motion(board, plan)
         if args.world:
             plan["world"] = spec
             for shot in plan["shots"]:
@@ -120,16 +126,17 @@ def render(args, root, board, plan):
         video_batch.write(path,plan)
     else:
         path = root/"plan.json"
-    if all("clip" in shot for shot in plan["shots"]):
+    footage = all("clip" in shot for shot in plan["shots"])
+    if footage:
         status = video_batch.run(path,root/"takes",None,root,vision=args.vision)
-        if not status:
-            video_assembly.assemble(root/"takes",root/"edit")
     else:
         # The existing sequence CLI owns the private runtime, pin resolution,
         # resource checks, retries, review-only recovery and final publication.
         cmd = [sys.executable, str(story_plan.ROOT/"video.py"), "sequence", str(path),
                "--out",str(root/"takes"),"--assemble",str(root/"edit"),
                "--max-renders",str(args.max_renders),"--wait",str(args.wait)]
+        if args.audio:
+            cmd.extend(["--audio",str(root/"audio")])
         if args.bits:
             cmd.extend(["--bits",str(args.bits)])
         if args.vision:
@@ -138,6 +145,8 @@ def render(args, root, board, plan):
     if status:
         print("No master exported. Saved plan:",path,file=sys.stderr)
         return status
+    if footage:
+        video_assembly.assemble(root/"takes", root/"edit", audio=root/"audio" if args.audio else None)
     report = video_batch.read(root/"takes"/"sequence.json")
     title = "Blocking rehearsal" if args.animatic else "Selected takes"
     html = story_board.sheet(board,root,title,review=report)
@@ -153,6 +162,10 @@ def main(argv):
         generated = sum("clip" not in s for s in plan["shots"])
         print(root/"storyboard.html",flush=True)
         print(f"{len(board['shots'])} shots, {board['frames']} frames, {board['frames']/24:.2f}s at 24 fps")
+        if args.audio:
+            print("Prepared voices and sound", root/"audio"/"score.json", flush=True)
+            if args.render:
+                print("Dubbing only. Check lip alignment on generated or supplied footage.", flush=True)
         if args.world:
             count = sum(len(row["world"]["tracks"]) for row in board["shots"])
             if count:

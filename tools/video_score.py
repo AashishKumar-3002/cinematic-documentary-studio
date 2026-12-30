@@ -1,7 +1,8 @@
 """Compile shot-local audio cues to an editable, self-contained performance at 24 fps."""
 import json
+import wave
 
-from tools import story_plan, video_batch as batch, video_characters as assets, video_speech as speech
+from tools import local_cut, story_plan, video_batch as batch, video_characters as assets, video_speech as speech
 from tools.director import check
 from tools.video_speech import FPS, number
 
@@ -110,9 +111,12 @@ def prepare(path, folder, board, *, fixed=False):
         target = folder/f"track-{i+1:03}.wav"
         if "file" in track:
             sound = speech.asset(root, track["file"])
-            data = speech.pcm(sound, channels=2, limit=frames/FPS)
-            check(data and any(data), "Empty or silent audio track")
-            speech.write_wav(target, data, 2)
+            local_cut.run("ffmpeg", "-nostdin", "-protocol_whitelist", "file", "-i", sound,
+                          "-map", "0:a:0", "-ar", str(speech.RATE), "-ac", "2", "-c:a", "pcm_s16le",
+                          "-t", str(frames/FPS), target)
+            with wave.open(str(target), "rb") as reader:
+                check(any(any(chunk) for chunk in iter(lambda: reader.readframes(8192), b"")),
+                      "Empty or silent audio track")
         else:
             check(bus != "music" and not loop, "Provide local music files. Effects have a fixed duration.")
             video_mix.effect(track["effect"], frames, target, seed=i)
