@@ -37,6 +37,8 @@ def entities(value):
             words(text)
         for feature, rule in features.items():
             identifier(feature)
+            validate("--" not in name and "--" not in feature and not name.endswith("-"),
+                     "Reserve double dashes for world track names")
             identifier(name + "--" + feature)
             fields(rule, ("box", "max_error", "variant_by"), feature)
             box(rule.get("box"))
@@ -134,6 +136,23 @@ def apply(item, snapshot):
     return shot
 
 
+def compare(layout, reference):
+    """Allow one cell of registration error after resizing a moving, tracked crop."""
+    import numpy as np
+    # Tiny source patches land on different pixel boundaries at different zooms.
+    # Align by translation only. Never wrap the edges or tune a threshold per shot.
+    padded = np.pad(layout, ((1, 1), (1, 1), (0, 0)), mode="edge")
+    shifted = np.stack([padded[y:y+8, x:x+8] for y in range(3) for x in range(3)])
+    delta = shifted - reference
+    colours = np.abs(delta).mean(axis=(1, 2, 3))
+    edges = sum(np.abs(np.diff(delta, axis=i)).mean(axis=(1, 2, 3)) for i in (1, 2)) / 2
+    errors = np.maximum(colours, edges)
+    best = errors.argmin()
+    # Registration must never hide a whole-patch colour shift.
+    tint = float(np.abs((layout - reference).mean(axis=(0, 1))).mean())
+    return max(tint, float(errors[best])), max(tint, float(colours[best])), float(edges[best])
+
+
 class Review:
     """Track local colour and edge layout independently for each visible feature."""
     def __init__(self, policy):
@@ -157,11 +176,8 @@ class Review:
                 limit=rule["max_error"], max_error=0., peak_frame=0))
             if anchor is None:
                 continue
-            delta = layout - np.asarray(anchor["layout"], dtype=np.float32).reshape(8, 8, 3)
-            colour = float(np.abs(delta).mean())
-            # Compare gradients as well. Swapping two markings can leave mean colour unchanged.
-            edges = sum(float(np.abs(np.diff(delta, axis=i)).mean()) for i in (0, 1)) / 2
-            error = max(colour, edges)
+            reference = np.asarray(anchor["layout"], dtype=np.float32).reshape(8, 8, 3)
+            error, colour, edges = compare(layout, reference)
             if error > row["max_error"]:
                 row.update(max_error=round(error, 2), peak_frame=frame,
                            colour_error=round(colour, 2), edge_error=round(edges, 2))
@@ -188,7 +204,7 @@ class Ledger:
                 self.origins.setdefault(rule["key"], shot.name)
 
     def policy(self, shot):
-        return {name: dict(rule, anchor=self.memory.get(rule["key"]), frames=shot.frames)
+        return {name: dict(rule, anchor=self.memory.get(rule["key"]), frames=shot.frames, version=1)
                 for name, rule in (shot.world or {}).get("tracks", {}).items()}
 
     def missing(self, shot, policy):

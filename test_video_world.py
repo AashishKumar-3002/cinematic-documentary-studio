@@ -129,3 +129,22 @@ class Footage(Files):
         report = self.execute(0)
         self.assertEqual(report["shots"]["c"]["match_from"], "a")
         self.assertEqual(video_assembly.inputs(self.out)[-1]["end"], 27)
+
+
+class Registration(unittest.TestCase):
+    def test_small_shift_and_colour_change(self):
+        import numpy as np
+        ref = np.zeros((8,8,3), dtype=np.float32)
+        ref[:,2:5] = 160
+        moved = np.roll(ref, 1, axis=1)
+        self.assertEqual(world.compare(moved, ref)[0], 0)
+        self.assertGreater(world.compare(moved + 60, ref)[0], 32)
+        self.assertGreater(world.compare(ref.transpose(1,0,2), ref)[0], 32)
+
+    def test_reposition_and_hide(self):
+        spec = cast()
+        spec["shots"] = dict(b=dict(boxes=dict(lin=dict(face=None, coat=[.3,.2,.6,.9]))))
+        rows, _ = world.resolve(spec, ["a","b"])
+        self.assertNotIn("lin--face", rows["b"]["tracks"])
+        self.assertEqual(rows["b"]["tracks"]["lin--coat"]["box"], [.3,.2,.6,.9])
+        self.assertEqual(rows["a"]["tracks"]["lin--coat"]["key"], rows["b"]["tracks"]["lin--coat"]["key"])
