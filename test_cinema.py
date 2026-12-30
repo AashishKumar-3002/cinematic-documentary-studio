@@ -78,3 +78,78 @@ class Photography(unittest.TestCase):
         size,filters = polish((512,320),2,True)
         self.assertEqual(size,(1024,640))
         self.assertEqual([f.split("=")[0] for f in filters],["hqdn3d","scale","unsharp"])
+
+
+class Finish(unittest.TestCase):
+    def setUp(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from tools.studio_runtime import find_tool
+        from tools.cine_edit import main
+        if not all(find_tool(tool,False) for tool in ("ffmpeg","ffprobe")):
+            self.skipTest("FFmpeg tools unavailable")
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.run_cli = main
+
+    def test_rejected_output_and_protected_destinations(self):
+        import json
+        from PIL import Image
+        Image.new("RGB",(1280,720)).save(self.root/"a.png")
+        path = self.root/"spec.json"
+        shot = dict(frames=6,moving=True,layers=[dict(src="a.png")])
+        path.write_text(json.dumps(dict(version=1,shots=[shot])))
+        out = self.root/"finished"
+        args = [str(path),"--out",str(out)]
+        self.assertEqual(self.run_cli(args),2)
+        data = json.loads((out/"cinema.json").read_text())
+        self.assertEqual(set(data["events"]),{"black","possible_freeze"})
+        self.assertTrue((out/"master.mp4").is_file())
+        self.assertTrue((out/"review.html").is_file())
+        with self.assertRaises(SystemExit):
+            self.run_cli(args)
+
+    def test_finish_with_sound_captions_and_integrity(self):
+        from tools import local_cut
+        from tools.video_characters import digest
+        import json
+        src = self.root/"master.mp4"
+        local_cut.run("ffmpeg","-f","lavfi","-i","testsrc2=s=160x90:r=24:d=1",
+                      "-f","lavfi","-i","anullsrc=r=48000:cl=stereo:d=1","-c:v","libx264","-c:a","aac",src)
+        info = dict(format="studio-master-v1",size=[160,90],frames=24,fps=24,sha256=digest(src),
+                    audio="directed",shots=[dict(start=0,end=24)])
+        path = self.root/"timeline.json"
+        path.write_text(json.dumps(info))
+        (self.root/"captions.srt").write_bytes(b"caption")
+        out = self.root/"graded"
+        args = ["--edit",str(self.root),"--scale","2","--restore","--out",str(out)]
+        self.assertEqual(self.run_cli(args),0)
+        self.assertEqual(json.loads((out/"cinema.json").read_text())["size"],[320,180])
+        self.assertEqual((out/"captions.srt").read_bytes(),b"caption")
+        def audio(movie):
+            return local_cut.run("ffmpeg","-i",movie,"-map","0:a:0","-c","copy","-f","hash","-")
+        self.assertEqual(audio(src),audio(out/"master.mp4"))
+        path.write_text(json.dumps(dict(info,sha256="changed")))
+        args[-1] = str(self.root/"bad")
+        with self.assertRaises(SystemExit):
+            self.run_cli(args)
+        self.assertFalse((self.root/"bad").exists())
+
+    def test_dissolve_duration_and_short_plate(self):
+        import json
+        from tools import local_cut
+        from PIL import Image
+        spec = self.root/"r.json"
+        for name in ("red","blue"):
+            Image.new("RGB",(1280,720),name).save(self.root/(name+".png"))
+        def shot(name):
+            return dict(frames=6,beat="reflect",layers=[dict(src=name)])
+        spec.write_text(json.dumps(dict(version=1,shots=[shot("red.png"),shot("blue.png")])))
+        out = self.root/"mix"
+        self.assertEqual(self.run_cli([str(spec),"--out",str(out)]),0)
+        local_cut.verify(out/"master.mp4",24,10)
+        spec.write_text(json.dumps(dict(version=1,shots=[dict(shot("mix/master.mp4"),frames=11)])))
+        with self.assertRaises(SystemExit):
+            self.run_cli([str(spec),"--out",str(self.root/"too-long")])
+        self.assertFalse((self.root/"too-long").exists())

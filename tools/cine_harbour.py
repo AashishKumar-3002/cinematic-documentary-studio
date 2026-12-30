@@ -148,7 +148,7 @@ def render(t,u,shot):
         d.polygon([tuple(p) for p in polys[k]],fill=tuple(hues[k]))
     # Rigged lateen boats move in world space, with independent heave.
     for i in range(18):
-        x,z = -37+(i*23)%75,-29-(i*13)%23
+        x,z = -37+(i*23)%75,-34-(i*13)%18
         x += t*(.48 if i%2 else -.42)
         w = 1.6 + i%4*.4
         y = .42+.09*sin(t*3+i)

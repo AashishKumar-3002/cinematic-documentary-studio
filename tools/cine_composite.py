@@ -28,7 +28,9 @@ def reader(path, size, frames, trim=0):
     if path.suffix.lower() in (".png",".jpg",".jpeg",".webp"):
         with Image.open(path) as pic:
             plate = pic.convert("RGBA")
-            plate.thumbnail(size,Image.Resampling.LANCZOS)
+            ratio = min(size[0]/plate.width,size[1]/plate.height)
+            plate = plate.resize((max(1,round(plate.width*ratio)),max(1,round(plate.height*ratio))),
+                                 Image.Resampling.LANCZOS)
             yield lambda: plate.copy()
         return
     w,h = size

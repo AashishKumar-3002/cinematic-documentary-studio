@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from PIL import Image
-from tools import local_cut, video_mix
+from tools import local_cut, video_mix, cine_review
 from tools.cine_camera import MOVES
 from tools.cine_composite import composite,reader,source,SIZE,SETS
 from tools.cine_effects import KINDS
@@ -28,6 +28,9 @@ def bounded(value,lo,hi,integer=False):
 
 
 def validate(s,root):
+    check(type(s.get("moving",True)) is bool,"moving must be a boolean")
+    check("macro" not in s or (s.get("set")=="watch" and type(s["macro"]) is bool),
+          "Use a boolean macro option on a watch shot")
     check(s.get("set") in SETS or ("set" not in s and s.get("layers")),"Choose a set or supply layers")
     check(s.get("light","sunset") in RIGS and s.get("camera","locked") in MOVES,"Unknown camera or light")
     if "camera" in s:
@@ -50,7 +53,11 @@ def validate(s,root):
         bounded(x,0,1)
         bounded(y,0,1)
     for layer in s.get("layers",[]):
-        source(root,layer["src"])
+        asset = source(root,layer["src"])
+        image = asset.suffix.lower() in (".png",".jpg",".jpeg",".webp")
+        check(image or asset.suffix.lower() in (".mp4",".mov",".mkv",".webm",".avi"),
+              "Expected an image or rendered video plate")
+        check(not image or not layer.get("trim"),"Trim applies only to video")
         a = bounded(layer.get("start",0),0,s["frames"]-1,True)
         bounded(layer.get("end",s["frames"]),a+1,s["frames"],True)
         bounded(layer.get("opacity",1),0,1)
@@ -107,6 +114,17 @@ def existing(root):
     movie = source(root,"master.mp4")
     check(data["format"]=="studio-master-v1" and data["fps"]==24 and digest(movie)==data["sha256"],
           "Expected an unchanged 24 fps studio master")
+    end = 0
+    for row in data["shots"]:
+        check(row["start"]==end and type(row["end"]) is int and row["end"]>end,
+              "Non-contiguous studio timeline")
+        end = row["end"]
+    check(end and end==data["frames"],"Timeline does not cover the master")
+    streams = json.loads(local_cut.run("ffprobe","-show_streams","-of","json",movie))["streams"]
+    video = next(s for s in streams if s["codec_type"]=="video")
+    check(data["size"]==[video["width"],video["height"]],"Timeline size differs from master")
+    check((data["audio"]!="silent")==any(s["codec_type"]=="audio" for s in streams),
+          "Timeline audio differs from master")
     local_cut.verify(movie,24,data["frames"],sound=data["audio"]!="silent")
     return movie,data
 
@@ -180,13 +198,15 @@ def export(args):
         encode(images,movie,size,audio,bool(args.edit),settings,filters)
         if args.edit:
             check(digest(original)==info["sha256"],"Master changed during export")
-        report = local_cut.verify(movie,24,rows[-1]["end"],sound=bool(audio))
+        report = cine_review.inspect(movie,rows,output_size,bool(audio))
         report.update(size=output_size,filters=filters,origin=origin,shots=rows,grade=settings,sha256=digest(movie))
         (result/"cinema.json").write_text(json.dumps(report,indent=2),encoding="utf8")
+        (result/"review.html").write_text(cine_review.page(report),encoding="utf8")
         check(not out.exists() and not linked(out),"Output appeared during export")
         result.rename(out)
     print(out/"master.mp4")
-    return 0
+    print(report["status"],out/"review.html")
+    return 2 if report["events"] else 0
 
 
 def main(argv):
@@ -202,5 +222,5 @@ def main(argv):
     p.add_argument("--bloom",type=float,default=0)
     try:
         return export(p.parse_args(argv))
-    except (KeyError,TypeError,ValueError,OSError,subprocess.SubprocessError) as exc:
+    except (KeyError,TypeError,ValueError,OSError,AttributeError,StopIteration,subprocess.SubprocessError) as exc:
         p.exit(1,f"Cinema export failed. {exc}\n")

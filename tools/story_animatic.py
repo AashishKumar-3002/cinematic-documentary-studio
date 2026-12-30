@@ -112,9 +112,10 @@ def viewport(row, fraction, previous):
         # Approximate blocking on a flat stage. A true orbit needs a 3D scene.
         from tools.cine_camera import path
         dx,dy,dz,_ = path(move,fraction,120)
-        x += dx-path(move,0,120)[0]
-        y -= dy
-        z *= 1+dz/400
+        ox,oy,oz,_ = path(move,0,120)
+        x += dx-ox
+        y -= dy-oy
+        z *= 1+(dz-oz)/400
     return z,x,y
 
 
