@@ -9,7 +9,7 @@ import tempfile
 
 from tools import local_cut, video_characters as assets, video_continuity as continuity
 from tools import video_semantics, video_checks, video_direction, video_keyframes, video_reference
-from tools import video_scene, video_guidance, video_regions, video_strategy as strategy
+from tools import video_world, video_scene, video_guidance, video_regions, video_strategy as strategy
 from tools.video_registry import linked
 
 OPTIONS = {"clip", "continue_from", "guidance", "image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
@@ -53,6 +53,11 @@ def input_path(folder, name):
     return path
 
 
+class Sequence(dict):
+    """Ordered shots with optional state for the next episode."""
+    world = None
+
+
 @dataclass
 class Shot:
     name: str
@@ -69,6 +74,7 @@ class Shot:
     continuity: dict | None
     anchors: str
     motion_regions: list
+    world: dict | None = None
 
     def describe(self):
         return dict(id=self.name, direction=self.direction, source=self.source, frames=self.frames,
@@ -76,10 +82,12 @@ class Shot:
                     inputs={k: assets.digest(v) for k,v in self.files.items()})
 
 
-def prepare(item, parent, root, fallback):
+def prepare(item, parent, root, fallback, world=None):
     name = assets.identifier(item.get("id"))
     if set(item) - OPTIONS - {"id", "prompt"}:
         raise ValueError(f"Unknown shot fields in {name}")
+    if world:
+        item = video_world.apply(item, world)
     prompt = item.get("prompt")
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError(f"Missing prompt for {name}")
@@ -111,6 +119,8 @@ def prepare(item, parent, root, fallback):
         if sources:
             raise ValueError("A continuation takes its opening image from the preceding shot")
         source["continue_from"] = assets.identifier(item["continue_from"])
+    elif "match_from" in item:
+        source["match_from"] = item["match_from"]
     elif "character" in item:
         data, files["image"] = assets.load(root, item["character"])
         source.update(character=data)
@@ -129,7 +139,7 @@ def prepare(item, parent, root, fallback):
         if at is not None and (type(at) not in (float,int) or not math.isfinite(at) or at < 0):
             raise ValueError("Use a nonnegative frame time")
         source["at"] = at
-    elif not imported and "image" not in files and "continue_from" not in source:
+    elif not imported and "image" not in files and not source.keys() & {"continue_from","match_from"}:
         source["keyframe"] = video_direction.prepare(item.get("keyframe", prompt), style=item.get("style"),
             look=files.get("look"), pose=item.get("pose"))["prompt"]
     for key in ("image", "end"):
@@ -158,14 +168,14 @@ def prepare(item, parent, root, fallback):
             raise ValueError("Repeating the opening image requires a locked camera")
         source["guidance"] = config
     return Shot(name, direction, source, files, frames, seed, retries, region, travel, checks,
-                takes, group, anchors, regions)
+                takes, group, anchors, regions, world)
 
 
 def parse(plan, root, fallback=None, *, region=None, travel=None, checks=None, takes=None, motion_regions=None):
     plan = plan.resolve()
     data = read(plan)
     defaults = data.get("defaults", {})
-    if (set(data) - {"version","defaults","shots"} or data.get("version") != 1
+    if (set(data) - {"version","defaults","shots","world"} or data.get("version") != 1
             or not isinstance(defaults,dict) or set(defaults) - OPTIONS
             or not isinstance(data.get("shots"),list) or not data["shots"]):
         raise ValueError("Use a version 1 sequence with defaults and a nonempty shots array")
@@ -179,12 +189,16 @@ def parse(plan, root, fallback=None, *, region=None, travel=None, checks=None, t
         defaults["region"] = region
     if travel is not None:
         defaults["travel"] = travel
-    shots = {}
+    shots = Sequence()
+    timeline = {}
+    if "world" in data:
+        order = [assets.identifier(i.get("id") if isinstance(i, dict) else None) for i in data["shots"]]
+        timeline, shots.world = video_world.resolve(data["world"], order)
     groups = {}
     for item in data["shots"]:
         if not isinstance(item, dict):
             raise ValueError("Each shot must be a JSON object")
-        shot = prepare({**defaults, **item}, plan.parent, root, fallback)
+        shot = prepare({**defaults, **item}, plan.parent, root, fallback, timeline.get(item.get("id")) if timeline else None)
         if shot.name in shots:
             raise ValueError(f"Duplicate shot {shot.name}")
         parent = shot.source.get("continue_from")
@@ -532,7 +546,7 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
         raise ValueError("Unknown --redo shot")
     if dry_run:
         print(json.dumps([dict(**s.describe(), retries=s.retries, takes=s.takes,
-                               checks=s.checks, vision=vision, continuity=s.continuity, anchors=s.anchors,
+                               checks=s.checks, vision=vision, world=s.world, continuity=s.continuity, anchors=s.anchors,
                                motion_regions=s.motion_regions, history=history, max_renders=max_renders)
                           for s in shots.values()], indent=2))
         return 0
@@ -550,16 +564,18 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
     try:
         for name, shot in shots.items():
             parent = shot.source.get("continue_from")
-            if parent:
-                prior = report["shots"][parent]
+            match = shot.source.get("match_from")
+            dependency = parent or match
+            if dependency:
+                prior = report["shots"][dependency]
                 if prior["status"] not in ("accepted", "reused"):
-                    report["shots"][name] = dict(status="blocked", missing_predecessor=parent)
-                    print(name, "waiting for accepted predecessor", parent, flush=True)
+                    report["shots"][name] = dict(status="blocked", missing_predecessor=dependency)
+                    print(name, "waiting for accepted predecessor", dependency, flush=True)
                     write(index, report)
                     continue
                 path = local_cut.inside(out.resolve(), prior["video"])
                 shot.source["previous_sha256"] = prior["sha256"]
-                shot.files["image"] = video_scene.boundary(path, prior["sha256"], shots[parent].frames-1, out, review_only)
+                shot.files["image"] = video_scene.boundary(path, prior["sha256"], shots[dependency].frames-1, out, review_only)
             group = shot.continuity and shot.continuity["group"]
             if group in anchors and anchors[group] is None:
                 report["shots"][name] = dict(status="blocked", missing_anchor=group)
@@ -570,6 +586,10 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
                 shot, out, renderer, name in redo, review_only, vision, anchors.get(group), max_renders, history)
             if parent:
                 result["continue_from"] = parent
+            if match:
+                result["match_from"] = match
+            if shot.world:
+                result["visible"] = shot.world["visible"]
             if group and group not in anchors:
                 anchors[group] = (dict(shot=name, sha256=result["sha256"],
                                        signature=result["continuity"]["signature"])
