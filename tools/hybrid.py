@@ -8,10 +8,12 @@ import sys
 from tools import cine_edit, hybrid_art, hybrid_routes, shot_engines, story_direct, story_plan
 from tools import local_cut, video_batch, video_checks, video_reference, video_semantics
 from tools.director import check
+from tools import production
 from tools.video_characters import digest
 
 
 def flags(parser):
+    production.flags(parser)
     parser.add_argument("--art",action="append",default=[],metavar="N=FILE",
                         help="Supply an opening image on any new shot")
     parser.add_argument("--scene",action="append",default=[],metavar="N=FILE",
@@ -192,6 +194,8 @@ def main(argv):
     report = dict(format="studio-hybrid-v1",status="planning")
     root = None
     try:
+        production.configure(args)
+        report.update(quality=args.quality, audio="auto" if args.auto_sound else "directed" if args.audio else "source")
         check(not args.plan_only or not args.audio,"Omit --audio when planning without synthesis")
         check(0<args.guide_strength<=1,"Guide strength must be above 0 and at most 1")
         check(-3<=args.exposure<=3 and 0<=args.bloom<=1,"Invalid exposure or bloom")

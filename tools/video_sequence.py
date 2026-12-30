@@ -21,6 +21,7 @@ class Renderer:
         self.wait = wait
         self.review_only = review_only
         self.pins = {}
+        self.production_frames = 0
 
     def deadline(self):
         return time.monotonic() + self.wait if self.wait else None
@@ -46,6 +47,13 @@ class Renderer:
             finally:
                 (trial / "report.json").write_text(json.dumps(report, indent=2), encoding="utf8")
         pin = json.loads(ltx_pin.pin_path(root, role=role).read_text(encoding="utf8"))
+        if role == "image-to-video" and self.production_frames:
+            from tools.production import native_size
+            live = self.ready.execution_probe(pin["model"], "generate", False, self.deadline())
+            self.ready.require_ready(live)
+            size = native_size(pin, self.production_frames, live)
+            pin = dict(pin, benchmark_size=pin["size"], size=size)
+            print("Production inference", size, "benchmark", pin["benchmark_size"], flush=True)
         self.pins[role] = pin
         return pin
 
@@ -115,6 +123,7 @@ def main(ready, argv):
     review.add_argument("--look", type=Path)
     sequence = commands.add_parser("sequence", help="Render a resumable local shot plan")
     sequence.add_argument("plan", type=Path)
+    sequence.add_argument("--production-size", action="store_true")
     fallback = sequence.add_mutually_exclusive_group()
     fallback.add_argument("--image", type=Path, help="First frame for shots without a source")
     fallback.add_argument("--video", type=Path, help="Pick a keyframe for shots without a source")
@@ -185,6 +194,11 @@ def main(ready, argv):
                 ("image", args.image, None) if args.image else None)
             if args.assemble and not args.dry_run and (args.assemble.exists() or args.assemble.resolve() == args.out.resolve()):
                 raise ValueError("Choose a new, separate folder for --assemble")
+            if args.production_size and not args.dry_run:
+                from tools import video_batch
+                planned = video_batch.parse(args.plan, ready.ROOT, source)
+                if not any("clip" in s.files for s in planned.values()):
+                    renderer.production_frames = max(s.frames for s in planned.values())
             if args.audio:
                 if not args.assemble or not args.audio.is_dir():
                     raise ValueError("Use --audio with a prepared audio folder and --assemble")

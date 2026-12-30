@@ -23,7 +23,7 @@ def arguments(argv, *, hybrid=False):
     p.add_argument("--style",choices=sorted(video_direction.styles()))
     if not hybrid:
         p.add_argument("--cinema", action="store_true",help="Add photographic guidance to the board and prompts")
-    p.add_argument("--audio",type=Path,help="Local dialogue, voices, music and effects JSON")
+    p.add_argument("--audio",type=Path,help="Audio direction JSON" + (" or auto / source" if hybrid else ""))
     p.add_argument("--world",type=Path,help="Local cast, locations, props and feature references")
     p.add_argument("--context",default="",help="Shared cast, geography or design details")
     p.add_argument("--transition",choices=("auto","cuts","follow"),default="auto")
@@ -156,6 +156,8 @@ def render(args, root, board, plan):
         cmd = [sys.executable, str(story_plan.ROOT/"video.py"), "sequence", str(path),
                "--out",str(root/"takes"),"--assemble",str(root/"edit"),
                "--max-renders",str(args.max_renders),"--wait",str(args.wait)]
+        if getattr(args, "quality", None) == "production" and args.native == "auto":
+            cmd.append("--production-size")
         if args.audio:
             cmd.extend(["--audio",str(root/"audio")])
         if args.bits:
