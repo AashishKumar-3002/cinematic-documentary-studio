@@ -99,3 +99,36 @@ def review(movie,rows,audio,events,report):
     for row,level in zip(rows,result["shots"],strict=True):
         if level["rms_dbfs"] < -38:
             events["quiet_audio_"+row["id"]] = dict(first_frame=row["start"],count=1)
+
+
+def sync_steps(root, model_path):
+    """Only automatic footsteps can move. Authored scores never go through here."""
+    from tools import video_assembly, video_batch, video_mix, production_motion, pose_capture
+    from tools.cine_composite import reader
+
+    rows = video_assembly.inputs((root/"takes").resolve())
+    folder = (root/"audio").absolute()
+    score = video_mix.inspect(folder,rows)
+    tracks = video_batch.read(root/"auto-audio.json")["tracks"]
+    timing = {}
+    with pose_capture.detector(model_path) as detector:
+        for row in rows:
+            steps = [stem for track,stem in zip(tracks,score["stems"],strict=True)
+                     if track["shot"]==row["id"] and track["effect"]=="footstep"]
+            if not steps:
+                continue
+            count = row["end"]-row["start"]
+            size = (512,320) if row["size"][0]>=row["size"][1] else (320,512)
+            with reader(root/"takes"/row["video"],size,count,row["trim_start"]) as read:
+                poses = [production_motion.landmarks(read(),detector) for _ in range(count)]
+            evidence = production_motion.contact_check(poses,[None]*count)
+            hits = evidence.get("contacts",[])
+            reliable = evidence["untracked"] <= .2*count and len(hits)==len(steps) and all(
+                b-a>=5 for a,b in zip(hits,hits[1:]))
+            if reliable:
+                for stem, at in zip(steps,hits,strict=True):
+                    stem.update(start=row["start"]+at,frames=min(stem["frames"],count-at))
+            timing[row["id"]] = dict(method="heel_estimate" if reliable else "planned",
+                                     frames=[s["start"]-row["start"] for s in steps])
+    video_batch.write(folder/"score.json",score)
+    video_batch.write(folder/"contacts.json",timing)

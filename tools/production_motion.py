@@ -49,7 +49,7 @@ def landmarks(image, detector):
     if not result.pose_landmarks:
         return None
     pose = result.pose_landmarks[0]
-    if min(pose[i].visibility or 0 for i in (0,11,12,23,24,27,28)) < .45:
+    if min(pose[i].visibility or 0 for i in (0,11,12,23,24,27,28,29,30)) < .45:
         return None
     return [(p.x, p.y) for p in pose]
 

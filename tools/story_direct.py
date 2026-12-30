@@ -109,9 +109,9 @@ def prepare(args):
                     check(not row["follow"], "Use a cut for match_from, or pass --transition cuts")
         if getattr(args,"auto_sound",False):
             from tools import production_sound
-            spec = production_sound.direction(board)
-            video_batch.write(folder/"auto-audio.json", spec)
-            if spec["tracks"] and not args.plan_only:
+            sound_spec = production_sound.direction(board)
+            video_batch.write(folder/"auto-audio.json", sound_spec)
+            if sound_spec["tracks"] and not args.plan_only:
                 args.audio = folder/"auto-audio.json"
         if args.audio:
             from tools import video_score
@@ -140,6 +140,8 @@ def prepare(args):
         (folder/"storyboard.html").write_text(html,encoding="utf8")
         check(not out.exists() and not linked(out),"Destination appeared during planning")
         folder.rename(out)
+    if getattr(args,"auto_sound",False) and args.audio:
+        args.audio = out/"auto-audio.json"
     return out,board,plan
 
 
@@ -157,18 +159,23 @@ def render(args, root, board, plan):
     else:
         path = root/"plan.json"
     footage = all("clip" in shot for shot in plan["shots"])
+    sync_steps = (getattr(args,"quality",None)=="production" and args.auto_sound
+                  and args.audio and args.pose_model and any(
+                      t["effect"]=="footstep" for t in video_batch.read(root/"auto-audio.json")["tracks"]))
     if footage:
         status = video_batch.run(path,root/"takes",None,root,vision=args.vision)
     else:
         # The existing sequence CLI owns the private runtime, pin resolution,
         # resource checks, retries, review-only recovery and final publication.
         cmd = [sys.executable, str(story_plan.ROOT/"video.py"), "sequence", str(path),
-               "--out",str(root/"takes"),"--assemble",str(root/"edit"),
+               "--out",str(root/"takes"),
                "--max-renders",str(args.max_renders),"--wait",str(args.wait)]
         if getattr(args, "quality", None) == "production" and args.native == "auto":
             cmd.append("--production-size")
-        if args.audio:
-            cmd.extend(["--audio",str(root/"audio")])
+        if not sync_steps:
+            cmd.extend(["--assemble",str(root/"edit")])
+            if args.audio:
+                cmd.extend(["--audio",str(root/"audio")])
         if args.bits:
             cmd.extend(["--bits",str(args.bits)])
         if args.vision:
@@ -177,7 +184,10 @@ def render(args, root, board, plan):
     if status:
         print("No master exported. Saved plan:",path,file=sys.stderr)
         return status
-    if footage:
+    if sync_steps:
+        from tools import production_sound
+        production_sound.sync_steps(root,args.pose_model)
+    if footage or sync_steps:
         video_assembly.assemble(root/"takes", root/"edit", audio=root/"audio" if args.audio else None)
     report = video_batch.read(root/"takes"/"sequence.json")
     title = "Blocking rehearsal" if args.animatic else "Selected takes"

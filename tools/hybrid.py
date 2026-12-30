@@ -172,6 +172,14 @@ def produce(args,root,board,plan,report):
               row["motion"],"—",row["reason"],flush=True)
     report.update(look=args.look,scale=args.scale,restore=args.restore,vision_requested=args.vision,
                   guide_strength=args.guide_strength,bits=args.bits,art_variants=args.art_variants)
+    for row,beat in zip(rows,args.beats,strict=True):
+        if row["id"] in args.walk_bounds:
+            import re
+            from tools.production_motion import contacts
+            check(row["art"] in ("reference","diffusion") and not row.get("guide") and
+                  beat["camera"]=="track" and contacts(beat) and beat["frames"]>=17 and
+                  re.search(r"\b(left|right)\b",beat["action"],re.I),
+                  "Walk bounds require a side tracking walk with opening art and no other guide")
     if args.plan_only:
         report.update(status="planned")
         return 0
@@ -193,6 +201,14 @@ def produce(args,root,board,plan,report):
     video_batch.write(root/"hybrid.json",report)
     status = story_direct.render(args,root,board,plan)
     record_takes(root,rows)
+    if args.auto_sound:
+        timing = root/"audio"/"contacts.json"
+        planned = {}
+        for track in report["planned_tracks"]:
+            if track["effect"]=="footstep":
+                cue = planned.setdefault(track["shot"],dict(method="planned",frames=[]))
+                cue["frames"].append(track["at"])
+        report["footstep_timing"] = video_batch.read(timing) if timing.exists() else planned
     if status:
         report["status"] = "needs_review" if status==2 else "interrupted"
         return status
