@@ -118,6 +118,65 @@ Add a `features` object to an entity for visual checks. For example, a front-fac
 - On a failure, inspect the indicated `review.json` and the rejected preview. The retry uses a new seed and a consistency cue within the take budget. Fix a wrong opening reference before spending more attempts. Use `--review-only` on the original sequence and takes folder after correcting review boxes. Changed prompts or source images require a matching new take.
 - After a pass, `takes/sequence.json` names the exported `world_file` alongside it. Supply that file to the next episode with `--world`. It contains final declared states and compact visual signatures. Add the next shot cues and update framing as needed. Keep rehearsal references separate from final footage. These files contain private story and appearance data.
 
+## Phase 5 — Audio and performance direction
+
+Use `--audio` to direct speech, expressions, captions, ambience, effects and music. The default stays offline. Existing commands without this option retain their original sound behaviour.
+
+```sh
+python video.py direct --file generation/examples/rooftop.txt --studio anime --world generation/examples/rooftop.world.json --audio generation/examples/rooftop.audio.json --animatic --out output/phase5
+```
+
+This rehearsal uses a speaking robot and an off-screen radio operator. Open `edit/master.mp4` and load `edit/captions.srt` to see the dialogue. Inspect `contact-sheet.html` for timing and speaker cues, and `edit/mix.json` for the measured sample count, peak before AAC encoding and frames with background ducking. The example synthesizes rain, train noise and radio clicks locally. Its duration depends on the installed voice.
+
+### What moves with the dialogue
+
+The rehearsal rig drives one visible actor's mouth, eyelids, brows and facial expression. Off-screen lines leave its mouth alone. For generated footage, the director adds the lead's words, timing and emotion to the video motion prompt. The final edit dubs the prepared voices. Inspect lip alignment before release. Imported footage and completed model frames retain their original facial motion. A remix changes sound and subtitles only.
+
+### Write an audio direction file
+
+Use the IDs in the storyboard. This example assumes you supply a recording and a music file under `sound/` next to your JSON. Use local files you have permission to use. Omit any tracks you do not need.
+
+```json
+{
+  "version": 1,
+  "voices": {
+    "lin": {"pitch": 1.03, "speed": 0.98},
+    "operator": {}
+  },
+  "lead": "lin",
+  "sync": "auto",
+  "lines": [
+    {"shot": "shot-001", "speaker": "operator", "recording": "sound/call.wav", "text": "Do you hear it?"},
+    {"shot": "shot-002", "at": 4, "speaker": "lin", "emotion": "worried", "text": "It's getting closer."}
+  ],
+  "tracks": [
+    {"bus": "ambience", "effect": "rain", "db": -18},
+    {"bus": "music", "file": "sound/theme.flac", "db": -19, "loop": true}
+  ],
+  "duck_db": -10
+}
+```
+
+- `lead` defaults to the first voice. Use `null` for narration only. With a world file, the lead must be present in the shots where they speak.
+- A line needs a shot, speaker and caption text. Omit `recording` to synthesize it. Declare lines in speaking order within a shot. The default gap is three frames. Overlap is rejected. `at` counts 24 fps frames from the first retained frame of the shot. Continuations share one frame. The exported captions use the final edit clock.
+- The director measures the voice before video generation. It extends flexible shots to an 8k+1 length as needed. Imported clips and explicit `--frames` are fixed. Split long dialogue across shots if it exceeds model or memory limits.
+- Choose neutral, happy, surprised, angry, worried, tired or focused. These cues adjust the rig expression and synthetic pitch and pace. Recordings preserve the actor's delivery. Use a voice recording for precise acting.
+- The default voice engine uses macOS `say`, Windows PowerShell System.Speech, FFmpeg with Flite, or eSpeak NG according to availability. For repeatable voices specify a local engine and name in each profile, for example `{"engine":"say","name":"Samantha"}` if installed. Supported engine IDs are `say`, `sapi`, `flite`, `espeak-ng` and `piper`. The Piper name is a relative ONNX path with its adjacent ONNX.json file. Omitting it selects the studio's installed Piper voice. No engine or model is downloaded. Keep the same voice profiles for later episodes.
+- `sync` defaults to `auto`. It uses Rhubarb on PATH when present, otherwise it estimates mouth shapes from the sound. Select `estimated` or `rhubarb` explicitly to pin this behaviour. A line can point `cues` to local Rhubarb JSON with mouthCues in seconds relative to the final line WAV. Estimates do not identify exact phonemes.
+- Tracks use a music, ambience or effect bus. Supply `file` or a built-in `effect` of rain, train or click. Use `shot` and `at` to position a sound and `frames` for its length. Without a shot, offsets are relative to the edit. Track lengths default to the remaining shot or edit. Local files play once unless loop is true. No music is fetched or composed.
+- `db` trims an individual line or track. With dialogue, original clip audio is muted by default to prevent double voices. Use `"source_db": -12` to retain it at a lower level. Without dialogue, the source is retained unless explicitly set to null. Background levels dip during speech, then recover. The mixer limits the peak before AAC encoding and writes 2,000 stereo sample pairs per retained frame at 48 kHz.
+
+### Reuse a performance
+
+Omit both render flags on `direct` to prepare local sound and the shot plan only. The `audio/` folder contains the WAV stems, timing and mouth cues. Keep it with the private story. Resume a prepared generated plan or remix already approved takes with a fresh output folder.
+
+```sh
+python video.py sequence output/story/plan.json --audio output/story/audio --out output/story/takes --assemble output/story/edit --wait 3600
+python video.py assemble output/phase5/takes --audio output/phase5/audio --out output/radio-remix
+```
+
+The second command reuses the measured voices. To replace them, pass a new audio JSON to `assemble --audio`. That exports a separate performance alongside the remix. Its dialogue must fit the existing edit. Rerun `direct --animatic` for new mouth animation after changing dialogue. A failed visual review prevents master export.
+
 ## Navigation
 
 | Need | Source of truth |
