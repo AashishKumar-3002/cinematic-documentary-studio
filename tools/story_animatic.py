@@ -108,6 +108,13 @@ def viewport(row, fraction, previous):
         if not row["follow"]:
             z = max(z,1.18)
         x += (-1 if move=="pan-left" else 1)*u*60
+    elif move in ("crane","orbit","handheld"):
+        # Approximate blocking on a flat stage. A true orbit needs a 3D scene.
+        from tools.cine_camera import path
+        dx,dy,dz,_ = path(move,fraction,120)
+        x += dx-path(move,0,120)[0]
+        y -= dy
+        z *= 1+dz/400
     return z,x,y
 
 

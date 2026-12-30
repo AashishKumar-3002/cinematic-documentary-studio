@@ -12,3 +12,12 @@ class Photography(unittest.TestCase):
         self.assertEqual(a["optics"]["angle"],"low angle")
         self.assertNotIn("equivalent", before["shots"][0]["prompt"])
         self.assertIn("40 mm equivalent", story_plan.sequence(board)["shots"][1]["prompt"])
+
+    def test_perspective_and_orbit(self):
+        from tools.cine_camera import path, project
+        for t in (0,.3,.8,1):
+            x,y,z,_ = path("orbit",t,5)
+            self.assertAlmostEqual(x*x+(5-z)**2,25)
+            a,b = project([[0,0,5],[0,0,9]],(x,y,z),(0,0,5),40,(640,360))
+            self.assertAlmostEqual(a[0],320)
+            self.assertLess(a[2],b[2])
