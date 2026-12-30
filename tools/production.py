@@ -7,13 +7,15 @@ from tools.director import check
 
 
 def flags(parser):
+    from tools import fidelity
+    fidelity.flags(parser)
     parser.add_argument("--quality", choices=("preview", "production"), default="preview",
                         help="Production delivers a fitted full HD master with sound and motion review")
     parser.add_argument("--native", choices=("auto", "pinned", "benchmark"), default="auto",
                         help="Benchmark larger inference sizes or retain the pinned preview size")
     parser.add_argument("--cadence", choices=("auto", "preserve"), default="auto",
                         help="Preserve deliberate held animation or repair regular repeated poses")
-    parser.add_argument("--upscaler", choices=("auto", "lanczos", "realesrgan"), default="auto")
+    parser.add_argument("--upscaler", choices=("auto", "lanczos", "realesrgan", "neural"), default="auto")
     parser.add_argument("--walk-box", action="append", default=[], metavar="N=L,T,R,B",
                         help="Full-body normalized bounds for a profile tracking walk")
     parser.add_argument("--pose-model", type=Path, default=os.getenv("STUDIO_POSE_MODEL"),
@@ -27,8 +29,9 @@ def configure(args):
     args.auto_sound = args.audio == Path("auto") or (production and args.audio is None)
     if args.auto_sound or args.audio == Path("source"):
         args.audio = None
+    check(production or not (args.install or args.compare or args.detail_box), "Use --quality production for enhancement")
     args.sr = None
-    if production and args.upscaler != "lanczos":
+    if production and args.upscaler in ("realesrgan","auto"):
         candidate = os.getenv("STUDIO_REALESRGAN") or "realesrgan-ncnn-vulkan"
         args.sr = shutil.which(candidate)
         check(args.upscaler != "realesrgan" or args.sr, "Install Real-ESRGAN NCNN or use --upscaler auto")

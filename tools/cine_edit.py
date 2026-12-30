@@ -224,16 +224,12 @@ def export(args,*,overlays=None):
         render_size = size
         scaling = "lanczos" if args.scale == 2 else "native"
         if production_mode:
-            from tools import production, production_scale
-            output_size, fit = production.geometry(size)
-            filters = fit + ["unsharp=5:5:0.35:5:5:0"]
-            if args.restore:
-                filters.insert(0, "hqdn3d=1.3:1.0:1.8:1.4")
-            scaling = "lanczos"
-            if args.sr and max(size) < max(output_size) and min(size) < min(output_size):
-                scaling = "realesrgan-x4plus"
-                render_size = tuple(x*4 for x in size)
-                images = production_scale.upscale(images, size, stage, args.sr)
+            from tools import production, fidelity
+            output_size,_ = production.geometry(size)
+            detail = dict(degraded=False)
+            render_size = output_size
+            filters = ["hqdn3d=1.3:1.0:1.8:1.4"] if args.restore else []
+            images = fidelity.stream(images,rows,size,output_size,args,stage,detail)
         sound = {}
         if production_mode or getattr(args,"auto_sound",False):
             from tools import production_sound
@@ -246,6 +242,10 @@ def export(args,*,overlays=None):
                   "Overlay changed during export")
         report = cine_review.inspect(movie,rows,output_size,bool(audio))
         if production_mode:
+            scaling = detail["scaling"]
+            report["fidelity"] = detail
+            if detail["degraded"]:
+                report["events"]["enhancement_unavailable"] = dict(first_frame=0,count=1)
             from tools import production_motion
             report["size"] = output_size
             production_motion.review(movie,rows,args,report)
