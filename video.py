@@ -3,6 +3,9 @@ import sys
 
 
 def main():
+    if sys.argv[1:2] == ["voices"]:
+        from tools.neural_voice import main as voices
+        return voices(sys.argv[2:])
     if sys.argv[1:2] in (["assemble"], ["direct"]):
         from importlib.util import find_spec
         if not all(find_spec(name) for name in ("numpy", "PIL")):
