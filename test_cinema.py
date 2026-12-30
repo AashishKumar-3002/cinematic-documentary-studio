@@ -26,3 +26,13 @@ class Photography(unittest.TestCase):
         b = story_plan.compile_story("A bridge at night. Then she runs. At noon she returns.")
         cine_direction.direct(b)
         self.assertEqual([s["light"] for s in b["shots"]],["night","night","day"])
+
+    def test_effects_are_seekable_and_debris_settles(self):
+        from tools.cine_effects import apply,bounce,KINDS
+        from PIL import Image
+        def frame(t):
+            return apply(Image.new("RGB",(320,180)),t,[dict(kind=k,wind=32) for k in KINDS],23)
+        self.assertEqual(frame(.4).tobytes(),frame(.4).tobytes())
+        self.assertNotEqual(frame(.4).tobytes(),frame(.6).tobytes())
+        self.assertEqual(bounce(7,0,390),0)
+        self.assertGreater(bounce(.2,0,390),0)
