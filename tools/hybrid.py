@@ -126,6 +126,8 @@ def produce(args,root,board,plan,report):
     inventory = shot_engines.registry(story_plan.ROOT)
     size = len(plan["shots"])
     args.beats = board["shots"]
+    from tools.fidelity_detail import boxes
+    boxes(args.detail_box,size)
     if args.auto_sound:
         report["planned_tracks"] = video_batch.read(root/"auto-audio.json")["tracks"]
         print("Auto sound:", len(report["planned_tracks"]), "planned cues plus available source sound", flush=True)

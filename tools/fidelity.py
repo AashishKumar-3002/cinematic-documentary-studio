@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image, ImageFilter, ImageOps
 from tools import fidelity_models as models, production_scale, video_reference
 from tools.director import check
-from tools.fidelity_detail import Stabilize, Reference
+from tools.fidelity_detail import Stabilize, Reference, Regions, boxes
 
 LANCZOS = Image.Resampling.LANCZOS
 
@@ -60,11 +60,15 @@ def stream(images, rows, size, target, args, stage, report):
     report.update(content_size=content,shots=[])
     selected = session is not None or bool(args.sr)
     strength = .86 if models.family(args.style)=="anime" else .7
-    with closing(images):
+    from tools import pose_capture
+    regions = boxes(args.detail_box,len(rows))
+    context = pose_capture.detector(args.pose_model) if selected and args.pose_model else nullcontext()
+    with closing(images), context as detector:
         for index,row in enumerate(rows,1):
             entry = dict(id=row["id"],frames=row["end"]-row["start"])
             report["shots"].append(entry)
             stabilize = Stabilize()
+            local = Regions(regions.get(index,[]),detector,entry)
             path = getattr(args,"references",{}).get(index)
             reference = Reference(path,size,content,entry) if path and selected else None
             for ordinal in range(entry["frames"]):
@@ -82,6 +86,7 @@ def stream(images, rows, size, target, args, stage, report):
                     result = Image.blend(base,restored.resize(content,LANCZOS),strength)
                     if reference:
                         result = reference.apply(frame,result)
+                    result = local.apply(frame,result)
                     result = stabilize.apply(frame,base,result)
                 canvas = Image.new("RGB",target)
                 canvas.paste(result,tuple((a-b)//2 for a,b in zip(target,content)))
