@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image, ImageFilter, ImageOps
 from tools import fidelity_models as models, production_scale, video_reference
 from tools.director import check
-from tools.fidelity_detail import Stabilize
+from tools.fidelity_detail import Stabilize, Reference
 
 LANCZOS = Image.Resampling.LANCZOS
 
@@ -65,6 +65,8 @@ def stream(images, rows, size, target, args, stage, report):
             entry = dict(id=row["id"],frames=row["end"]-row["start"])
             report["shots"].append(entry)
             stabilize = Stabilize()
+            path = getattr(args,"references",{}).get(index)
+            reference = Reference(path,size,content,entry) if path and selected else None
             for ordinal in range(entry["frames"]):
                 frame = next(images)
                 base = frame.resize(content,LANCZOS)
@@ -78,6 +80,8 @@ def stream(images, rows, size, target, args, stage, report):
                         with closing(production_scale.upscale(one(),size,stage,args.sr)) as source:
                             restored = next(source)
                     result = Image.blend(base,restored.resize(content,LANCZOS),strength)
+                    if reference:
+                        result = reference.apply(frame,result)
                     result = stabilize.apply(frame,base,result)
                 canvas = Image.new("RGB",target)
                 canvas.paste(result,tuple((a-b)//2 for a,b in zip(target,content)))

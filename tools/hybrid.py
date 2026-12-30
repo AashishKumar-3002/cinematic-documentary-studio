@@ -216,6 +216,8 @@ def produce(args,root,board,plan,report):
         report["status"] = "needs_review" if status==2 else "interrupted"
         return status
     args.edit,args.out = root/"edit", root/"finish"
+    args.references = {n:local_cut.inside(root,shot["image"]) for n,shot in enumerate(plan["shots"],1)
+                       if shot.get("image") and n not in overlays}
     check(all(digest(overlays[n])==sha for n,sha in overlay_hashes.items()),"Overlay changed since planning")
     status = cine_edit.export(args,overlays=overlays)
     final = video_batch.read(args.out/"cinema.json")
