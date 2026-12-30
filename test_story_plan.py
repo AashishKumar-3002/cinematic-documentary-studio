@@ -68,3 +68,22 @@ class Planning(unittest.TestCase):
                 b = plan.compile_story("A robot listens.",model="auto")
                 self.assertEqual(b["shots"][0]["action"],"A robot listens.")
                 self.assertEqual(b["shots"][0]["gesture"],"think")
+
+
+class Rehearsal(unittest.TestCase):
+    def test_vocabulary_is_solvable(self):
+        from tools import story_animatic
+        for verb in plan.GESTURES:
+            board = plan.compile_story(verb,frames=25)
+            self.assertEqual(board["shots"][0]["gesture"],verb)
+            self.assertEqual(len(story_animatic.actor(board)),25)
+
+    def test_shared_camera_and_continuous_clock(self):
+        from tools import story_animatic
+        b = plan.compile_story("The robot listens. Then it points.",frames=25)
+        first, second = b["shots"]
+        view = story_animatic.viewport(first,1,None)
+        self.assertEqual(view,story_animatic.viewport(second,0,view))
+        poses = story_animatic.actor(b)
+        self.assertEqual(len(poses),49)
+        self.assertEqual(poses[36]["actors"]["lead"]["fingers"]["hand"][1],0)
