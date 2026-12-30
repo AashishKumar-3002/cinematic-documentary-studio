@@ -43,18 +43,28 @@ def dialogue(spec, root, folder, board, fixed):
     check(isinstance(voices, dict), "Map each speaker to local voice settings")
     for name, voice in voices.items():
         assets.identifier(name)
-        fields(voice, "engine name pitch speed")
+        fields(voice, "engine name pitch speed speaker language")
     lead = spec.get("lead", next(iter(voices), None))
     check(lead is None or lead in voices, "Unknown lead speaker")
     sync = spec.get("sync", "auto")
-    check(sync in ("auto","rhubarb","estimated"), "Invalid mouth cue mode")
+    check(sync in ("auto","rhubarb","estimated","phonemes"), "Invalid mouth cue mode")
     rows = {r["id"]:r for r in board["shots"]}
     lines = spec.get("lines", [])
     check(isinstance(lines, list), "Use an array of lines")
+    from tools import neural_voice
+    speakers = {assets.identifier(v.get("speaker")) for v in lines if isinstance(v,dict) and "recording" not in v}
+    check(speakers <= voices.keys(), "Unknown speaker or shot")
+    voices, pins = neural_voice.cast(voices,spec,speakers)
+    if pins:
+        batch.write(folder/"cast.json",dict(voices=voices,voice_lock={**spec.get("voice_lock",{}), **pins}))
     for i, line in enumerate(lines):
-        fields(line, "shot speaker text at emotion recording cues db")
+        fields(line, "shot speaker text at emotion recording cues db delivery")
         speaker = assets.identifier(line.get("speaker"))
         check(speaker in voices and line.get("shot") in rows, "Unknown speaker or shot")
+        if "delivery" in line:
+            check(voices[speaker].get("engine") == "qwen" and "recording" not in line and
+                  isinstance(line["delivery"],str) and line["delivery"].strip(),
+                  "Custom delivery instructions require Qwen CustomVoice")
         row = rows[line["shot"]]
         on_screen = speaker == lead
         if on_screen and "world" in row:
@@ -90,7 +100,12 @@ def dialogue(spec, root, folder, board, fixed):
 def prepare(path, folder, board, *, fixed=False):
     from tools import video_mix
     spec = json.loads(path.read_text(encoding="utf-8-sig"))
-    fields(spec,"version voices lead sync lines tracks source_db duck_db")
+    fields(spec,"version voices lead sync lines tracks source_db duck_db cast voice_lock")
+    if "cast" in spec:
+        check("voices" not in spec and "voice_lock" not in spec,"Choose a cast file or inline voices")
+        cast = batch.read(speech.asset(path.resolve().parent,spec["cast"],{".json"}))
+        fields(cast,"voices voice_lock")
+        spec.update(cast)
     check(type(spec.get("version")) is int and spec["version"] == 1, "Expected audio version 1")
     folder.mkdir()
     root = path.resolve().parent
