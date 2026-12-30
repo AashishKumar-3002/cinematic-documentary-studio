@@ -188,6 +188,9 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
     video_checks.validate(checks, count)
     if count < 2 or (expected and count != expected["frames"]):
         raise ValueError(f"Unexpected frame count {count}")
+    if "faces" in checks:
+        from tools.face_fidelity import audit_take
+        audit_take(Path(video),reference,size,count,checks["faces"],result)
     if appearance:
         result["continuity"] = appearance.report()
     if features:

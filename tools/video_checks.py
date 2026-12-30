@@ -9,8 +9,11 @@ def fraction(value):
 
 
 def validate(checks, count=None):
-    if not isinstance(checks, dict) or set(checks) - {"regions", "pose"}:
+    if not isinstance(checks, dict) or set(checks) - {"regions", "pose", "faces"}:
         raise ValueError("Invalid shot checks")
+    if "faces" in checks:
+        from tools import face_sources
+        face_sources.validate(checks["faces"])
     regions = checks.get("regions", {})
     if not isinstance(regions, dict) or len(regions) > 16:
         raise ValueError("Use up to 16 named regions")
@@ -144,6 +147,9 @@ def score(review):
         palette=min(15., review.get("max_colour_error", 0)/3),
         pose=min(15., pose*100),
         vision={"revise": 20., "uncertain": 5.}.get(review.get("vision", {}).get("verdict"), 0.))
+    faces = review.get("face_review",{}).get("faces",[])
+    if faces:
+        penalties["face"] = max(10*item["lost"]/max(1,item["lost"]+item["tracked"]) for item in faces)
     return dict(total=round(100 - sum(penalties.values()), 3),
                 penalties={key: round(value, 3) for key, value in penalties.items()})
 

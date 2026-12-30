@@ -23,9 +23,22 @@ def inputs(args):
         if edit!=source and (source/"storyboard.json").is_file():
             board = video_batch.read(source/"storyboard.json")
             args.style = args.style or board["style"]
-            for n,shot in enumerate(board["shots"],1):
+            plan = video_batch.read(source/"plan.json") if (source/"plan.json").exists() else board
+            ledger = video_batch.read(source/"hybrid.json") if (source/"hybrid.json").exists() else {}
+            originals = {s["id"]:s.get("reference_sha256") for s in ledger.get("shots",[])}
+            check([row["id"] for row in info["shots"]]==[shot["id"] for shot in plan["shots"]],
+                  "Edit shot order differs from the reference plan")
+            args.saved_faces = {}
+            for n,shot in enumerate(plan["shots"],1):
+                if "faces" in shot.get("checks",{}):
+                    args.saved_faces[n] = shot["checks"]["faces"]["boxes"]
                 if shot.get("image"):
-                    args.references[n] = local_cut.inside(source,shot["image"])
+                    if str(n) in ledger.get("overlays",{}) or n==1 and args.reference:
+                        continue
+                    path = local_cut.inside(source,shot["image"])
+                    expected = originals.get(shot.get("id"))
+                    check(not expected or digest(path)==expected,"Opening reference changed since rendering")
+                    args.references[n] = path
     else:
         movie = source
         info = None
@@ -48,6 +61,15 @@ def process(args):
     check(not out.exists() and not linked(out),"Choose a fresh output folder")
     movie,info,sound = inputs(args)
     rows,size = info["shots"],tuple(info["size"])
+    from tools import face_sources
+    face_sources.configure(args,len(rows))
+    if args.faces!="off":
+        for index,boxes in getattr(args,"saved_faces",{}).items():
+            if index in args.references and not (args.reference and index==1):
+                face_sources.validate(dict(boxes=boxes,minimum=args.face_min_px,required=False))
+                if index not in args.face_boxes:
+                    args.face_boxes[index] = boxes
+                    args.face_methods[index] = "saved"
     fidelity.boxes(args.detail_box,len(rows))
     fidelity.resolve(args,args.style or "general")
     target,_ = production.geometry(size)
@@ -91,7 +113,7 @@ def main(argv):
     parser.add_argument("--style",choices=("anime","illustration","general","documentary","cinematic","commercial"))
     parser.add_argument("--reference",type=Path)
     parser.add_argument("--pose-model",type=Path)
-    parser.add_argument("--upscaler",choices=("neural","lanczos"),default="neural")
+    parser.add_argument("--upscaler",choices=("neural","regional","lanczos"),default="neural")
     fidelity.flags(parser)
     args = parser.parse_args(argv)
     args.sr = None

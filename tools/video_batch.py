@@ -376,6 +376,10 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
     ref = reference(shot, out, renderer, pins, review_only)
     size = pins["image-to-video"]["size"]
     region = continuity.fitted_region(ref, shot.region, size) if shot.region else None
+    if "faces" in shot.checks and not imported and not review_only:
+        from tools import face_sources
+        native = face_sources.inspect_size(shot.checks["faces"],video_reference.still(ref).size,size)
+        print(shot.name,"projected face sizes (px)",[r["pixels"] for r in native],flush=True)
     # Catch a region cropped off the reference before paying for a take.
     fitted = {name: continuity.fitted_region(ref, spec["box"], size)
               for name, spec in shot.checks.get("regions", {}).items()}

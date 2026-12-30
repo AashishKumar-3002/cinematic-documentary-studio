@@ -15,7 +15,7 @@ def flags(parser):
                         help="Benchmark larger inference sizes or retain the pinned preview size")
     parser.add_argument("--cadence", choices=("auto", "preserve"), default="auto",
                         help="Preserve deliberate held animation or repair regular repeated poses")
-    parser.add_argument("--upscaler", choices=("auto", "lanczos", "realesrgan", "neural"), default="auto")
+    parser.add_argument("--upscaler", choices=("auto", "lanczos", "realesrgan", "neural", "regional"), default="auto")
     parser.add_argument("--walk-box", action="append", default=[], metavar="N=L,T,R,B",
                         help="Full-body normalized bounds for a profile tracking walk")
     parser.add_argument("--pose-model", type=Path, default=os.getenv("STUDIO_POSE_MODEL"),
@@ -90,6 +90,21 @@ def measured_size(renderer, pin, live):
 
     frames = renderer.production_frames
     sizes = candidates(pin, frames, live)
+    targets = getattr(renderer, "face_targets", ())
+    if targets:
+        # A calibration is useful only when all required subjects fit the actual crop.
+        from tools.face_sources import inspect_size
+        def fits(size):
+            try:
+                for policy, original in targets:
+                    inspect_size(policy,original,size)
+            except ValueError:
+                return False
+            return True
+        sizes = [size for size in sizes if fits(size)]
+        if not sizes and not fits(pin["size"]):
+            raise ValueError("No eligible size fits the required face detail. "
+                             "Use closer framing or a higher-resolution source.")
     key = batch.fingerprint(dict(version=1, system=pin["system"], sha=pin["sha256"],
                                  base=pin["size"], max_frames=frames, role="image-to-video",
                                  bits=pin.get("bits"), precision=pin.get("precision")))
@@ -101,7 +116,12 @@ def measured_size(renderer, pin, live):
             print("Using measured production size",record["size"],flush=True)
             return record["size"]
     if not renderer.calibrate:
-        return native_size(pin,frames,live)
+        preferred = native_size(pin,frames,live)
+        if not targets or fits(preferred):
+            return preferred
+        if fits(pin["size"]):
+            return pin["size"]
+        raise ValueError("Required face detail needs an eligible larger size. Use --native benchmark.")
     for size in sizes:
         probe = renderer.ready.execution_probe(pin["model"], "benchmark", False, renderer.deadline())
         renderer.ready.require_ready(probe)
@@ -124,5 +144,7 @@ def measured_size(renderer, pin, live):
         batch.write(cache,dict(key=key,verified=True,size=size,seconds=report["seconds"],
                                tested_frames=report["benchmark_frames"]))
         return size
+    if targets and not fits(pin["size"]):
+        raise ValueError("No verified size fits the required face detail. Try closer framing.")
     print("No larger size verified. Keeping measured role dimensions.",flush=True)
     return pin["size"]

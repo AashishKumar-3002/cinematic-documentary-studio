@@ -58,6 +58,8 @@ def resolve(shot, ref, strategy):
 # Only known event categories become instructions. Never copy a vision model's
 # free-form text, or append a previous correction to the original prompt.
 CUES = {
+    "face": "Keep each subject's eye spacing, profile and facial contours consistent. "
+            "Animate natural blinks and speech without reshaping the face.",
     "tracking": "Dolly sideways at walking speed. Keep the walker centred as the background visibly scrolls past.",
     "world": "Keep the specified faces, proportions, wardrobe, props and setting consistent "
              "as the subjects move naturally. Preserve the requested changes of pose and expression.",
@@ -75,6 +77,7 @@ CUES = {
     "end": "Ease into the supplied final composition and settle there.",
 }
 EVENTS = {
+    "face_drift":"face", "face_feature_loss":"face", "face_untracked":"face", "face_overlap":"face",
     "tracking_static": "tracking",
     "world_drift": "world", "region_travel": "pose", "subject_travel": "pose", "pose_change": "pose",
     "camera_drift": "framing", "region_drift": "appearance", "subject_drift": "appearance",

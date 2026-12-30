@@ -36,7 +36,9 @@ def inspect(original, movie, rows, size, target, detail, events):
     w,h = detail["content_size"]
     x,y = (target[0]-w)//2,(target[1]-h)//2
     with reader(original,tuple(size),count) as source, reader(movie,target,count) as finished:
-        for entry,row in zip(detail["shots"],rows,strict=True):
+        from tools.face_fidelity import Encoded
+        for ordinal,(entry,row) in enumerate(zip(detail["shots"],rows,strict=True),1):
+            face = Encoded(entry,events,movie,ordinal)
             scores = []
             last = None
             peak = 0.
@@ -44,8 +46,10 @@ def inspect(original, movie, rows, size, target, detail, events):
                 item = events.setdefault(name+"_"+entry["id"],dict(first_frame=index,count=0))
                 item["count"] += 1
             for i in range(row["start"],row["end"]):
-                before = source().convert("RGB").resize((w,h),Image.Resampling.LANCZOS)
+                native = source().convert("RGB")
+                before = native.resize((w,h),Image.Resampling.LANCZOS)
                 after = finished().crop((x,y,x+w,y+h))
+                face.check(i,native,after)
                 b,c = measure(before)
                 a,d = measure(after)
                 scores.append((b,a))
@@ -61,6 +65,7 @@ def inspect(original, movie, rows, size, target, detail, events):
                     if jitter>max(3,b*.75):
                         flag("detail_flicker",i)
                 last = b,a
+            face.save()
             entry["edges"] = dict(lanczos=round(float(np.mean(scores,axis=0)[0]),3),
                                   encoded=round(float(np.mean(scores,axis=0)[1]),3),
                                   peak_change=round(peak,3))

@@ -220,6 +220,10 @@ def main(ready, argv):
                 planned = video_batch.parse(args.plan, ready.ROOT, source)
                 if not any("clip" in s.files for s in planned.values()):
                     renderer.production_frames = max(s.frames for s in planned.values())
+                    renderer.face_targets = [
+                        (s.checks["faces"], video_reference.still(s.files["image"]).size)
+                        for s in planned.values() if s.checks.get("faces") and "image" in s.files
+                    ]
             if args.audio:
                 if not args.assemble or not args.audio.is_dir():
                     raise ValueError("Use --audio with a prepared audio folder and --assemble")

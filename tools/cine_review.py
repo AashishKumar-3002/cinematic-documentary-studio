@@ -81,6 +81,21 @@ def page(report):
         details += "<p>Edge strength at delivery scale · Lanczos / encoded</p><ul>" + "".join(
             f"<li>{html.escape(s['id'])} · {s['edges']['lanczos']} / {s['edges']['encoded']}</li>"
             for s in detail["shots"]) + "</ul>"
+        for shot in detail["shots"]:
+            faces = shot.get("face_review")
+            if faces is None:
+                continue
+            details += f'<h3>{html.escape(shot["id"])} · Face detail</h3>'
+            details += f'<p>Opening detection · {html.escape(faces["method"])}</p>'
+            for warning in faces.get("warnings",[]):
+                details += f'<strong>{html.escape(warning)}</strong>'
+            for row in faces.get("faces",[]):
+                details += (f'<p>Face {row["label"]} · {row["pixels"]} native pixels on short side · '
+                            f'{row["tracked"]} tracked · {row["lost"]} lost · {row.get("neural_frames",0)} regional SR · {row["restored"]} reference refinements</p>')
+                if row.get("comparison"):
+                    details += (f'<img src="{html.escape(row["comparison"])}" alt="Opening, source and encoded face">'
+                                f'<p>Opening / source / encoded · largest measured encoding change, frame {row["encoded_frame"]}</p>')
+            details += "<p>Inspect expressions, occlusion and alignment. These checks cannot confirm identity.</p>"
     if report.get("performance"):
         details += "<p>Feet and camera</p><ul>" + "".join(
             f"<li>{html.escape(r['id'])} · {html.escape(r['camera'])} · feet {r.get('feet',{}).get('status','n/a')}</li>"
