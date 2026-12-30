@@ -1,5 +1,7 @@
 # Local cinema workflow
 
+Use [hybrid rendering](HYBRID.md) for local key art, native scene guidance, reviewed animation and finishing in one command.
+
 Use `direct --cinema` to plan photography, `cinema --edit` to finish a studio cut, or `cinema RECIPE` to compose a new sequence. Use Python 3.11 or newer with NumPy and Pillow, plus FFmpeg with libx264 and FFprobe on PATH or in tools/bin. The three example renders use CPU and local code. No model, account, network service or proprietary renderer is required. On Windows you can substitute `py -3.12` for `python3.12`.
 
 ## Run a short example
