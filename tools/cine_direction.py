@@ -20,8 +20,14 @@ def optics(shot, studio):
 
 
 def direct(board):
+    from tools.cine_light import motivation, RIGS
     previous = None
+    key = None
     for row in board["shots"]:
         view = previous.copy() if row["follow"] else optics(row,board["studio"])
         row["optics"] = previous = view
         row["photography"] = f'{view["mm"]} mm equivalent, {view["angle"]}, {view["focus"]}.'
+        if not row["follow"]:
+            key = motivation(row["action"], board["studio"], key or motivation(board["context"],board["studio"]))
+        row["light"] = key
+        row["photography"] += " " + RIGS[key][0] + "."

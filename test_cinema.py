@@ -21,3 +21,8 @@ class Photography(unittest.TestCase):
             a,b = project([[0,0,5],[0,0,9]],(x,y,z),(0,0,5),40,(640,360))
             self.assertAlmostEqual(a[0],320)
             self.assertLess(a[2],b[2])
+
+    def test_lighting_continuity(self):
+        b = story_plan.compile_story("A bridge at night. Then she runs. At noon she returns.")
+        cine_direction.direct(b)
+        self.assertEqual([s["light"] for s in b["shots"]],["night","night","day"])
