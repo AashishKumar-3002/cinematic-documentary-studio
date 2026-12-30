@@ -234,7 +234,12 @@ def export(args,*,overlays=None):
                 scaling = "realesrgan-x4plus"
                 render_size = tuple(x*4 for x in size)
                 images = production_scale.upscale(images, size, stage, args.sr)
-        encode(images,movie,render_size,audio,bool(args.edit),settings,filters)
+        sound = {}
+        if production_mode or getattr(args,"auto_sound",False):
+            from tools import production_sound
+            if audio:
+                audio = production_sound.normalize(audio,rows,stage,sound)
+        encode(images,movie,render_size,audio,bool(args.edit and audio == original),settings,filters)
         if args.edit:
             check(digest(original)==info["sha256"],"Master changed during export")
             check(all(digest(overlays[i])==sha for i,sha in overlay_hashes.items()),
@@ -245,6 +250,10 @@ def export(args,*,overlays=None):
             for row,entry in zip(rows,motion["cadence"],strict=True):
                 if entry["detected"] and args.cadence == "auto" and not entry["interpolated"]:
                     report["events"]["cadence_"+row["id"]] = dict(first_frame=row["start"],count=1)
+        if production_mode or getattr(args,"auto_sound",False):
+            production_sound.review(movie,rows,audio,report["events"],sound)
+            report["sound"] = sound
+        report["status"] = "needs_review" if report["events"] else "technical_pass"
         report.update(size=output_size,source_size=size,scaling=scaling,filters=filters,origin=origin,shots=rows,grade=settings,sha256=digest(movie))
         (result/"cinema.json").write_text(json.dumps(report,indent=2),encoding="utf8")
         (result/"review.html").write_text(cine_review.page(report),encoding="utf8")

@@ -23,3 +23,79 @@ def direction(board):
             tracks.append(dict(shot=row["id"],bus="effect",effect="footstep",at=at,
                                frames=min(7,count-at),db=-5))
     return dict(version=1, source_db=0, tracks=tracks)
+
+
+def measure(movie, rows):
+    """Meter the encoded program and each retained shot at 48 kHz."""
+    import json
+    import math
+    import subprocess
+
+    import numpy as np
+    from tools import local_cut
+    from tools.director import check
+    from tools.studio_runtime import find_tool
+
+    stream = json.loads(local_cut.run("ffprobe", "-select_streams","a:0","-show_entries",
+                        "stream=start_time,duration", "-of","json",movie))["streams"][0]
+    command = [find_tool("ffmpeg"),"-nostdin","-v","error","-xerror","-i",str(movie),
+               "-map","0:a:0","-ar","48000","-ac","2","-f","f32le","-"]
+    levels = []
+    def db(value):
+        return round(20*math.log10(max(1e-6,value)),2)
+    energy = samples = peak = 0
+    with subprocess.Popen(command,stdout=subprocess.PIPE) as proc:
+        try:
+            for row in rows:
+                total = count = 0
+                for frame in range(row["start"], row["end"]):
+                    block = np.frombuffer(proc.stdout.read(16000),dtype="<f4")
+                    check(np.isfinite(block).all(),"Invalid audio samples")
+                    if block.size:
+                        peak = max(peak,float(np.abs(block).max()))
+                        total += float(np.dot(block,block))
+                        count += block.size
+                levels.append(dict(id=row["id"],rms_dbfs=db(math.sqrt(total/max(1,count)))))
+                energy += total
+                samples += count
+            while proc.stdout.read(65536):
+                pass
+            check(proc.wait()==0, "Audio decode failed")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+    return dict(peak_dbfs=db(peak),rms_dbfs=db(math.sqrt(energy/max(1,samples))),
+                start=float(stream.get("start_time",0)), duration=float(stream["duration"]),
+                samples_per_channel=samples//2, shots=levels)
+
+
+def normalize(movie,rows,stage,report):
+    from tools import local_cut
+    before = report["before"] = measure(movie,rows)
+    # Apply a single gain to preserve intentional differences between shots.
+    # Do not turn digital silence or a quantization floor into loud noise.
+    if before["rms_dbfs"] < -75:
+        report["gain_db"] = 0
+        return movie
+    gain = round(min(30, -21-before["rms_dbfs"], -2.5-before["peak_dbfs"]),2)
+    report["gain_db"] = gain
+    path = stage/"master.wav"
+    samples = rows[-1]["end"]*2000
+    local_cut.run("ffmpeg","-nostdin","-i",movie,"-map","0:a:0","-af",
+                  f"aresample=48000,volume={gain}dB,apad=whole_len={samples},atrim=end_sample={samples}",
+                  "-ac","2","-c:a","pcm_s24le",path)
+    return path
+
+
+def review(movie,rows,audio,events,report):
+    if not audio:
+        events["missing_audio"] = dict(first_frame=0,count=1)
+        return
+    result = report["after"] = measure(movie,rows)
+    if abs(result["start"])>1/24 or abs(rows[-1]["end"]*2000-result["samples_per_channel"])>2000:
+        events["audio_sync"] = dict(first_frame=0,count=1)
+    if result["peak_dbfs"]>=-.1:
+        events["audio_peak"] = dict(first_frame=0,count=1)
+    for row,level in zip(rows,result["shots"],strict=True):
+        if level["rms_dbfs"] < -38:
+            events["quiet_audio_"+row["id"]] = dict(first_frame=row["start"],count=1)
