@@ -6,7 +6,7 @@ def main():
     if sys.argv[1:2] == ["voices"]:
         from tools.neural_voice import main as voices
         return voices(sys.argv[2:])
-    if sys.argv[1:2] in (["assemble"], ["direct"]):
+    if sys.argv[1:2] in (["assemble"], ["direct"], ["lipsync"]):
         from importlib.util import find_spec
         if not all(find_spec(name) for name in ("numpy", "PIL")):
             from ltx_ready import PYTHON, isolated_env
@@ -14,6 +14,9 @@ def main():
             if PYTHON.exists() and str(PYTHON) != sys.executable:
                 return subprocess.call([str(PYTHON), "-Es", __file__, *sys.argv[1:]], env=isolated_env())
             raise SystemExit("Use a Python environment with NumPy and Pillow.")
+        if sys.argv[1] == "lipsync":
+            from tools.video_lipsync import main as lipsync
+            return lipsync(sys.argv[2:])
         if sys.argv[1] == "direct":
             from tools.story_direct import main as direct
             return direct(sys.argv[2:])
