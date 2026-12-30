@@ -42,6 +42,10 @@ def inputs(root):
               and selected["seed"] == shot["seed"] and cache / selected["video"] == path
               and selected["review"]["passed"] is True and not selected["review"]["events"],
               f"Missing, changed or unreviewed selection for {name}")
+        if "world" in selected or "world_policy" in shot:
+            check(selected.get("world") and batch.fingerprint(selected["world"]) == shot.get("world_policy")
+                  and selected["review"].get("world") == shot.get("world"),
+                  f"Changed world review for {name}")
         count = spec["frames"]
         size = inspect_clip(path, count)
         check(size == selected["review"]["size"] and count == selected["review"]["frames"],

@@ -1,5 +1,9 @@
+import shutil
 import unittest
+from unittest.mock import Mock
 
+from test_reference_video import Files, movie, picture
+from tools import video_assembly, video_batch as batch, video_reference
 from tools import video_world as world
 
 BOX = [.08, .2, .31, .75]
@@ -44,3 +48,84 @@ class State(unittest.TestCase):
                 world.resolve(dict(cast(), shots={"a":cue}), ["a"])
         with self.assertRaises(ValueError):
             world.resolve(dict(cast(), memory={"bad":{}}), ["a"])
+
+
+class Footage(Files):
+    def setUp(self):
+        super().setUp()
+        self.plan = self.root/"plan.json"
+        self.out = self.root/"takes"
+        self.red = movie(self.root/"red.mp4", [picture(10+i) for i in range(9)])
+        self.blue = movie(self.root/"blue.mp4", [picture(10+i, "cyan") for i in range(9)])
+        self.world = cast()
+        self.world["entities"]["lin"]["features"].pop("face")
+        self.world["entities"]["pier"]["features"] = dict(wall=dict(box=[.6,.1,.9,.8]))
+        self.shots = [dict(id="a", prompt="Watch", clip="red.mp4"),
+                      dict(id="b", prompt="Wait", clip="blue.mp4")]
+        self.renderer = Mock()
+        self.renderer.pin.return_value = dict(size=[160,96], model="fixture", sha256="test", bits=4)
+
+    def execute(self, status, **kwargs):
+        batch.write(self.plan, dict(version=1, defaults=dict(frames=9), world=self.world, shots=self.shots))
+        self.assertEqual(batch.run(self.plan, self.out, self.renderer, self.root, **kwargs), status)
+        return batch.read(self.out/"sequence.json")
+
+    def test_independent_drift_and_episode_memory(self):
+        report = self.execute(2)
+        self.assertNotIn("world_file", report)
+        self.assertEqual(report["shots"]["b"]["attempts"][0]["events"], ["world_drift:lin--coat"])
+        with self.assertRaises(ValueError):
+            video_assembly.inputs(self.out)
+        self.world["shots"] = dict(b=dict(changes=dict(lin=dict(outfit="cyan"))))
+        report = self.execute(0)
+        self.assertEqual(report["shots"]["a"]["status"], "reused")
+        self.assertEqual(report["shots"]["b"]["world"]["pier--wall"]["anchor"], "a")
+        self.assertIsNone(report["shots"]["b"]["world"]["lin--coat"]["anchor"])
+        self.world = batch.read(self.out/report["world_file"])
+        self.assertEqual(len(self.world["memory"]), 3)
+        self.shots = [dict(id="episode", clip="red.mp4", prompt="Watch")]
+        self.out = self.root/"next"
+        self.assertEqual(self.execute(2)["shots"]["episode"]["status"], "rejected")
+        self.renderer.draw.assert_not_called()
+
+    def test_rejected_first_take_cannot_seed_another(self):
+        movie(self.root/"still.mp4", [picture()]*9)
+        self.shots[0]["clip"] = "still.mp4"
+        self.shots.append(dict(id="cut", prompt="Clock", clip="red.mp4"))
+        self.world["shots"] = dict(cut=dict(present=["clock"]))
+        rows = self.execute(2)["shots"]
+        self.assertEqual(rows["b"]["missing_features"]["lin--coat"], "a")
+        self.assertEqual(rows["cut"]["status"], "accepted")
+
+    def test_retry_only_failed_shot_then_reuse(self):
+        self.shots[1] = dict(id="b", image=self.image.name, prompt="Return")
+        bad = movie(self.root/"bad.mp4", [picture(10+i, "red" if i<2 else "tomato") for i in range(9)])
+        self.world["entities"]["lin"]["features"]["coat"]["max_error"] = 12
+        media = iter([bad, self.red])
+
+        def draw(folder, *args, **kwargs):
+            folder.mkdir(parents=True)
+            return shutil.copyfile(next(media), folder/"generated.mp4")
+
+        self.renderer.draw.side_effect = draw
+        rows = self.execute(0, max_renders=2)["shots"]
+        self.assertIn("world_drift:lin--coat", rows["b"]["attempts"][0]["events"])
+        self.assertIn("world", rows["b"]["attempts"][1]["strategy"]["corrections"])
+        self.assertEqual(self.execute(0)["shots"]["b"]["status"], "reused")
+        self.assertEqual(self.renderer.draw.call_count, 2)
+
+    def test_cut_uses_approved_frame_without_trimming(self):
+        self.world["shots"] = dict(c=dict(match_from="a"), b=dict(present=["clock"]))
+        self.shots.append(dict(id="c", prompt="Back"))
+        take = movie(self.root/"return.mp4", [picture(18+i) for i in range(9)])
+
+        def draw(folder, role, prompt, **kwargs):
+            self.assertEqual(video_reference.still(kwargs["reference"]).tobytes(),
+                             video_reference.frame(self.red, 8/24).tobytes())
+            folder.mkdir(parents=True)
+            return shutil.copyfile(take, folder/"generated.mp4")
+
+        self.renderer.draw.side_effect = draw
+        report = self.execute(0)
+        self.assertEqual(report["shots"]["c"]["match_from"], "a")
+        self.assertEqual(video_assembly.inputs(self.out)[-1]["end"], 27)

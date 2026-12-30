@@ -7,7 +7,7 @@ import subprocess
 
 import numpy as np
 
-from tools import video_checks, video_reference as ref
+from tools import video_world, video_checks, video_reference as ref
 from tools.studio_runtime import find_tool, frame_passthrough
 from tools.video_characters import box
 from tools.video_direction import colour_error, colour_profile
@@ -79,7 +79,7 @@ def fitted_region(path, region, size):
 
 
 def examine(video, *, reference=None, end=None, region=None, direction=None, expected=None,
-            travel=None, checks=None, continuity=None):
+            travel=None, checks=None, continuity=None, world=None):
     """Report signal-level failures. Review the original video for performance and intent."""
     direction = direction or {}
     info = json.loads(subprocess.check_output([find_tool("ffprobe"), "-v", "error", "-select_streams", "v:0",
@@ -98,6 +98,7 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
             name: dict(spec, box=fitted_region(reference, spec["box"], size))
             for name, spec in checks["regions"].items()})
     appearance = video_checks.Appearance(continuity) if continuity else None
+    features = video_world.Review(world) if world else None
     events = {}
     result = dict(size=size, fps=str(fps), events=events, subject_region=region)
     if travel is not None and (region is None or type(travel) not in (float,int) or not 0 <= travel <= 1):
@@ -173,12 +174,16 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
             tracks.update(rgb, i, track)
             if appearance:
                 appearance.update(rgb, tracks, i)
+            if features:
+                features.update(rgb, tracks, i)
             previous = rgb
     video_checks.validate(checks, count)
     if count < 2 or (expected and count != expected["frames"]):
         raise ValueError(f"Unexpected frame count {count}")
     if appearance:
         result["continuity"] = appearance.report()
+    if features:
+        result["world"] = features.report()
     if end:
         result["end_conditioning"] = ref.compare(ref.thumbnail(ref.still(end, size)), previous)
         if not result["end_conditioning"]["verified"]:

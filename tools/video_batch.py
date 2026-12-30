@@ -352,7 +352,7 @@ def feedback(out, key, shot, pin, *, save=None):
 
 
 def render_shot(shot, out, renderer, redo, review_only=False, vision=None, anchor=None,
-                max_renders=None, history=True):
+                max_renders=None, history=True, world=None):
     imported = "clip" in shot.files
     if imported and "image" not in shot.files:
         clip = shot.files["clip"]
@@ -383,6 +383,8 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
         write(cache / "inputs.json", evidence)
     # Review policies can change independently of the generation fingerprint.
     policy = dict(checks=shot.checks, vision=vision)
+    if world:
+        policy["world"] = world
     if shot.continuity:
         policy["continuity"] = dict(shot.continuity, anchor=anchor)
     if shot.anchors != "auto":
@@ -394,6 +396,7 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
                   and previous.get("anchors", "auto") == shot.anchors
                   and previous.get("motion_regions", []) == shot.motion_regions
                   and previous.get("vision") == vision
+                  and previous.get("world") == policy.get("world")
                   and previous.get("continuity") == policy.get("continuity"))
     attempts = []
 
@@ -401,7 +404,8 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
         return dict(status=status, video=(cache/record["video"]).relative_to(out).as_posix(),
                     seed=record["seed"], sha256=record["sha256"], attempts=attempts,
                     score=record.get("score"), passing_takes=record.get("passing_takes", 1),
-                    continuity=record["review"].get("continuity"))
+                    continuity=record["review"].get("continuity"),
+                    **(dict(world=record["review"]["world"], world_policy=fingerprint(world)) if world else {}))
 
     if compatible and not redo and not review_only and previous.get("target", 1) >= shot.takes:
         return success(previous, "reused")
@@ -425,7 +429,7 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
                                                size, shot.motion_regions)
             review = continuity.examine(path, reference=ref, end=end,
                        region=region, travel=shot.travel, direction=shot.direction, checks=shot.checks,
-                       continuity=policy.get("continuity"), expected=dict(size=size, frames=shot.frames))
+                       continuity=policy.get("continuity"), world=world, expected=dict(size=size, frames=shot.frames))
             if shot.motion_regions:
                 review["composite"] = dict(source=original.relative_to(trial).as_posix(),
                                            source_sha256=assets.digest(original), method="maskedmerge")
@@ -561,8 +565,16 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
     report = dict(format="studio-sequence-v1", status="running", order=list(shots), shots={})
     write(index, report)
     anchors = {}
+    ledger = video_world.Ledger(shots)
     try:
         for name, shot in shots.items():
+            world = ledger.policy(shot)
+            missing = ledger.missing(shot, world)
+            if missing:
+                report["shots"][name] = dict(status="blocked", missing_features=missing)
+                print(name, "waiting for world references", missing, flush=True)
+                write(index, report)
+                continue
             parent = shot.source.get("continue_from")
             match = shot.source.get("match_from")
             dependency = parent or match
@@ -583,7 +595,8 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
                 write(index, report)
                 continue
             result = report["shots"][name] = render_shot(
-                shot, out, renderer, name in redo, review_only, vision, anchors.get(group), max_renders, history)
+                shot, out, renderer, name in redo, review_only, vision, anchors.get(group), max_renders, history, world)
+            ledger.record(shot, world, result)
             if parent:
                 result["continue_from"] = parent
             if match:
@@ -604,6 +617,14 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
         write(index, report)
         raise
     passed = all(item["status"] in ("accepted","reused") for item in report["shots"].values())
+    if passed and shots.world:
+        report["world_file"] = f"world-{fingerprint(shots.world)}.json"
+        target = out / report["world_file"]
+        if linked(target) or (target.exists() and read(target) != shots.world):
+            raise ValueError("Changed or linked world snapshot")
+        if not target.exists():
+            write(target, shots.world)
+        print("Next episode world", target, flush=True)
     report.update(status="passed" if passed else "needs_review")
     write(index, report)
     print(index)

@@ -132,3 +132,71 @@ def apply(item, snapshot):
             validate(name not in regions, f"World track conflicts with region {name}")
             regions[name] = {"box": rule["box"]}
     return shot
+
+
+class Review:
+    """Track local colour and edge layout independently for each visible feature."""
+    def __init__(self, policy):
+        self.rows = {}
+        self.totals = {}
+        self.count = 0
+        self.policy = policy
+
+    def update(self, rgb, tracks, frame):
+        import numpy as np
+        from PIL import Image
+        self.count += 1
+        for name, rule in self.policy.items():
+            patch, _, _, x, y, _ = tracks.patches[name]
+            h, w = patch.shape[:2]
+            image = Image.fromarray(rgb[y:y+h, x:x+w].astype(np.uint8))
+            layout = np.asarray(image.resize((8, 8), Image.Resampling.BOX), dtype=np.float32)
+            self.totals[name] = self.totals.get(name, 0) + layout
+            anchor = rule["anchor"]
+            row = self.rows.setdefault(name, dict(anchor=anchor and anchor["shot"],
+                limit=rule["max_error"], max_error=0., peak_frame=0))
+            if anchor is None:
+                continue
+            delta = layout - np.asarray(anchor["layout"], dtype=np.float32).reshape(8, 8, 3)
+            colour = float(np.abs(delta).mean())
+            # Compare gradients as well. Swapping two markings can leave mean colour unchanged.
+            edges = sum(float(np.abs(np.diff(delta, axis=i)).mean()) for i in (0, 1)) / 2
+            error = max(colour, edges)
+            if error > row["max_error"]:
+                row.update(max_error=round(error, 2), peak_frame=frame,
+                           colour_error=round(colour, 2), edge_error=round(edges, 2))
+            # A two-frame import must not evade a three-frame sustained check.
+            event = "world_drift:" + name
+            if rule["frames"] == 2:
+                if error > row["limit"]:
+                    tracks.flag(event, frame)
+            else:
+                tracks.sustained(event, error > row["limit"], frame)
+
+    def report(self):
+        return {name: dict(row, layout=(self.totals[name]/self.count).round().astype(int).ravel().tolist())
+                for name, row in self.rows.items()}
+
+
+class Ledger:
+    """Only a feature's first scheduled, passing take can establish its baseline."""
+    def __init__(self, shots):
+        self.memory = shots.world["memory"] if shots.world else {}
+        self.origins = {}
+        for shot in shots.values():
+            for rule in (shot.world or {}).get("tracks", {}).values():
+                self.origins.setdefault(rule["key"], shot.name)
+
+    def policy(self, shot):
+        return {name: dict(rule, anchor=self.memory.get(rule["key"]), frames=shot.frames)
+                for name, rule in (shot.world or {}).get("tracks", {}).items()}
+
+    def missing(self, shot, policy):
+        return {name: self.origins[rule["key"]] for name, rule in policy.items()
+                if rule["anchor"] is None and self.origins[rule["key"]] != shot.name}
+
+    def record(self, shot, policy, result):
+        if result["status"] in ("accepted", "reused"):
+            for name, rule in policy.items():
+                self.memory.setdefault(rule["key"], dict(shot=shot.name, sha256=result["sha256"],
+                                                          layout=result["world"][name]["layout"]))
