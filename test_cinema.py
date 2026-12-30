@@ -71,3 +71,10 @@ class Photography(unittest.TestCase):
         spec["shots"][0]["bloom"] = float("nan")
         with self.assertRaises(ValueError):
             compile_edit(spec,Path.cwd())
+
+    def test_restoration_is_explicit(self):
+        from tools.cine_edit import polish
+        self.assertEqual(polish((512,320),1,False),((512,320),[]))
+        size,filters = polish((512,320),2,True)
+        self.assertEqual(size,(1024,640))
+        self.assertEqual([f.split("=")[0] for f in filters],["hqdn3d","scale","unsharp"])

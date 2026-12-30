@@ -117,12 +117,26 @@ def master_frames(movie,info):
             yield read().convert("RGB")
 
 
-def encode(images,movie,size,audio,copy_audio,settings):
+def polish(size,scale,restore):
+    filters = []
+    if restore:
+        # Gentle temporal and spatial denoise before resampling.
+        filters.append("hqdn3d=1.3:1.0:1.8:1.4")
+    if scale==2:
+        filters.append("scale=iw*2:ih*2:flags=lanczos")
+    if restore:
+        filters.append("unsharp=5:5:0.38:5:5:0")
+    return tuple(x*scale for x in size),filters
+
+
+def encode(images,movie,size,audio,copy_audio,settings,filters):
     w,h = size
     cmd = [find_tool("ffmpeg"),"-v","error","-nostdin","-f","rawvideo","-s",f"{w}x{h}",
            "-pix_fmt","rgb24","-r","24","-i","pipe:0"]
     if audio:
         cmd.extend(["-i",str(audio),"-map","0:v:0","-map","1:a:0","-c:a","copy" if copy_audio else "aac"])
+    if filters:
+        cmd.extend(["-vf",",".join(filters)])
     cmd.extend(["-c:v","libx264","-crf","16","-pix_fmt","yuv420p","-movflags","+faststart",str(movie)])
     with closing(images),subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
         for image in images:
@@ -162,11 +176,12 @@ def export(args):
         bounded(args.exposure,-3,3)
         bounded(args.bloom,0,1)
         movie = result/"master.mp4"
-        encode(images,movie,size,audio,bool(args.edit),settings)
+        output_size,filters = polish(size,args.scale,args.restore)
+        encode(images,movie,size,audio,bool(args.edit),settings,filters)
         if args.edit:
             check(digest(original)==info["sha256"],"Master changed during export")
         report = local_cut.verify(movie,24,rows[-1]["end"],sound=bool(audio))
-        report.update(origin=origin,shots=rows,grade=settings,sha256=digest(movie))
+        report.update(size=output_size,filters=filters,origin=origin,shots=rows,grade=settings,sha256=digest(movie))
         (result/"cinema.json").write_text(json.dumps(report,indent=2),encoding="utf8")
         check(not out.exists() and not linked(out),"Output appeared during export")
         result.rename(out)
@@ -180,6 +195,8 @@ def main(argv):
     src.add_argument("recipe",type=Path,nargs="?")
     src.add_argument("--edit",type=Path,help="Folder with a studio master and timeline")
     p.add_argument("--out",type=Path,required=True)
+    p.add_argument("--scale",type=int,choices=(1,2),default=1,help="Lanczos output scale")
+    p.add_argument("--restore",action="store_true",help="Denoise and gently sharpen luma")
     p.add_argument("--look",choices=list(LOOKS),default="neutral")
     p.add_argument("--exposure",type=float,default=0)
     p.add_argument("--bloom",type=float,default=0)
