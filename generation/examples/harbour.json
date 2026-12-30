@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "shots": [
+    {"set": "harbour", "beat": "establish", "light": "sunset", "camera": "orbit", "mm": 35, "bloom": 0.25}
+  ]
+}

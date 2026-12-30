@@ -1,0 +1,189 @@
+"""Compile 24 fps recipes and finish approved studio edits without re-timing them."""
+import argparse
+from contextlib import closing
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+from PIL import Image
+from tools import local_cut, video_mix
+from tools.cine_camera import MOVES
+from tools.cine_composite import composite,reader,source,SIZE,SETS
+from tools.cine_effects import KINDS
+from tools.cine_grade import grade,LOOKS
+from tools.cine_light import RIGS
+from tools.director import check
+from tools.studio_runtime import find_tool
+from tools.video_characters import digest, linked
+
+PACE = {"action":36,"detail":48,"reveal":72,"reflect":96,"establish":120}
+
+
+def bounded(value,lo,hi,integer=False):
+    check(type(value) in ((int,) if integer else (int,float)) and lo<=value<=hi,
+          f"Expected {'integer ' if integer else ''}from {lo} to {hi}, got {value!r}")
+    return value
+
+
+def validate(s,root):
+    check(s.get("set") in SETS or ("set" not in s and s.get("layers")),"Choose a set or supply layers")
+    check(s.get("light","sunset") in RIGS and s.get("camera","locked") in MOVES,"Unknown camera or light")
+    if "camera" in s:
+        check(s.get("set")=="harbour" and not s["camera"].startswith("pan"),"Use a targeted harbour move")
+    if "light" in s:
+        check(s.get("set")=="harbour","Light rigs apply to harbour geometry")
+    if "mm" in s:
+        check(s.get("set") in ("harbour","watch"),"Lens requires a perspective set")
+    bounded(s.get("mm",35),15,120)
+    bounded(s.get("offset",0),0,10000000,True)
+    bounded(s.get("seed",0),0,2**32-1,True)
+    check(s.get("look","neutral") in LOOKS,"Unknown grade")
+    bounded(s.get("exposure",0),-3,3)
+    bounded(s.get("bloom",0),0,1)
+    for p in s.get("effects",[]):
+        check(p["kind"] in KINDS,"Unknown effect")
+        bounded(p.get("amount",1),0,5)
+        bounded(p.get("wind",0),-3000,3000)
+        x,y = p.get("origin",[.5,.8])
+        bounded(x,0,1)
+        bounded(y,0,1)
+    for layer in s.get("layers",[]):
+        source(root,layer["src"])
+        a = bounded(layer.get("start",0),0,s["frames"]-1,True)
+        bounded(layer.get("end",s["frames"]),a+1,s["frames"],True)
+        bounded(layer.get("opacity",1),0,1)
+        bounded(layer.get("trim",0),0,10000000,True)
+        x,y,w,h = layer.get("box",[0,0,1,1])
+        bounded(x,0,1)
+        bounded(y,0,1)
+        bounded(w,2/SIZE[0],1-x+1e-8)
+        bounded(h,2/SIZE[1],1-y+1e-8)
+
+
+def compile_edit(data,root):
+    check(data.get("version")==1 and data.get("shots"),"Supply a version 1 recipe with shots")
+    check(data.get("foley") in (None,"rain","click","train"),"Unknown foley")
+    rows = []
+    start = 0
+    for item in data["shots"]:
+        beat = item.get("beat","reveal")
+        check(beat in PACE,"Unknown beat")
+        n = bounded(item.get("frames",PACE[beat]),2,10000000,True)
+        transition = item.get("transition","auto")
+        if transition=="auto":
+            transition = "dissolve" if rows and beat=="reflect" else "cut"
+        check(transition in ("cut","dissolve") and (rows or transition=="cut"),"Invalid incoming transition")
+        overlap = min(12,n//3,rows[-1]["frames"]//3) if transition=="dissolve" else 0
+        check(transition=="cut" or overlap,"Dissolve needs at least three frames per shot")
+        start -= overlap
+        s = dict(item,beat=beat,frames=n,start=start,end=start+n,transition=transition,overlap=overlap)
+        validate(s,root)
+        rows.append(s)
+        start += n
+    return rows
+
+
+def cut(root,rows):
+    tail = []
+    for index,row in enumerate(rows):
+        keep = rows[index+1]["overlap"] if index+1<len(rows) else 0
+        pending = []
+        with closing(composite(root,row)) as images:
+            for i,im in enumerate(images):
+                im = grade(im,row)
+                if i<len(tail):
+                    im = Image.blend(tail[i],im,(i+1)/(len(tail)+1))
+                if i>=row["frames"]-keep:
+                    pending.append(im)
+                else:
+                    yield im
+        tail = pending
+
+
+def existing(root):
+    data = json.loads(source(root,"timeline.json").read_text(encoding="utf8"))
+    movie = source(root,"master.mp4")
+    check(data["format"]=="studio-master-v1" and data["fps"]==24 and digest(movie)==data["sha256"],
+          "Expected an unchanged 24 fps studio master")
+    local_cut.verify(movie,24,data["frames"],sound=data["audio"]!="silent")
+    return movie,data
+
+
+def master_frames(movie,info):
+    with reader(movie,tuple(info["size"]),info["frames"]) as read:
+        for _ in range(info["frames"]):
+            yield read().convert("RGB")
+
+
+def encode(images,movie,size,audio,copy_audio,settings):
+    w,h = size
+    cmd = [find_tool("ffmpeg"),"-v","error","-nostdin","-f","rawvideo","-s",f"{w}x{h}",
+           "-pix_fmt","rgb24","-r","24","-i","pipe:0"]
+    if audio:
+        cmd.extend(["-i",str(audio),"-map","0:v:0","-map","1:a:0","-c:a","copy" if copy_audio else "aac"])
+    cmd.extend(["-c:v","libx264","-crf","16","-pix_fmt","yuv420p","-movflags","+faststart",str(movie)])
+    with closing(images),subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
+        for image in images:
+            proc.stdin.write(grade(image,settings).tobytes())
+    check(proc.returncode==0,"Cinema encode failed")
+
+
+def export(args):
+    out = args.out.absolute()
+    check(not out.exists() and not linked(out),"Choose a new output folder")
+    out.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as temp:
+        stage = Path(temp)
+        result = stage/"result"
+        result.mkdir()
+        audio = None
+        if args.edit:
+            root = args.edit
+            original,info = existing(root)
+            rows,size = info["shots"],tuple(info["size"])
+            images = master_frames(original,info)
+            if info["audio"]!="silent":
+                audio = original
+            if (root/"captions.srt").exists():
+                shutil.copyfile(source(root,"captions.srt"),result/"captions.srt")
+            origin = dict(master_sha256=info["sha256"])
+        else:
+            root = args.recipe.parent
+            data = json.loads(args.recipe.read_text(encoding="utf-8-sig"))
+            rows,size = compile_edit(data,root),SIZE
+            images = cut(root,rows)
+            origin = dict(recipe_sha256=digest(args.recipe),foley=data.get("foley"))
+            if data.get("foley"):
+                audio = stage/"effects.wav"
+                video_mix.effect(data["foley"],rows[-1]["end"],audio,71)
+        settings = dict(look=args.look,exposure=args.exposure,bloom=args.bloom)
+        bounded(args.exposure,-3,3)
+        bounded(args.bloom,0,1)
+        movie = result/"master.mp4"
+        encode(images,movie,size,audio,bool(args.edit),settings)
+        if args.edit:
+            check(digest(original)==info["sha256"],"Master changed during export")
+        report = local_cut.verify(movie,24,rows[-1]["end"],sound=bool(audio))
+        report.update(origin=origin,shots=rows,grade=settings,sha256=digest(movie))
+        (result/"cinema.json").write_text(json.dumps(report,indent=2),encoding="utf8")
+        check(not out.exists() and not linked(out),"Output appeared during export")
+        result.rename(out)
+    print(out/"master.mp4")
+    return 0
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="video.py cinema",description=__doc__)
+    src = p.add_mutually_exclusive_group(required=True)
+    src.add_argument("recipe",type=Path,nargs="?")
+    src.add_argument("--edit",type=Path,help="Folder with a studio master and timeline")
+    p.add_argument("--out",type=Path,required=True)
+    p.add_argument("--look",choices=list(LOOKS),default="neutral")
+    p.add_argument("--exposure",type=float,default=0)
+    p.add_argument("--bloom",type=float,default=0)
+    try:
+        return export(p.parse_args(argv))
+    except (KeyError,TypeError,ValueError,OSError,subprocess.SubprocessError) as exc:
+        p.exit(1,f"Cinema export failed. {exc}\n")

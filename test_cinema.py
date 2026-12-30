@@ -61,3 +61,13 @@ class Photography(unittest.TestCase):
             for i in range(3):
                 c = curve(look)[256*i:256*(i+1)]
                 self.assertEqual(c,sorted(c))
+
+    def test_pace_dissolve_and_bounds(self):
+        from tools.cine_edit import compile_edit
+        from pathlib import Path
+        spec = dict(version=1,shots=[dict(set="watch",beat="detail"),dict(set="watch",beat="reflect")])
+        a,b = compile_edit(spec,Path.cwd())
+        self.assertEqual((a["end"],b["start"],b["end"]),(48,36,132))
+        spec["shots"][0]["bloom"] = float("nan")
+        with self.assertRaises(ValueError):
+            compile_edit(spec,Path.cwd())

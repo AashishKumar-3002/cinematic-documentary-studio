@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "foley": "rain",
+  "shots": [
+    {"set": "village", "beat": "reflect", "look": "moon", "bloom": 0.64,
+     "effects": [{"kind": "rain", "wind": -520, "amount": 1.2}]}
+  ]
+}
