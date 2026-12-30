@@ -57,6 +57,67 @@ python video.py sequence output/rooftop/plan.json --out output/rooftop/ai-takes 
 
 By default the director allows one new take per generated shot. Use `--bits 4` only for a compatible setup. If review stops a render, inspect `takes/sequence.json` and the flagged take. Resume with `video.py sequence` using the same plan and takes folder. Use `--review-only` to check existing output without new generation. Review story fidelity and motion yourself before release. Project script approval and final release checks still apply.
 
+## Phase 4 — Character and world continuity
+
+Add `--world` to `video.py direct` to keep a cast, locations and props across cuts. Existing commands work unchanged. The example below runs locally with the stand-in robot. Its boxes are measured for the rehearsal camera angles. For a different render, choose boxes on its own opening images.
+
+```sh
+python video.py direct --file generation/examples/rooftop.txt --studio anime --world generation/examples/rooftop.world.json --animatic --out output/phase4
+```
+
+Check `contact-sheet.html` for the selected frames, expected states, first reference shot and peak error per tracked feature. The rehearsal uses the same proxy stage as Phase 3. A world file guides the prompts and checks the footage. Designing a different rehearsal character still requires changing the rig.
+
+### Define the world once
+
+For your own sequence, begin with descriptions and initial state. Save a file like this as `pier.json`. One action per line makes the IDs predictable.
+
+```json
+{
+  "version": 1,
+  "entities": {
+    "lin": {
+      "kind": "character",
+      "description": "Lin has a black bob and round silver glasses",
+      "state": {"coat": "red", "mood": "calm", "hand": "holding a watch"}
+    },
+    "watch": {"kind": "prop", "description": "Brass pocket watch with a cracked dial"},
+    "pier": {"kind": "location", "description": "Blue timber pier at dawn"}
+  },
+  "shots": {
+    "shot-002": {"present": ["watch"]},
+    "shot-003": {"match_from": "shot-001", "changes": {"lin": {"mood": "alarmed"}}}
+  }
+}
+```
+
+```sh
+python video.py direct --prompt "Lin walks onto the pier. The watch stops. Lin looks up." --transition cuts --world pier.json --out output/pier
+```
+
+- The saved `plan.json` embeds the world. Handwritten sequences can put this same object in the top-level `world` field. Use the actual shot IDs in `shots`. The director validates all IDs, state changes and inputs before rendering.
+- Each shot defaults to all entities present. Set `present` to the visible IDs for that shot. Changes take effect at the start of the specified shot and persist even through absences. They can update declared state fields only. Descriptions and current states guide the keyframe draft and the motion prompt. A change of mood or hand position is a direction, without automatic semantic verification.
+- For a return to a familiar composition, `match_from` takes the last frame of an earlier accepted shot with the same visible entities. The shot keeps its full duration. Use this when the earlier pose and wardrobe are appropriate at the start. For uninterrupted motion, use a continuation instead. A matched cut supplies its own reference and cannot also take a clip, draft, image or continuation.
+- To generate approved material, use the saved sequence command above with the new plan and output folders. Or run `direct` in a fresh directory with `--render --max-renders 2`. A budget of two allows one retry per generated shot. Supplied footage is never regenerated.
+
+### Check visible details
+
+Add a `features` object to an entity for visual checks. For example, a front-facing camera might use these normalized left, top, right and bottom coordinates on its uncropped reference.
+
+```json
+{
+  "features": {
+    "glasses": {"box": [0.41, 0.18, 0.56, 0.27]},
+    "lapel": {"box": [0.36, 0.40, 0.48, 0.57], "variant_by": "coat", "max_error": 32}
+  }
+}
+```
+
+- Use stable visible details. A hand across glasses can trigger a false alarm. Override a box at a new angle with `"boxes": {"lin": {"glasses": [0.22, 0.20, 0.34, 0.29]}}` inside a shot cue. Set a feature's box to `null` for a shot where it is hidden. The combined limit is 16 regions per shot. No boxes means description and state guidance only.
+- The first passing take for each feature establishes a fixed reference. A failed first take blocks dependent checks. Each variant of a declared field such as coat colour can have a separate baseline. Returning to the red coat reuses its original reference. Confirm the first approved look visually.
+- The local check compares 8×8 colour and edge layouts on tracked crops. It allows one cell of alignment error and flags sustained mismatches as `world_drift:<entity>--<feature>`. This is a visual heuristic. Similar-looking replacements may pass, and lighting or perspective changes may fail. Use the existing pose checks for joint motion. Inspect the clip for facial identity, proportions and acting.
+- On a failure, inspect the indicated `review.json` and the rejected preview. The retry uses a new seed and a consistency cue within the take budget. Fix a wrong opening reference before spending more attempts. Use `--review-only` on the original sequence and takes folder after correcting review boxes. Changed prompts or source images require a matching new take.
+- After a pass, `takes/sequence.json` names the exported `world_file` alongside it. Supply that file to the next episode with `--world`. It contains final declared states and compact visual signatures. Add the next shot cues and update framing as needed. Keep rehearsal references separate from final footage. These files contain private story and appearance data.
+
 ## Navigation
 
 | Need | Source of truth |
