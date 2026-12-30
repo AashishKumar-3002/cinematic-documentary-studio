@@ -151,7 +151,8 @@ def encode(root, rows, target, mix):
     check(encoder.returncode == 0, "Could not encode master")
 
 
-def assemble(source, out, *, silent=False):
+def assemble(source, out, *, silent=False, audio=None):
+    check(not (silent and audio), "Choose --silent or --audio")
     root = source.resolve()
     check(not out.exists() and not linked(out), "Choose a new folder for the master")
     rows = inputs(root)
@@ -163,12 +164,23 @@ def assemble(source, out, *, silent=False):
         result = stage/"result"
         result.mkdir()
         movie = result/"master.mp4"
-        mix = audio_track(root, rows, stage) if not silent and any(r["audio"] for r in rows) else None
+        keep = not silent
+        if audio:
+            from tools import video_mix, video_score
+            if audio.is_file():
+                board = dict(shots=[dict(r,frames=r["source_frames"],follow=bool(r["trim_start"])) for r in rows],
+                             frames=frames)
+                video_score.prepare(audio, result/"audio", board, fixed=True)
+                audio = result/"audio"
+            keep = video_mix.inspect(audio.absolute(), rows)["source_db"] is not None
+        mix = audio_track(root, rows, stage) if keep and any(r["audio"] for r in rows) else None
+        if audio:
+            mix = video_mix.mix(audio,rows,stage,result,mix)
         encode(root, rows, movie, mix)
         local_cut.verify(movie, 24, frames, sound=bool(mix))
         check(inputs(root) == rows, "Selections changed during export")
         batch.write(result/"timeline.json", dict(format="studio-master-v1", fps=24, frames=frames, size=rows[0]["size"],
-                    audio="source" if mix else "silent", sha256=assets.digest(movie), shots=rows, joins=seams))
+                    audio="directed" if audio else "source" if mix else "silent", sha256=assets.digest(movie), shots=rows, joins=seams))
         check(not out.exists() and not linked(out), "Master folder appeared during export")
         result.rename(out)
     print(out/"master.mp4")
@@ -179,10 +191,11 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="video.py assemble", description=__doc__)
     parser.add_argument("sequence", type=Path, help="Folder containing sequence.json")
     parser.add_argument("--out", required=True, type=Path, help="New directory for master.mp4 and timeline.json")
+    parser.add_argument("--audio", type=Path, help="Audio direction JSON or prepared audio folder")
     parser.add_argument("--silent", action="store_true", help="Discard all source audio")
     args = parser.parse_args(argv)
     try:
-        return assemble(args.sequence, args.out, silent=args.silent)
+        return assemble(args.sequence, args.out, silent=args.silent, audio=args.audio)
     except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
         print("Assembly stopped:", exc, file=sys.stderr)
         return 1
