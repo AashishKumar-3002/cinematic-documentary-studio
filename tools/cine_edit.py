@@ -210,13 +210,27 @@ def export(args,*,overlays=None):
         bounded(args.bloom,0,1)
         movie = result/"master.mp4"
         output_size,filters = polish(size,args.scale,args.restore)
-        encode(images,movie,size,audio,bool(args.edit),settings,filters)
+        production_mode = getattr(args, "quality", None) == "production"
+        render_size = size
+        scaling = "lanczos" if args.scale == 2 else "native"
+        if production_mode:
+            from tools import production, production_scale
+            output_size, fit = production.geometry(size)
+            filters = fit + ["unsharp=5:5:0.35:5:5:0"]
+            if args.restore:
+                filters.insert(0, "hqdn3d=1.3:1.0:1.8:1.4")
+            scaling = "lanczos"
+            if args.sr and max(size) < max(output_size) and min(size) < min(output_size):
+                scaling = "realesrgan-x4plus"
+                render_size = tuple(x*4 for x in size)
+                images = production_scale.upscale(images, size, stage, args.sr)
+        encode(images,movie,render_size,audio,bool(args.edit),settings,filters)
         if args.edit:
             check(digest(original)==info["sha256"],"Master changed during export")
             check(all(digest(overlays[i])==sha for i,sha in overlay_hashes.items()),
                   "Overlay changed during export")
         report = cine_review.inspect(movie,rows,output_size,bool(audio))
-        report.update(size=output_size,filters=filters,origin=origin,shots=rows,grade=settings,sha256=digest(movie))
+        report.update(size=output_size,source_size=size,scaling=scaling,filters=filters,origin=origin,shots=rows,grade=settings,sha256=digest(movie))
         (result/"cinema.json").write_text(json.dumps(report,indent=2),encoding="utf8")
         (result/"review.html").write_text(cine_review.page(report),encoding="utf8")
         check(not out.exists() and not linked(out),"Output appeared during export")
