@@ -41,11 +41,12 @@ def sheet(board, folder, title, *, review=None):
             preview = sketch(row["size"])
         start,end = row["start"]/24,row["end"]/24
         link = "Continue" if row["follow"] else ("Open" if i==1 else "Cut")
+        previous = "<p>Earlier beat · "+escape(row["previous"])+"</p>" if row["previous"] else ""
         cards.append(f"""<article>
         <header><b>{i:02} &nbsp; {link}</b><span>{start:.2f} – {end:.2f} s</span></header>
         <figure>{preview}</figure><h2>{escape(row['action'])}</h2>
         <small>{row['size']} &nbsp; / &nbsp; {row['camera']} &nbsp; / &nbsp; {row['gesture']}</small>
-        <p>{escape(row['framing'])} {escape(row['performance'])}</p></article>""")
+        <p>{escape(row['framing'])} {escape(row['performance'])}</p>{previous}</article>""")
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">

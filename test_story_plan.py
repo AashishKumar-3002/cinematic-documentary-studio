@@ -26,6 +26,16 @@ class Planning(unittest.TestCase):
         self.assertEqual(three["seed"],101)
         self.assertEqual(one["style"],"anime")
 
+    def test_subject_context_survives_cuts(self):
+        text = "A courier in a red coat listens. She flinches. She turns. Elsewhere a train arrives."
+        board = plan.compile_story(text)
+        shots = plan.sequence(board)["shots"]
+        self.assertEqual(board["shots"][1]["action"],"She flinches.")
+        self.assertIn("red coat",shots[2]["keyframe"])
+        self.assertNotIn("red coat",shots[3]["keyframe"])
+        self.assertNotIn("red coat",plan.sequence(plan.compile_story(text,context="Blue coat"))["shots"][1]["prompt"])
+        self.assertNotEqual(plan.suggest("An empty train track.",0,1,"cinema")["camera"],"track")
+
     def test_product_and_documentary(self):
         b = plan.compile_story("A watch rotates. The dial catches the light.",style="commercial")
         self.assertEqual(b["studio"],"ad")

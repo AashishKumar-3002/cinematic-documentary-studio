@@ -62,7 +62,8 @@ def suggest(text, index, total, studio):
         if cue in words:
             size = framing
     for move in sorted(video_direction.CAMERAS):
-        if re.search(r"\b"+move.replace("-", "[- ]")+r"\b", words):
+        pattern = r"\bcamera track(?:s|ing)?\b" if move=="track" else r"\b"+move.replace("-", "[- ]")+r"\b"
+        if re.search(pattern, words):
             camera = move
             break
     if re.search(r"\b(?:static camera|tripod|locked|fixed camera)\b",words):
@@ -95,6 +96,7 @@ def compile_story(text, *, studio=None, style=None, context="", transition="auto
     else:
         choices = [suggest(beat,i,len(beats),studio) for i,beat in enumerate(beats)]
     rows = []
+    antecedent = ""
     for i,(beat,choice) in enumerate(zip(beats,choices,strict=True)):
         follow = bool(i and (transition == "follow" or (transition == "auto" and choice["follow"])))
         size = rows[-1]["size"] if follow else choice["size"]
@@ -104,8 +106,19 @@ def compile_story(text, *, studio=None, style=None, context="", transition="auto
             duration = 49
         acting = "reaction" if size in ("medium-close","close") else (
             "contact" if choice["gesture"] in ("carry","push","offer","clap") else "objective")
-        rows.append(dict(**{**choice,"size":size,"follow":follow}, id=f"shot-{i+1:03}", action=beat,
-                         framing=craft["size"][size], performance=craft["acting"][acting],
+        # Keep the user's words intact. Supply a nearby antecedent as context
+        # only when the new shot would otherwise start with an isolated pronoun.
+        pronoun = re.match(r"^(?:then[,]?\s+)?(?:he|she|it|they|his|her|its|their)\b", beat, re.I)
+        previous = antecedent if pronoun and not follow and not context.strip() else ""
+        if not pronoun:
+            antecedent = beat
+        cue = craft["acting"][acting]
+        if choice["gesture"] != "idle":
+            cue = (f"Play one {choice['gesture']} gesture. Let the shoulders lead and the wrists follow. "
+                   f"Settle into a {choice['expression']} expression.")
+        rows.append(dict(choice, size=size, follow=follow, id=f"shot-{i+1:03}", action=beat,
+                         previous=previous,
+                         framing=craft["size"][size], performance=cue,
                          frames=frames or duration, seed=(seed+i) % 2**31))
     board = dict(version=1, studio=studio, style=style, context=context.strip(), planner=planner,
                 fps=24, proof=recipe["proof"], tempo=recipe["defaults"]["tempo"], shots=rows)
@@ -125,7 +138,11 @@ def timing(board):
 def sequence(board):
     shots = []
     for row in board["shots"]:
-        prompt = " ".join(p for p in (board["context"], row["size"].replace("-", " ").capitalize()+" shot.",
+        context = board["context"]
+        if row["previous"]:
+            context = ("Keep the subject and setting from this earlier beat without repeating the action: "
+                       + row["previous"])
+        prompt = " ".join(p for p in (context, row["size"].replace("-", " ").capitalize()+" shot.",
                                       row["action"]) if p)
         shot = dict(id=row["id"], prompt=prompt, frames=row["frames"], seed=row["seed"],
                     camera=row["camera"], style=board["style"], retries=0)
@@ -139,8 +156,7 @@ def sequence(board):
             elif not row["follow"]:
                 shot["keyframe"] = prompt+" Show the instant just before the main action begins."
             if row["gesture"] != "idle":
-                shot["motion"] = ("One clear "+row["gesture"]+" gesture. Let the shoulders lead, "
-                                  "then settle naturally. Keep the movement connected.")
+                shot["motion"] = row["performance"]
             elif row["size"] in ("close","medium-close") and board["studio"] in ("drama","anime","cinema"):
                 shot["motion"] = row["performance"]
             elif row["follow"]:
