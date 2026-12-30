@@ -88,6 +88,15 @@ def materialize(root,plan,rows,paths,inventory,args):
             s["image"] = path.relative_to(root).as_posix()
         if s.get("image"):
             row["reference_sha256"] = digest(root/s["image"])
+    if args.quality == "production":
+        from tools import production_motion
+        for shot, row, beat in zip(plan["shots"], rows, args.beats, strict=True):
+            production_motion.guide(root,shot,beat,row,args)
+            if row.get("gait"):
+                print(row["id"], "walk guidance", row["gait"], flush=True)
+        for row in rows:
+            if row["id"] in args.walk_bounds:
+                check(row.get("gait")=="kinematic","Walk bounds need a side tracking walk with opening art and no guide")
     path = root/"plan.json"
     video_batch.write(path,plan)
     video_batch.parse(path,root)
@@ -116,6 +125,15 @@ def produce(args,root,board,plan,report):
     import ltx_ready
     inventory = shot_engines.registry(story_plan.ROOT)
     size = len(plan["shots"])
+    args.beats = board["shots"]
+    args.walk_bounds = {}
+    for entry in args.walk_box:
+        from tools.video_characters import box
+        n, _, coords = entry.partition("=")
+        check(args.quality=="production" and n.isdecimal() and 1<=int(n)<=size, "Use --walk-box N=L,T,R,B in production")
+        name = args.beats[int(n)-1]["id"]
+        check(name not in args.walk_bounds, "Duplicate walk bounds")
+        args.walk_bounds[name] = box([float(v) for v in coords.split(",")])
     scenes = hybrid_routes.numbered(args.scene,size)
     guides = hybrid_routes.numbered(args.guide,size)
     overlays = hybrid_routes.numbered(args.overlay,size)

@@ -116,6 +116,9 @@ def prepare(args):
         plan = story_plan.sequence(board)
         if args.audio:
             video_score.direct_motion(board, plan)
+        if getattr(args, "quality", None) == "production":
+            from tools import production_motion
+            production_motion.direct(board, plan)
         if args.world:
             plan["world"] = spec
             for shot in plan["shots"]:

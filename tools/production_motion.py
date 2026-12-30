@@ -1,0 +1,122 @@
+"""Plan foot contacts, generate optional low-strength gait plates and review motion."""
+import math
+import re
+import subprocess
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from tools import pose_capture, video_reference
+from tools.director import check
+from tools.studio_runtime import find_tool
+
+
+def contacts(row):
+    text = row["action"].lower()
+    if not re.search(r"\b(walk(?:s|ing|ed)?|strid(?:es?|ing)|footsteps?)\b", text):
+        return []
+    if re.search(r"\b(no|never|without|stops?|doesn't)\s+(?:\w+ )?walk", text):
+        return []
+    n = row["end"] - row["start"]
+    explicit = re.search(r"\b(one|two|three|four|\d+)\b(?: [\w-]+){0,3} steps?\b", text)
+    count = round(n/14)
+    if explicit:
+        word = explicit[1]
+        count = int(word) if word.isdecimal() else ["", "one", "two", "three", "four"].index(word)
+    count = min(max(1, count), max(1, n//6))
+    return [int((i+.5)*n/count) for i in range(count)]
+
+
+def direct(board, plan):
+    for row, shot in zip(board["shots"], plan["shots"], strict=True):
+        beats = contacts(row)
+        if "clip" in shot or not beats:
+            continue
+        times = ", ".join(f"{(frame+int(row['follow']))/24:.2f}" for frame in beats)
+        cue = (f"Alternate heel contacts at {times} seconds. Roll each planted foot to the toe, "
+               "lift the opposite knee and counter-swing the arms. Keep both shoes intact.")
+        if shot["camera"] == "track":
+            cue += " Match walking speed with the camera. Keep the torso centred as the scenery moves past."
+        shot["motion"] = (shot.get("motion", "") + " " + cue).strip()
+
+
+def landmarks(image, detector):
+    import mediapipe as mp
+    sample = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.array(image.convert("RGB")))
+    result = detector.detect(sample)
+    if not result.pose_landmarks:
+        return None
+    pose = result.pose_landmarks[0]
+    if min(pose[i].visibility or 0 for i in (0,11,12,23,24,27,28)) < .45:
+        return None
+    return [(p.x, p.y) for p in pose]
+
+
+def gait_frame(size, box, phase, sign, colour):
+    """Side view two-link IK. Stance travels linearly relative to the tracking camera."""
+    w,h = size
+    left, top, right, bottom = box
+    height = (bottom-top)*h
+    cx, floor = (left+right)*w/2, bottom*h
+    hip = floor - height*(.46-.016*math.cos(4*math.pi*phase))
+    img = Image.new("RGB", size, (108,108,108))
+    pen = ImageDraw.Draw(img)
+    def limb(points, thickness, shade):
+        pen.line(points, fill=shade, width=max(1, round(height*thickness)), joint="curve")
+    for side in (0,1):
+        q = (phase+.5*side)%1
+        stride = min(.16*height, (right-left)*w*.37)
+        dx = sign*stride*(1-4*q if q<.5 else -math.cos(2*math.pi*(q-.5)))
+        lift = 0 if q<.5 else .105*height*math.sin(2*math.pi*(q-.5))**2
+        ankle = floor - lift - .024*height
+        dy = ankle-hip
+        length = math.hypot(dx, dy)
+        bend = math.sqrt(max(0, (.237*height)**2-length**2/4))
+        knee = (cx+dx/2+sign*bend*dy/length, hip+dy/2-sign*bend*dx/length)
+        shade = tuple(int(v*(.7 if not side else 1)) for v in colour)
+        limb([(cx,hip),knee,(cx+dx,ankle)],.078,shade)
+        limb([(cx+dx,ankle),(cx+dx+sign*.09*height,ankle)],.045,shade)
+        limb([(cx,hip-.26*height),(cx-dx*.46,hip-.09*height),
+              (cx-dx*.82+sign*.04*height,hip+.055*height)],.046,shade)
+    limb([(cx,hip+.02*height),(cx,hip-.29*height)],.145,colour)
+    pen.ellipse((cx-.063*height,hip-.45*height,cx+.063*height,hip-.29*height),fill=colour)
+    return img
+
+
+def guide(root, shot, row, report, args):
+    beats = contacts(row)
+    report["planned_contacts"] = beats
+    if not beats or "guidance" in shot or "clip" in shot or shot["camera"]!="track":
+        return
+    report["gait"] = "prompt"
+    if "image" not in shot or shot["frames"] < 17:
+        return
+    side = re.search(r"\b(left|right)\b", row["action"].lower())
+    if not side:
+        return
+    image = video_reference.still(root/shot["image"])
+    box = args.walk_bounds.get(row["id"])
+    if not box and args.pose_model:
+        with pose_capture.detector(args.pose_model) as detector:
+            points = landmarks(image, detector)
+        if points:
+            x = (points[23][0]+points[24][0])/2
+            box = [max(0,x-.19),max(0,points[0][1]-.1),min(1,x+.19),
+                   min(1,max(points[i][1] for i in (27,28))+.04)]
+    if not box or box[3]-box[1] < .3:
+        return
+    w,h = image.size
+    width = max(64, min(1024, 2*round(160*w/h)))
+    crop = image.crop(tuple(round(v*k) for v,k in zip(box,(w,h,w,h))))
+    colour = crop.resize((1,1)).getpixel((0,0))
+    path = root/(row["id"]+"-gait.mp4")
+    cmd = [find_tool("ffmpeg"),"-v","error","-nostdin","-f","rawvideo","-pix_fmt","rgb24",
+           "-s",f"{width}x320","-r","24","-i","pipe:0","-c:v","libx264","-pix_fmt","yuv420p",str(path)]
+    interval = (row["end"]-row["start"])/len(beats)
+    with subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
+        for frame in range(shot["frames"]):
+            phase = (frame-beats[0])/(2*interval)
+            proc.stdin.write(gait_frame((width,320), box, phase, 1 if side[1]=="right" else -1, colour).tobytes())
+    check(proc.returncode==0,"Could not encode gait plate")
+    shot["guidance"] = dict(video=path.name,every=8,strength=min(args.guide_strength,.15))
+    report.update(gait="kinematic", guide="gait", bounds=box)

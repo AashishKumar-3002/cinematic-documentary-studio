@@ -14,6 +14,8 @@ def flags(parser):
     parser.add_argument("--cadence", choices=("auto", "preserve"), default="auto",
                         help="Preserve deliberate held animation or repair regular repeated poses")
     parser.add_argument("--upscaler", choices=("auto", "lanczos", "realesrgan"), default="auto")
+    parser.add_argument("--walk-box", action="append", default=[], metavar="N=L,T,R,B",
+                        help="Full-body normalized bounds for a profile tracking walk")
     parser.add_argument("--pose-model", type=Path, default=os.getenv("STUDIO_POSE_MODEL"),
                         help="Local MediaPipe pose landmarker for walk guidance and foot review")
 
