@@ -60,6 +60,11 @@ def sheet(board, folder, title, *, review=None):
                                   f" · frame {evidence['peak_frame']}")
                 tracks.append(label)
             detail = f"<p>{notes}</p><small>" + "<br>".join(tracks) + "</small>"
+        for line in row.get("dialogue", []):
+            where = line["emotion"] if line["lead"] else "off screen"
+            detail += (f"<p><small>{escape(line['speaker'])} · {escape(where)} · "
+                       f"{line['start']/24:.2f}–{line['end']/24:.2f} s</small><br>"
+                       f"{escape(line['text'])}</p>")
         cards.append(f"""<article>
         <header><b>{i:02} &nbsp; {link}</b><span>{start:.2f} – {end:.2f} s</span></header>
         <figure>{preview}</figure><h2>{escape(row['action'])}</h2>
