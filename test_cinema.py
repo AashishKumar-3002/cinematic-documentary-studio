@@ -36,3 +36,18 @@ class Photography(unittest.TestCase):
         self.assertNotEqual(frame(.4).tobytes(),frame(.6).tobytes())
         self.assertEqual(bounce(7,0,390),0)
         self.assertGreater(bounce(.2,0,390),0)
+
+    def test_timed_alpha_and_media_bounds(self):
+        from tools.cine_composite import composite,source
+        from PIL import Image
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            Image.new("RGBA",(8,8),(255,0,0,128)).save(root/"a.png")
+            layer = dict(src="a.png",start=1,opacity=.5)
+            a,b = composite(root,dict(frames=2,layers=[layer]))
+            self.assertEqual(a.getpixel((640,360)),(0,0,0))
+            self.assertEqual(b.getpixel((640,360)),(64,0,0))
+            with self.assertRaises(ValueError):
+                source(root,"../a.png")
