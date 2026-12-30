@@ -1,0 +1,146 @@
+"""One-command story planning, local rehearsal and reviewed sequence rendering."""
+import argparse
+import http.client
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+from tools import local_cut, story_board, story_plan, video_assembly, video_batch, video_direction
+from tools import video_reference, video_scene
+from tools.director import check
+from tools.video_registry import linked
+
+
+def arguments(argv):
+    p = argparse.ArgumentParser(prog="video.py direct",description=__doc__)
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--prompt", help="Short story or action")
+    source.add_argument("--file", type=Path, help="UTF-8 story, one beat per line or a paragraph")
+    p.add_argument("--out",type=Path,required=True,help="New folder for plan, storyboard and takes")
+    p.add_argument("--studio",help="Recipe ID from studio.py bible")
+    p.add_argument("--style",choices=sorted(video_direction.styles()))
+    p.add_argument("--context",default="",help="Shared cast, geography or design details")
+    p.add_argument("--transition",choices=("auto","cuts","follow"),default="auto")
+    p.add_argument("--frames",type=int,help="8k+1 source frames per generated shot")
+    p.add_argument("--seed",type=int,default=42)
+    p.add_argument("--planner-model",help="Opt into an installed Ollama model by tag or use auto")
+    p.add_argument("--image",type=Path,help="Opening image for shot one")
+    p.add_argument("--clip",action="append",default=[],metavar="N=FILE",help="Use footage for beat N, starting at 1")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--animatic",action="store_true",help="Render a silent robot blocking rehearsal")
+    mode.add_argument("--render",action="store_true",help="Render approved material via local sequence pins")
+    p.add_argument("--bits",type=int,choices=(4,8,16))
+    p.add_argument("--wait",type=int,default=0)
+    p.add_argument("--max-renders",type=int,default=1,help="New takes per generated shot")
+    p.add_argument("--vision",choices=("advisory","required"))
+    args = p.parse_args(argv)
+    if args.animatic and (args.clip or args.image):
+        p.error("Use --render for supplied footage or references")
+    if args.max_renders < 1 or args.wait < 0:
+        p.error("Use positive --max-renders and nonnegative --wait")
+    if args.vision and not args.render:
+        p.error("--vision requires --render")
+    return args
+
+
+def stage_inputs(board, folder, args):
+    if args.image:
+        video_reference.still(args.image).save(folder/"opening.png")
+        board["shots"][0]["image"] = "opening.png"
+    for pair in args.clip:
+        n,sep,filename = pair.partition("=")
+        check(sep and n.isdecimal() and 1 <= int(n) <= len(board["shots"]), "Use --clip N=FILE for an existing beat")
+        row = board["shots"][int(n)-1]
+        check("clip" not in row and "image" not in row, "Choose only one asset per beat")
+        path = Path(filename).resolve()
+        check(path.is_file() and path.suffix.lower() in (".mp4",".mov",".mkv"), "Expected local footage")
+        target = folder / (row["id"]+path.suffix.lower())
+        shutil.copyfile(path, target)
+        frames = int(local_cut.run("ffprobe","-count_frames","-select_streams","v:0",
+                     "-show_entries","stream=nb_read_frames","-of","csv=p=0",target).strip())
+        video_scene.inspect_clip(target,frames)
+        row.update(clip=target.name,frames=frames)
+    story_plan.timing(board)
+
+
+def prepare(args):
+    out = args.out.absolute()
+    check(not out.exists() and not linked(out), "Use a new folder. Resume with video.py sequence on the saved plan.")
+    text = args.file.read_text(encoding="utf-8-sig") if args.file else args.prompt
+    board = story_plan.compile_story(text, studio=args.studio,style=args.style,context=args.context,
+                                     transition=args.transition,frames=args.frames,seed=args.seed,
+                                     model=args.planner_model)
+    out.parent.mkdir(parents=True,exist_ok=True)
+    with TemporaryDirectory(dir=out.parent) as tmp:
+        folder = Path(tmp)/"direction"
+        folder.mkdir()
+        stage_inputs(board,folder,args)
+        plan = story_plan.sequence(board)
+        for shot in plan["shots"]:
+            if "clip" not in shot:
+                shot["retries"] = args.max_renders-1
+        video_batch.write(folder/"plan.json",plan)
+        video_batch.parse(folder/"plan.json",folder)
+        video_batch.write(folder/"storyboard.json",board)
+        html = story_board.sheet(board,folder,"Shot plan")
+        (folder/"storyboard.html").write_text(html,encoding="utf8")
+        check(not out.exists() and not linked(out),"Destination appeared during planning")
+        folder.rename(out)
+    return out,board,plan
+
+
+def render(args, root, board, plan):
+    if args.animatic:
+        from tools import story_animatic
+        rehearsal = root/"blocking"
+        rehearsal.mkdir()
+        plan = story_animatic.render(board,rehearsal)
+        path = rehearsal/"plan.json"
+        video_batch.write(path,plan)
+    else:
+        path = root/"plan.json"
+    if all("clip" in shot for shot in plan["shots"]):
+        status = video_batch.run(path,root/"takes",None,root,vision=args.vision)
+        if not status:
+            video_assembly.assemble(root/"takes",root/"edit")
+    else:
+        # The existing sequence CLI owns the private runtime, pin resolution,
+        # resource checks, retries, review-only recovery and final publication.
+        cmd = [sys.executable, str(story_plan.ROOT/"video.py"), "sequence", str(path),
+               "--out",str(root/"takes"),"--assemble",str(root/"edit"),
+               "--max-renders",str(args.max_renders),"--wait",str(args.wait)]
+        if args.bits:
+            cmd.extend(["--bits",str(args.bits)])
+        if args.vision:
+            cmd.extend(["--vision",args.vision])
+        status = subprocess.call(cmd)
+    if status:
+        print("No master exported. Saved plan:",path,file=sys.stderr)
+        return status
+    report = video_batch.read(root/"takes"/"sequence.json")
+    title = "Blocking rehearsal" if args.animatic else "Selected takes"
+    html = story_board.sheet(board,root,title,review=report)
+    (root/"contact-sheet.html").write_text(html,encoding="utf8")
+    return 0
+
+
+def main(argv):
+    args = arguments(argv)
+    try:
+        root,board,plan = prepare(args)
+        drafts = sum("keyframe" in s for s in plan["shots"])
+        generated = sum("clip" not in s for s in plan["shots"])
+        print(root/"storyboard.html",flush=True)
+        print(f"{len(board['shots'])} shots, {board['frames']} frames, {board['frames']/24:.2f}s at 24 fps")
+        if not args.animatic:
+            print(f"Render budget, excluding benchmarks: {drafts} drafts and up to "
+                  f"{generated*args.max_renders} generated takes.",flush=True)
+        if args.render or args.animatic:
+            return render(args,root,board,plan)
+        return 0
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError,http.client.HTTPException) as exc:
+        print("Direction stopped:",exc,file=sys.stderr)
+        return 1
