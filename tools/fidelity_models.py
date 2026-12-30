@@ -53,3 +53,64 @@ def weights(style, install=False):
     finally:
         name.unlink(missing_ok=True)
     return data
+
+
+class Restorer:
+    """SRVGGNetCompact x4. A tile includes the entire convolution receptive field."""
+    def __init__(self, style, data, device="auto"):
+        import torch
+        from torch import nn
+        spec = LOCK[family(style)]
+        check(verified(data,spec), "Unverified restoration weights")
+        if device=="auto":
+            device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+        self.device = device
+        self.tile = 256 if device=="cuda" else 384 if device=="mps" else 320
+        self.halo = spec["depth"]+2
+        layers = []
+        for i in range(self.halo-1):
+            layers.extend([nn.Conv2d(64 if i else 3,64,3,padding=1),nn.PReLU(64)])
+        layers.append(nn.Conv2d(64,48,3,padding=1))
+        model = nn.Sequential(*layers)
+        params = torch.load(io.BytesIO(data),map_location="cpu",weights_only=True)["params"]
+        model.load_state_dict({key.removeprefix("body."):value for key,value in params.items()})
+        if device=="cpu":
+            torch.set_num_threads(min(6,torch.get_num_threads()))
+            model.to(memory_format=torch.channels_last)
+        self.model = model.eval().to(device)
+        if device=="cuda":
+            self.model.half()
+        self.info = dict(model=spec["file"],sha256=spec["sha256"],device=device,tile=self.tile,
+                         family=family(style),retries=0)
+
+    def _render(self, image):
+        import numpy as np
+        import torch
+        from torch.nn import functional as fn
+        from PIL import Image
+        w,h = image.size
+        result = Image.new("RGB",(4*w,4*h))
+        with torch.inference_mode():
+            for top in range(0,h,self.tile):
+                for left in range(0,w,self.tile):
+                    x,y = max(0,left-self.halo),max(0,top-self.halo)
+                    end = min(w,left+self.tile),min(h,top+self.tile)
+                    part = image.crop((x,y,min(w,end[0]+self.halo),min(h,end[1]+self.halo)))
+                    src = torch.from_numpy(np.array(part)).permute(2,0,1).unsqueeze(0)
+                    src = src.to(self.device,dtype=next(self.model.parameters()).dtype)/255
+                    out = fn.pixel_shuffle(self.model(src),4) + fn.interpolate(src,scale_factor=4,mode="nearest")
+                    out = out[0,:,4*(top-y):4*(end[1]-y),4*(left-x):4*(end[0]-x)]
+                    check(bool(torch.isfinite(out).all().item()),"Non-finite restoration output")
+                    rgb = (out.clamp(0,1)*255).round().byte().permute(1,2,0).contiguous().cpu().numpy()
+                    result.paste(Image.fromarray(rgb),(4*left,4*top))
+        return result
+
+    def __call__(self, image):
+        while True:
+            try:
+                return self._render(image)
+            except RuntimeError as exc:
+                if "out of memory" not in str(exc).lower() or self.tile<=64:
+                    raise
+                self.tile = max(64,self.tile//2)
+                self.info.update(tile=self.tile,retries=self.info["retries"]+1)
