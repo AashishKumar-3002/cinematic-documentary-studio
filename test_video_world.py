@@ -148,3 +148,37 @@ class Registration(unittest.TestCase):
         self.assertNotIn("lin--face", rows["b"]["tracks"])
         self.assertEqual(rows["b"]["tracks"]["lin--coat"]["box"], [.3,.2,.6,.9])
         self.assertEqual(rows["a"]["tracks"]["lin--coat"]["key"], rows["b"]["tracks"]["lin--coat"]["key"])
+
+
+class Direct(Files):
+    def test_portable_plan_and_storyboard(self):
+        from tools import story_direct
+        spec = cast()
+        spec["entities"]["pier"]["description"] = "<script>Sea</script>"
+        spec["shots"] = {"shot-002":dict(match_from="shot-001", changes=dict(lin=dict(mood="happy")))}
+        path = self.root/"cast.json"
+        batch.write(path, spec)
+        out = self.root/"story"
+        args = story_direct.arguments(["--prompt","Lin listens. She points.", "--world",str(path),
+                                       "--out",str(out),"--transition","cuts"])
+        _,board,plan = story_direct.prepare(args)
+        self.assertNotIn("keyframe",plan["shots"][1])
+        path.unlink()
+        shots = batch.parse(out/"plan.json", self.root)
+        self.assertIn("mood happy", shots["shot-002"].direction["prompt"])
+        self.assertIn("mood calm", shots["shot-001"].source["keyframe"])
+        self.assertEqual(shots["shot-002"].source["match_from"],"shot-001")
+        html = (out/"storyboard.html").read_text()
+        self.assertIn("&lt;script&gt;",html)
+        self.assertIn("Match shot-001",html)
+        self.assertNotIn("<script>",html)
+
+    def test_bad_world_before_render(self):
+        from tools import story_direct
+        path = self.root/"cast.json"
+        batch.write(path, dict(cast(), shots={"shot-999":{}}))
+        out = self.root/"bad"
+        args = story_direct.arguments(["--prompt","A robot.", "--world",str(path),"--out",str(out)])
+        with self.assertRaises(ValueError):
+            story_direct.prepare(args)
+        self.assertFalse(out.exists())
