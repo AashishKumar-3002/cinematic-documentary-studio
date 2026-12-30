@@ -247,8 +247,11 @@ def export(args,*,overlays=None):
         if production_mode:
             scaling = detail["scaling"]
             report["fidelity"] = detail
-            if detail["degraded"]:
-                report["events"]["enhancement_unavailable"] = dict(first_frame=0,count=1)
+            from tools import fidelity_review
+            fidelity_review.inspect(original,movie,rows,size,output_size,detail,report["events"])
+            if args.compare:
+                fidelity_review.comparison(original,movie,result/"compare.mp4",output_size,rows[-1]["end"])
+                report["comparison"] = "compare.mp4"
             from tools import production_motion
             report["size"] = output_size
             production_motion.review(movie,rows,args,report)

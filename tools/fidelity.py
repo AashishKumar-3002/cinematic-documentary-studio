@@ -2,9 +2,8 @@
 from contextlib import closing, nullcontext
 from importlib.util import find_spec
 
-import numpy as np
-from PIL import Image, ImageFilter, ImageOps
-from tools import fidelity_models as models, production_scale, video_reference
+from PIL import Image
+from tools import fidelity_models as models, production_scale, fidelity_review
 from tools.director import check
 from tools.fidelity_detail import Stabilize, Reference, Regions, boxes
 
@@ -87,7 +86,7 @@ def stream(images, rows, size, target, args, stage, report):
                     if reference:
                         result = reference.apply(frame,result)
                     result = local.apply(frame,result)
-                    result = stabilize.apply(frame,base,result)
+                    result = fidelity_review.protect(base,stabilize.apply(frame,base,result),entry)
                 canvas = Image.new("RGB",target)
                 canvas.paste(result,tuple((a-b)//2 for a,b in zip(target,content)))
                 yield canvas
