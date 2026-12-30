@@ -174,6 +174,8 @@ def render(args, root, board, plan):
             cmd.append("--production-size")
             if args.native == "benchmark":
                 cmd.append("--calibrate-size")
+        if getattr(args,"quality",None)=="production":
+            cmd.append("--lossless-edit")
         if not sync_steps:
             cmd.extend(["--assemble",str(root/"edit")])
             if args.audio:
@@ -190,7 +192,8 @@ def render(args, root, board, plan):
         from tools import production_sound
         production_sound.sync_steps(root,args.pose_model)
     if footage or sync_steps:
-        video_assembly.assemble(root/"takes", root/"edit", audio=root/"audio" if args.audio else None)
+        video_assembly.assemble(root/"takes", root/"edit", audio=root/"audio" if args.audio else None,
+                                lossless=getattr(args,"quality",None)=="production")
     report = video_batch.read(root/"takes"/"sequence.json")
     title = "Blocking rehearsal" if args.animatic else "Selected takes"
     html = story_board.sheet(board,root,title,review=report)

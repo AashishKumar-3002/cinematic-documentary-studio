@@ -164,7 +164,7 @@ def polish(size,scale,restore):
     return tuple(x*scale for x in size),filters
 
 
-def encode(images,movie,size,audio,copy_audio,settings,filters):
+def encode(images,movie,size,audio,copy_audio,settings,filters,*,crf=16):
     w,h = size
     cmd = [find_tool("ffmpeg"),"-v","error","-nostdin","-f","rawvideo","-s",f"{w}x{h}",
            "-pix_fmt","rgb24","-r","24","-i","pipe:0"]
@@ -172,10 +172,13 @@ def encode(images,movie,size,audio,copy_audio,settings,filters):
         cmd.extend(["-i",str(audio),"-map","0:v:0","-map","1:a:0","-c:a","copy" if copy_audio else "aac"])
     if filters:
         cmd.extend(["-vf",",".join(filters)])
-    cmd.extend(["-c:v","libx264","-crf","16","-pix_fmt","yuv420p","-movflags","+faststart",str(movie)])
+    cmd.extend(["-c:v","libx264","-crf",str(crf),"-pix_fmt","yuv420p","-movflags","+faststart",str(movie)])
     with closing(images),subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
         for image in images:
-            proc.stdin.write(grade(image,settings).tobytes())
+            try:
+                proc.stdin.write(grade(image,settings).tobytes())
+            except BrokenPipeError as exc:
+                raise ValueError("Video encoder stopped before the last frame") from exc
     check(proc.returncode==0,"Cinema encode failed")
 
 
@@ -235,7 +238,7 @@ def export(args,*,overlays=None):
             from tools import production_sound
             if audio:
                 audio = production_sound.normalize(audio,rows,stage,sound)
-        encode(images,movie,render_size,audio,bool(args.edit and audio == original),settings,filters)
+        encode(images,movie,render_size,audio,bool(args.edit and audio == original),settings,filters,crf=14 if production_mode else 16)
         if args.edit:
             check(digest(original)==info["sha256"],"Master changed during export")
             check(all(digest(overlays[i])==sha for i,sha in overlay_hashes.items()),

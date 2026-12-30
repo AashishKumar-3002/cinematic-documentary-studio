@@ -141,6 +141,7 @@ def main(ready, argv):
     review.add_argument("--look", type=Path)
     sequence = commands.add_parser("sequence", help="Render a resumable local shot plan")
     sequence.add_argument("plan", type=Path)
+    sequence.add_argument("--lossless-edit",action="store_true")
     sequence.add_argument("--production-size", action="store_true")
     sequence.add_argument("--calibrate-size", action="store_true")
     fallback = sequence.add_mutually_exclusive_group()
@@ -236,7 +237,7 @@ def main(ready, argv):
                        history=not args.no_history)
             if status == 0 and args.assemble and not args.dry_run:
                 from tools.video_assembly import assemble
-                return assemble(args.out, args.assemble, audio=args.audio)
+                return assemble(args.out, args.assemble, audio=args.audio, lossless=args.lossless_edit)
             return status
         if args.style or args.look:
             if not args.prompt:
