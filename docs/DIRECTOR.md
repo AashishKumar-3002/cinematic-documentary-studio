@@ -8,7 +8,7 @@ Start in chat with a chapter, a rough prompt, a script or a reference. The agent
 
 - **Conversation** — [Content studio](../.agents/skills/content-studio/SKILL.md) routes creative work to [Video director](../.agents/skills/video-director/SKILL.md). Open the repo in your agent. Other agent installations can refresh their local bridges with `python studio.py install --agent claude --pack director` using their agent name. The agent handles reading, interpretation, scriptwriting, specialist selection and shot design.
 - **Offline desk** — Run `python studio.py bible --html`, then open the printed path. Pick a studio or leave it to the agent. The form prepares an editable request to copy into chat. The sample link opens a three-shot review without a project. Form contents stay in memory and disappear on reload. Rebuild after updating the library.
-- **Command line** — Python 3.11+, no dependencies for these commands. The CLI collects choices and checks structured work. It has no language model or renderer built in. Passing a chapter alone opens intake. An agent or human supplies interpretation and creative choices.
+- **Command line** — Python 3.11+, no dependencies for these commands. The `studio.py direct` intake collects choices and checks structured work. It has no language model or renderer built in. Passing a chapter alone opens intake. An agent or human supplies interpretation and creative choices.
 
 ```sh
 python studio.py bible
@@ -24,6 +24,38 @@ python studio.py status night-call
 Use a new slug for creation. Preview does not write files. Only pass `--create` after resolving the studio, format and dramatic angle. Existing slugs are protected. Use UTF-8 text for file input. Use `--file` for private source material to keep it out of command history. Raw input goes to the project's ignored private/source.txt. Check all derived files before sharing. Brief, script, plan and review files can contain private information and are ordinary project source.
 
 Settings accept `style genre color tempo aspect fps language angle destination duration audience avoid sound series intent`. The intake angle is a story decision. Shot camera angles are separate. Use library IDs to include guidance automatically or provide a custom description. Resolve any source-dependent values before export. Duration is a creative target. Integer frame counts determine actual duration. Choose runtime, canvas and destination independently.
+
+## Phase 3 — Direct a short sequence
+
+Use `video.py direct` when the story beats are ready. Start with a plan to check the camera, performance and timing before using the GPU. Run these examples from the repository root in the local video environment. Rehearsal and assembly need Pillow, NumPy, FFmpeg and FFprobe. Give each run a fresh output folder.
+
+```sh
+python video.py direct --prompt "A watchmaker opens a case. She points at the dial." --studio documentary --out output/watch
+python video.py direct --file generation/examples/rooftop.txt --studio anime --animatic --out output/rooftop
+```
+
+Open `storyboard.html` for the printable plan. The director also saves the timing and choices in `storyboard.json` and the editable sequence in `plan.json`. The silent animatic uses a single stand-in robot on a rooftop to rehearse framing, gesture and pacing for any story. Its separate plan lives in `blocking/plan.json`. Successful renders produce `edit/master.mp4` and a self-contained `contact-sheet.html` with frames from the selected takes.
+
+- Use one action per nonempty line in a UTF-8 file for exact shot boundaries. A single paragraph splits at sentence breaks and before “then” after a comma. The offline rules use mostly English cues. Review ambiguous pronouns and specify shared appearance and location with `--context`.
+- Choose a recipe with `--studio` from `python studio.py bible`. Override its look with `--style`. Use `--transition cuts` for separate shots or `--transition follow` for continuous action. A continuation shares one frame with its predecessor. Durations are measured at 24 fps.
+- Optional `--planner-model auto` or an installed Ollama tag sends the beats to the local Ollama service for constrained shot choices. An invalid response stops planning. The default rules need no service.
+- Use `--image opening.png` for the opening reference or `--clip 2=detail.mp4` to supply a local 24 fps shot. Repeat the clip option for more shots. The director copies supplied material into the output folder. Treat the entire folder as private.
+
+### Render approved material
+
+Use the [local video workflow](LOCAL_VIDEO.md) to set up and benchmark compatible models first. The sequence workflow uses local pins and capacity checks. Shots without footage, an opening reference or a continuation need a generated keyframe draft. The printed take budget excludes benchmarks and lists drafts separately. An all-footage sequence needs no generative model.
+
+```sh
+python video.py direct --file generation/examples/rooftop.txt --studio anime --render --wait 3600 --out output/rooftop-render
+```
+
+To use the exact plan you inspected or edited, run the saved sequence directly. This also avoids repeating optional model planning. For example, after the rooftop rehearsal run
+
+```sh
+python video.py sequence output/rooftop/plan.json --out output/rooftop/ai-takes --assemble output/rooftop/ai-edit --max-renders 1 --wait 3600
+```
+
+By default the director allows one new take per generated shot. Use `--bits 4` only for a compatible setup. If review stops a render, inspect `takes/sequence.json` and the flagged take. Resume with `video.py sequence` using the same plan and takes folder. Use `--review-only` to check existing output without new generation. Review story fidelity and motion yourself before release. Project script approval and final release checks still apply.
 
 ## Navigation
 
