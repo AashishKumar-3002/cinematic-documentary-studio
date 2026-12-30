@@ -110,6 +110,7 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
         result["max_travel"] = 0.
         outside = 0
     previous = None
+    walk_offsets = []
     count = run = drift = colour_run = blank = 0
     max_change = max_subject = max_colour = 0.
     profile = direction.get("colour_profile")
@@ -147,6 +148,11 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
                     flag("luma_jump", i)
                 if delta > 55:
                     flag("abrupt_change", i)
+                if direction.get("track_walk") and i%4==0:
+                    from tools.production_motion import ground
+                    offset = ground(last_walk_frame,rgb)
+                    if offset is not None:
+                        walk_offsets.append(offset)
                 if direction.get("camera") == "locked" and (i % 4 == 0 or i == 1):
                     shift = camera_shift(first, rgb)
                     if shift:
@@ -176,6 +182,8 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
                 appearance.update(rgb, tracks, i)
             if features:
                 features.update(rgb, tracks, i)
+            if direction.get("track_walk") and i%4==0:
+                last_walk_frame = rgb
             previous = rgb
     video_checks.validate(checks, count)
     if count < 2 or (expected and count != expected["frames"]):
@@ -188,6 +196,10 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
         result["end_conditioning"] = ref.compare(ref.thumbnail(ref.still(end, size)), previous)
         if not result["end_conditioning"]["verified"]:
             flag("end_frame_mismatch", count-1)
+    if direction.get("track_walk"):
+        result["tracking_samples"] = len(walk_offsets)
+        if len(walk_offsets)>=max(4,(count-1)//4*.75) and all(x==0 for x in walk_offsets):
+            flag("tracking_static",0)
     if max_change < .5:
         flag("low_motion", 0)
     result.update(frames=count, max_delta=round(max_change, 2), max_colour_error=round(max_colour, 2),

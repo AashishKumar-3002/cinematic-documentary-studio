@@ -49,9 +49,27 @@ class Renderer:
         pin = json.loads(ltx_pin.pin_path(root, role=role).read_text(encoding="utf8"))
         if role == "image-to-video" and self.production_frames:
             from tools.production import native_size
-            live = self.ready.execution_probe(pin["model"], "generate", False, self.deadline())
-            self.ready.require_ready(live)
-            size = native_size(pin, self.production_frames, live)
+            from tools import video_batch
+            from tools.video_registry import linked
+            key = video_batch.fingerprint(dict(model=pin["sha256"], system=pin["system"],
+                                               base=pin["size"], frames=self.production_frames))
+            path = self.folder / ("production-" + key + ".json")
+            if linked(path):
+                raise ValueError("Linked production size receipt")
+            if path.exists():
+                # Recover the original generation cache independently of current pressure.
+                size = video_batch.read(path)["size"]
+                allowed = native_size(pin, self.production_frames, dict(budget_mib=65536,cuda_free_mib=65536))
+                if size != pin["size"] and (size not in ([640,384],[768,448],[512,320])
+                        or any(x>y for x,y in zip(size,allowed))):
+                    raise ValueError("Invalid saved production size")
+            elif self.review_only:
+                raise ValueError("Missing production size receipt for review")
+            else:
+                live = self.ready.execution_probe(pin["model"], "generate", False, self.deadline())
+                self.ready.require_ready(live)
+                size = native_size(pin, self.production_frames, live)
+                video_batch.write(path, dict(size=size))
             pin = dict(pin, benchmark_size=pin["size"], size=size)
             print("Production inference", size, "benchmark", pin["benchmark_size"], flush=True)
         self.pins[role] = pin

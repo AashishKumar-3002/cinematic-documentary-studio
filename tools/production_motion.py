@@ -36,6 +36,8 @@ def direct(board, plan):
         cue = (f"Alternate heel contacts at {times} seconds. Roll each planted foot to the toe, "
                "lift the opposite knee and counter-swing the arms. Keep both shoes intact.")
         if shot["camera"] == "track":
+            if re.search(r"\b(left|right|alongside|sideways|profile)\b", row["action"], re.I):
+                shot["track_walk"] = True
             cue += " Match walking speed with the camera. Keep the torso centred as the scenery moves past."
         shot["motion"] = (shot.get("motion", "") + " " + cue).strip()
 
@@ -103,7 +105,7 @@ def guide(root, shot, row, report, args):
             x = (points[23][0]+points[24][0])/2
             box = [max(0,x-.19),max(0,points[0][1]-.1),min(1,x+.19),
                    min(1,max(points[i][1] for i in (27,28))+.04)]
-    if not box or box[3]-box[1] < .3:
+    if not box or box[3]-box[1] < .3 or box[2]-box[0] < .05:
         return
     w,h = image.size
     width = max(64, min(1024, 2*round(160*w/h)))
@@ -197,7 +199,8 @@ def review(movie, rows, args, report):
             if walking:
                 observed = [v for v in shifts if v is not None]
                 measured.update(ground_samples=len(observed),background_dx=round(sum(observed),4))
-                if beat["camera"]=="track" and len(observed)>=max(12,len(shifts)*.6) and abs(sum(observed))<.02:
+                if (beat["camera"]=="track" and re.search(r"\b(left|right|alongside|sideways|profile)\b",beat["action"],re.I)
+                        and len(observed)>=max(12,len(shifts)*.6) and abs(sum(observed))<.02):
                     flag("tracking_unconfirmed")
                 feet = dict(status="unverified")
                 if model:
