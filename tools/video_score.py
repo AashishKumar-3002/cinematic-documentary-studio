@@ -56,7 +56,7 @@ def dialogue(spec, root, folder, board, fixed):
     check(speakers <= voices.keys(), "Unknown speaker or shot")
     voices, pins = neural_voice.cast(voices,spec,speakers)
     if pins:
-        batch.write(folder/"cast.json",dict(voices=voices,voice_lock={**spec.get("voice_lock",{}), **pins}))
+        batch.write(folder/"cast.json",dict(lead=lead,voices=voices,voice_lock={**spec.get("voice_lock",{}), **pins}))
     for i, line in enumerate(lines):
         fields(line, "shot speaker text at emotion recording cues db delivery")
         speaker = assets.identifier(line.get("speaker"))
@@ -104,8 +104,8 @@ def prepare(path, folder, board, *, fixed=False):
     if "cast" in spec:
         check("voices" not in spec and "voice_lock" not in spec,"Choose a cast file or inline voices")
         cast = batch.read(speech.asset(path.resolve().parent,spec["cast"],{".json"}))
-        fields(cast,"voices voice_lock")
-        spec.update(cast)
+        fields(cast,"voices voice_lock lead")
+        spec = {**cast,**spec}
     check(type(spec.get("version")) is int and spec["version"] == 1, "Expected audio version 1")
     folder.mkdir()
     root = path.resolve().parent

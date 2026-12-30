@@ -65,6 +65,14 @@ def resources():
         total, free = ram.total >> 20, ram.available >> 20
     except ImportError:
         total = free = None
+        if runtime().is_file():
+            try:
+                values = subprocess.check_output([runtime(),"-Es","-c",
+                    "import psutil; m=psutil.virtual_memory(); print(m.total>>20, m.available>>20)"],
+                    stderr=subprocess.DEVNULL,timeout=5)
+                total,free = map(int,values.split())
+            except (OSError,ValueError,subprocess.SubprocessError):
+                pass
     gpu = 0
     if shutil.which("nvidia-smi"):
         try:
@@ -104,6 +112,8 @@ def identity(voice, mem):
     if engine == "neural":
         engine = "qwen" if voice.get("speaker") and qwen_ready() and route(mem) else PIPER
     if engine == PIPER:
+        check(mem["available_mib"] is None or mem["available_mib"] >= 512,
+              "Free at least 512 MiB of RAM before synthesizing speech")
         check(runtime().is_file(), "Run video.py voices setup --reviewed-licenses")
         check(name in CATALOG["voices"], "Unknown aligned voice")
         package(name)
@@ -125,6 +135,9 @@ def cast(voices, spec, speakers):
     chosen = {}
     mem = None
     for name in sorted(speakers):
+        if name in pins:
+            check(isinstance(pins[name],dict) and isinstance(pins[name].get("voice"),dict) and
+                  pins[name]["voice"].get("engine") in (PIPER,"qwen"),"Invalid voice lock")
         voice = voices[name]
         if voice.get("engine") not in ENGINES:
             check(name not in pins, "Locked voice is no longer neural")
@@ -171,7 +184,7 @@ def main(argv):
             if not runtime().is_file():
                 venv.create(home()/"runtime",with_pip=True)
             subprocess.run([runtime(),"-Es","-m","pip","install","openvino==2026.5.1",
-                           "phonemizer-fork==3.3.2","espeakng-loader==0.2.4","numpy","Pillow"],
+                           "phonemizer-fork==3.3.2","espeakng-loader==0.2.4","numpy","Pillow","psutil"],
                            env=dict(os.environ,OPENVINO_TELEMETRY_OPTOUT="1"),check=True)
             for name in CATALOG["voices"]:
                 download(name)

@@ -1,0 +1,4 @@
+A service robot listens on a rooftop in the rain.
+It notices the passing train and gasps.
+It points across the city.
+The robot salutes.
