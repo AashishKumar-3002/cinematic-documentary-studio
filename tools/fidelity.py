@@ -88,6 +88,8 @@ def stream(images, rows, size, target, args, stage, report):
                 frame = next(images)
                 if ordinal==0:
                     face = face_fidelity.begin(args,index,frame,path,row,entry)
+                    if face and reference:
+                        face.exclude_static_texture(reference.texture)
                 base = frame.resize(content,LANCZOS)
                 result = base
                 if args.upscaler=="regional":

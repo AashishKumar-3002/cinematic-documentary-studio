@@ -88,6 +88,20 @@ class Faces(unittest.TestCase):
         self.assertIn("face_feature_loss:1", sample["events"])
         self.assertEqual(video_strategy.corrections(sample["events"]), ["face"])
 
+    def test_unilateral_loss_and_blink(self):
+        missing = subject()
+        ImageDraw.Draw(missing).rectangle((43, 51, 53, 61), fill="#edc88c")
+        self.assertFalse(trial([subject(), missing, missing, subject()])["events"])
+        sample = trial([subject()] * 3 + [missing] * 7)
+        self.assertIn("face_feature_loss:1", sample["events"])
+
+    def test_no_second_static_face_layer(self):
+        review = faces.Review(subject(), (128, 128), policy(), {})
+        texture = Image.new("L", (256, 256), 133)
+        review.exclude_static_texture(texture)
+        self.assertEqual(texture.crop((64, 64, 192, 192)).getextrema(), (128, 128))
+        self.assertEqual(texture.getpixel((45, 80)), 133)
+
     def test_low_confidence_cannot_replace_or_paste(self):
         data = {}
         image = subject().resize((400, 400))

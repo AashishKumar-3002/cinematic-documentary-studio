@@ -40,7 +40,9 @@ def feature_loss(original, live):
 
     losses = []
     for a, b in [
-        (original[12:34, 9:55], live[12:34, 9:55]),
+        # A sharp eye must not conceal detail loss on the other side.
+        (original[12:34, 9:32], live[12:34, 9:32]),
+        (original[12:34, 32:55], live[12:34, 32:55]),
         (original[36:54, 14:50], live[36:54, 14:50]),
     ]:
 
@@ -285,6 +287,12 @@ class Review:
                     style,
                 )
             )
+
+    def exclude_static_texture(self, texture):
+        """Reserve face detail for tracked alignment, including during tracking loss."""
+        for track in self.tracks:
+            # The global high-pass layer uses 128 as a zero correction.
+            texture.paste(128, mapped(track.record["opening"], self.size, texture.size))
 
     def process(self, source, i, result=None, session=None):
         gray = plane(source)
