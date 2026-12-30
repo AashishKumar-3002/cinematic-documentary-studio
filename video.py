@@ -6,6 +6,14 @@ def main():
     if sys.argv[1:2] == ["voices"]:
         from tools.neural_voice import main as voices
         return voices(sys.argv[2:])
+    if sys.argv[1:2] == ["hybrid"]:
+        from ltx_ready import ENV, PYTHON, isolated_env
+        from pathlib import Path
+        if PYTHON.is_file() and Path(sys.prefix).resolve() != ENV.resolve():
+            import subprocess
+            return subprocess.call([str(PYTHON), "-Es", __file__, *sys.argv[1:]], env=isolated_env())
+        from tools.hybrid import main as hybrid
+        return hybrid(sys.argv[2:])
     if sys.argv[1:2] in (["assemble"], ["direct"], ["lipsync"], ["cinema"]):
         from importlib.util import find_spec
         if not all(find_spec(name) for name in ("numpy", "PIL")):

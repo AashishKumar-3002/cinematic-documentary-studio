@@ -1,6 +1,6 @@
 """Compile 24 fps recipes and finish approved studio edits without re-timing them."""
 import argparse
-from contextlib import closing
+from contextlib import closing, nullcontext
 import json
 from pathlib import Path
 import shutil
@@ -129,10 +129,22 @@ def existing(root):
     return movie,data
 
 
-def master_frames(movie,info):
-    with reader(movie,tuple(info["size"]),info["frames"]) as read:
-        for _ in range(info["frames"]):
-            yield read().convert("RGB")
+def master_frames(movie,info,overlays=None):
+    size = tuple(info["size"])
+    with reader(movie,size,info["frames"]) as read:
+        for index,row in enumerate(info["shots"],1):
+            plate = (overlays or {}).get(index)
+            count = row["end"]-row["start"]
+            clip = reader(plate,size,count) if plate else nullcontext()
+            with clip as overlay:
+                for _ in range(count):
+                    frame = read().convert("RGB")
+                    if overlay:
+                        top = overlay()
+                        alpha = top.getchannel("A")
+                        check(alpha.getextrema()[0]<255,"An opaque overlay would hide the reviewed shot")
+                        frame.paste(top,((size[0]-top.width)//2,(size[1]-top.height)//2),alpha)
+                    yield frame
 
 
 def polish(size,scale,restore):
@@ -162,7 +174,7 @@ def encode(images,movie,size,audio,copy_audio,settings,filters):
     check(proc.returncode==0,"Cinema encode failed")
 
 
-def export(args):
+def export(args,*,overlays=None):
     out = args.out.absolute()
     check(not out.exists() and not linked(out),"Choose a new output folder")
     out.parent.mkdir(parents=True,exist_ok=True)
@@ -175,12 +187,15 @@ def export(args):
             root = args.edit
             original,info = existing(root)
             rows,size = info["shots"],tuple(info["size"])
-            images = master_frames(original,info)
+            overlay_hashes = {i:digest(path) for i,path in (overlays or {}).items()}
+            images = master_frames(original,info,overlays)
             if info["audio"]!="silent":
                 audio = original
             if (root/"captions.srt").exists():
                 shutil.copyfile(source(root,"captions.srt"),result/"captions.srt")
             origin = dict(master_sha256=info["sha256"])
+            if overlays:
+                origin["overlay_sha256"] = overlay_hashes
         else:
             root = args.recipe.parent
             data = json.loads(args.recipe.read_text(encoding="utf-8-sig"))
@@ -198,6 +213,8 @@ def export(args):
         encode(images,movie,size,audio,bool(args.edit),settings,filters)
         if args.edit:
             check(digest(original)==info["sha256"],"Master changed during export")
+            check(all(digest(overlays[i])==sha for i,sha in overlay_hashes.items()),
+                  "Overlay changed during export")
         report = cine_review.inspect(movie,rows,output_size,bool(audio))
         report.update(size=output_size,filters=filters,origin=origin,shots=rows,grade=settings,sha256=digest(movie))
         (result/"cinema.json").write_text(json.dumps(report,indent=2),encoding="utf8")
