@@ -22,6 +22,7 @@ class Renderer:
         self.review_only = review_only
         self.pins = {}
         self.production_frames = 0
+        self.calibrate = False
 
     def deadline(self):
         return time.monotonic() + self.wait if self.wait else None
@@ -48,7 +49,7 @@ class Renderer:
                 (trial / "report.json").write_text(json.dumps(report, indent=2), encoding="utf8")
         pin = json.loads(ltx_pin.pin_path(root, role=role).read_text(encoding="utf8"))
         if role == "image-to-video" and self.production_frames:
-            from tools.production import native_size
+            from tools.production import candidates, measured_size
             from tools import video_batch
             from tools.video_registry import linked
             key = video_batch.fingerprint(dict(model=pin["sha256"], system=pin["system"],
@@ -59,16 +60,15 @@ class Renderer:
             if path.exists():
                 # Recover the original generation cache independently of current pressure.
                 size = video_batch.read(path)["size"]
-                allowed = native_size(pin, self.production_frames, dict(budget_mib=65536,cuda_free_mib=65536))
-                if size != pin["size"] and (size not in ([640,384],[768,448],[512,320])
-                        or any(x>y for x,y in zip(size,allowed))):
+                allowed = candidates(pin, self.production_frames, dict(budget_mib=65536,cuda_free_mib=65536))
+                if size != pin["size"] and size not in allowed:
                     raise ValueError("Invalid saved production size")
             elif self.review_only:
                 raise ValueError("Missing production size receipt for review")
             else:
                 live = self.ready.execution_probe(pin["model"], "generate", False, self.deadline())
                 self.ready.require_ready(live)
-                size = native_size(pin, self.production_frames, live)
+                size = measured_size(self,pin,live)
                 video_batch.write(path, dict(size=size))
             pin = dict(pin, benchmark_size=pin["size"], size=size)
             print("Production inference", size, "benchmark", pin["benchmark_size"], flush=True)
@@ -142,6 +142,7 @@ def main(ready, argv):
     sequence = commands.add_parser("sequence", help="Render a resumable local shot plan")
     sequence.add_argument("plan", type=Path)
     sequence.add_argument("--production-size", action="store_true")
+    sequence.add_argument("--calibrate-size", action="store_true")
     fallback = sequence.add_mutually_exclusive_group()
     fallback.add_argument("--image", type=Path, help="First frame for shots without a source")
     fallback.add_argument("--video", type=Path, help="Pick a keyframe for shots without a source")
@@ -212,7 +213,8 @@ def main(ready, argv):
                 ("image", args.image, None) if args.image else None)
             if args.assemble and not args.dry_run and (args.assemble.exists() or args.assemble.resolve() == args.out.resolve()):
                 raise ValueError("Choose a new, separate folder for --assemble")
-            if args.production_size and not args.dry_run:
+            renderer.calibrate = args.calibrate_size
+            if (args.production_size or args.calibrate_size) and not args.dry_run:
                 from tools import video_batch
                 planned = video_batch.parse(args.plan, ready.ROOT, source)
                 if not any("clip" in s.files for s in planned.values()):

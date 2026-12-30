@@ -170,8 +170,10 @@ def render(args, root, board, plan):
         cmd = [sys.executable, str(story_plan.ROOT/"video.py"), "sequence", str(path),
                "--out",str(root/"takes"),
                "--max-renders",str(args.max_renders),"--wait",str(args.wait)]
-        if getattr(args, "quality", None) == "production" and args.native == "auto":
+        if getattr(args, "quality", None) == "production" and args.native != "pinned":
             cmd.append("--production-size")
+            if args.native == "benchmark":
+                cmd.append("--calibrate-size")
         if not sync_steps:
             cmd.extend(["--assemble",str(root/"edit")])
             if args.audio:

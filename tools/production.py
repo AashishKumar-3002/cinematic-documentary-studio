@@ -9,8 +9,8 @@ from tools.director import check
 def flags(parser):
     parser.add_argument("--quality", choices=("preview", "production"), default="preview",
                         help="Production delivers a fitted full HD master with sound and motion review")
-    parser.add_argument("--native", choices=("auto", "pinned"), default="auto",
-                        help="Keep the measured inference dimensions even in production")
+    parser.add_argument("--native", choices=("auto", "pinned", "benchmark"), default="auto",
+                        help="Benchmark larger inference sizes or retain the pinned preview size")
     parser.add_argument("--cadence", choices=("auto", "preserve"), default="auto",
                         help="Preserve deliberate held animation or repair regular repeated poses")
     parser.add_argument("--upscaler", choices=("auto", "lanczos", "realesrgan"), default="auto")
@@ -62,3 +62,64 @@ def native_size(pin, frames, live):
     else:
         return base
     return target if all(x > y for x,y in zip(target, base)) else base
+
+
+def candidates(pin, frames, live):
+    """Largest first. A hardware limit is an upper bound, never benchmark evidence."""
+    base = pin["size"]
+    size = native_size(pin, frames, live)
+    if size == base:
+        return []
+    options = [size]
+    spare = live.get("budget_mib", 0) - live.get("required_mib", 0)
+    if pin["backend"] == "mlx-native":
+        if size == [640,384] and spare >= 4096 and frames <= 49:
+            options.insert(0, [768,448])
+        elif size == [768,448] and all(x > y for x,y in zip([640,384],base)):
+            options.append([640,384])
+    return options
+
+
+def measured_size(renderer, pin, live):
+    from tempfile import mkdtemp
+    from tools import video_batch as batch
+    from tools.video_registry import linked
+
+    frames = renderer.production_frames
+    sizes = candidates(pin, frames, live)
+    key = batch.fingerprint(dict(version=1, system=pin["system"], sha=pin["sha256"],
+                                 base=pin["size"], max_frames=frames, role="image-to-video",
+                                 bits=pin.get("bits"), precision=pin.get("precision")))
+    cache = renderer.ready.ROOT / (".production-size-" + key + ".json")
+    check(not linked(cache), "Linked production calibration")
+    if cache.exists():
+        record = batch.read(cache)
+        if record.get("key")==key and record.get("size") in sizes and record.get("verified") is True:
+            print("Using measured production size",record["size"],flush=True)
+            return record["size"]
+    if not renderer.calibrate:
+        return native_size(pin,frames,live)
+    for size in sizes:
+        probe = renderer.ready.execution_probe(pin["model"], "benchmark", False, renderer.deadline())
+        renderer.ready.require_ready(probe)
+        if size not in candidates(pin,frames,probe):
+            continue
+        trial = Path(mkdtemp(dir=renderer.folder,prefix="calibration-"))
+        report = dict(probe,model=pin["model"],role="image-to-video",bits=pin["bits"],preview_size=size)
+        print("Benchmarking production size",size,flush=True)
+        try:
+            renderer.ready.benchmark(report,trial)
+        except ValueError as error:
+            batch.write(trial/"report.json",dict(report,error=str(error)))
+            print("Rejected",size,error,flush=True)
+            continue
+        receipt = batch.read(trial/report["render_subdir"]/"generation.json")
+        check(receipt["model"]["sha256"]==pin["sha256"] and receipt["job"]["size"]==size
+              and report["conditioning"]["verified"] and not report["visual"]["rejection"]
+              and report["exit_code"]==0,"Production calibration evidence mismatch")
+        batch.write(trial/"report.json",report)
+        batch.write(cache,dict(key=key,verified=True,size=size,seconds=report["seconds"],
+                               tested_frames=report["benchmark_frames"]))
+        return size
+    print("No larger size verified. Keeping measured role dimensions.",flush=True)
+    return pin["size"]
