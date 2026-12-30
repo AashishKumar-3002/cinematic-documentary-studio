@@ -67,10 +67,19 @@ def inspect(movie,rows,size,sound):
 def page(report):
     issues = "".join(f'<li>{html.escape(name)} at frame {e["first_frame"]} ({e["count"]} flags)</li>'
                      for name,e in report["events"].items())
+    details = ""
+    if "sound" in report:
+        meter = report["sound"].get("after",{})
+        details = f"<p>Sound {meter.get('rms_dbfs','missing')} dBFS RMS · peak {meter.get('peak_dbfs','—')} dBFS</p>"
+    if report.get("performance"):
+        details += "<p>Feet and camera</p><ul>" + "".join(
+            f"<li>{html.escape(r['id'])} · {html.escape(r['camera'])} · feet {r.get('feet',{}).get('status','n/a')}</li>"
+            for r in report["performance"]) + "</ul>"
+        details += f"<p>Interpolated shots {sum(r['interpolated'] for r in report['cadence'])}</p>"
     return f"""<!doctype html><meta charset="utf-8"><title>Cinema review</title>
 <style>body{{font:18px system-ui;background:#111923;color:#eee;max-width:960px;margin:5vh auto}}
 video{{width:100%}} a{{color:#96d6df}}</style>
 <h1>{report['status'].replace('_',' ').title()} · {report['frames']} frames at 24 fps</h1>
-<video controls src="master.mp4"></video><ul>{issues}</ul>
+<video controls src="master.mp4"></video><ul>{issues}</ul>{details}
 <p>Review framing, anatomy, physical motion, continuity, sound and intent before approval.</p>
 <a href="cinema.json">Measurements and shot timing</a>"""

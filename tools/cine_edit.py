@@ -246,6 +246,9 @@ def export(args,*,overlays=None):
                   "Overlay changed during export")
         report = cine_review.inspect(movie,rows,output_size,bool(audio))
         if production_mode:
+            from tools import production_motion
+            report["size"] = output_size
+            production_motion.review(movie,rows,args,report)
             report.update(motion)
             for row,entry in zip(rows,motion["cadence"],strict=True):
                 if entry["detected"] and args.cadence == "auto" and not entry["interpolated"]:

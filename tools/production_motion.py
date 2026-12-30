@@ -120,3 +120,97 @@ def guide(root, shot, row, report, args):
     check(proc.returncode==0,"Could not encode gait plate")
     shot["guidance"] = dict(video=path.name,every=8,strength=min(args.guide_strength,.15))
     report.update(gait="kinematic", guide="gait", bounds=box)
+
+
+def contact_check(poses, shifts):
+    """Compare planted heel drift to measured horizontal ground travel."""
+    missing = sum(p is None for p in poses)
+    result = dict(untracked=missing, planted_pairs=0, slipped_pairs=0, contacts=[])
+    if not poses or missing > .4*len(poses):
+        return dict(result, status="unverified")
+    for foot in (29,30):
+        floor = float(np.percentile([p[foot][1] for p in poses if p],90))
+        run = 0
+        for i, pose in enumerate(poses):
+            if not pose or pose[foot][1]<floor-.025:
+                run = 0
+                continue
+            run += 1
+            if run==2:
+                result["contacts"].append(i-1)
+            if run>=2 and shifts[i] is not None:
+                travel = pose[foot][0] - poses[i-1][foot][0]
+                result["planted_pairs"] += 1
+                if abs(travel-shifts[i])>.035:
+                    result["slipped_pairs"] += 1
+    result["contacts"].sort()
+    if result["planted_pairs"]<4:
+        return dict(result,status="unverified")
+    slipped = result["slipped_pairs"]>=max(3,.22*result["planted_pairs"])
+    return dict(result,status="possible_slide" if slipped else "tracked")
+
+
+def ground(first, current):
+    from tools.video_continuity import track
+    # Seek consensus at the left and right borders. Ignore textureless sky and padding.
+    offsets = []
+    for x in (8,76):
+        for y in (9,24,36):
+            patch = first[y:y+10,x:x+12]
+            if patch.mean(axis=2).std()<10:
+                continue
+            err, u, v = track(patch,current,x,y,4)
+            if err < 12 and abs(v-y)<=1:
+                offsets.append(u-x)
+    if len(offsets)>=3:
+        centre = float(np.median(offsets))
+        if sum(abs(v-centre)<=1 for v in offsets)>=3:
+            return centre/96
+    return None
+
+
+def review(movie, rows, args, report):
+    from contextlib import nullcontext
+    from tools import video_continuity, production_cadence
+    from tools.cine_composite import reader
+    size = report["size"]
+    detector = pose_capture.detector(args.pose_model) if args.pose_model else nullcontext()
+    report["performance"] = []
+    with detector as model, video_continuity.decode(movie) as stream:
+        frames = video_continuity.frames(stream)
+        for row, beat in zip(rows,args.beats,strict=True):
+            deltas, shifts, poses = [], [], []
+            previous = None
+            measured = dict(id=row["id"],camera=beat["camera"])
+            walking = bool(contacts(beat))
+            for i in range(row["start"],row["end"]):
+                frame = next(frames,None)
+                check(frame is not None,"Incomplete performance review")
+                if previous is not None:
+                    deltas.append(float(np.abs(frame-previous).mean()))
+                shifts.append(ground(previous,frame) if previous is not None and walking else None)
+                previous = frame
+            def flag(name):
+                report["events"][name+"_"+row["id"]] = dict(first_frame=row["start"],count=1)
+            if args.cadence=="auto" and production_cadence.pattern(deltas):
+                flag("repeated_cadence")
+            if walking:
+                observed = [v for v in shifts if v is not None]
+                measured.update(ground_samples=len(observed),background_dx=round(sum(observed),4))
+                if beat["camera"]=="track" and len(observed)>=max(12,len(shifts)*.6) and abs(sum(observed))<.02:
+                    flag("tracking_unconfirmed")
+                feet = dict(status="unverified")
+                if model:
+                    # Reader starts at the exact retained ordinal, independent of keyframes.
+                    with reader(movie,(640,360) if size[0]>size[1] else (360,640),
+                                row["end"]-row["start"],row["start"]) as read:
+                        for _ in shifts:
+                            poses.append(landmarks(read(),model))
+                    feet = contact_check(poses,shifts)
+                    if feet["status"]=="possible_slide":
+                        flag("foot_slide")
+                    if feet["status"]=="unverified":
+                        flag("foot_tracking_unverified")
+                measured["feet"] = feet
+            report["performance"].append(measured)
+        check(next(frames,None) is None,"Review contains extra frames")

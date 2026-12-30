@@ -201,7 +201,12 @@ def produce(args,root,board,plan,report):
     status = cine_edit.export(args,overlays=overlays)
     final = video_batch.read(args.out/"cinema.json")
     report.update(status=final["status"],output="finish/master.mp4",sha256=final["sha256"],
-                  creative_review="pending")
+                  creative_review="pending",events=final["events"],source_size=final["source_size"],
+                  output_size=final["size"],scaling=final["scaling"],sound=final.get("sound"),
+                  cadence=final.get("cadence"),performance=final.get("performance"))
+    print("Delivery",final["source_size"],"->",final["size"],final["scaling"],flush=True)
+    if final["events"]:
+        print("Inspect",", ".join(final["events"]),flush=True)
     return status
 
 
