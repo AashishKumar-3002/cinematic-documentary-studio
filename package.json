@@ -8,10 +8,18 @@
     "test": "python -m unittest discover -s tests -t . -v",
     "check:html": "powershell -NoProfile -File tools/hf.ps1 check projects/studio-test"
   },
-  "keywords": [],
+  "keywords": [
+    "creative-studio",
+    "video-production",
+    "local-ai",
+    "animation",
+    "mcp",
+    "video-generation",
+    "video-editing"
+  ],
   "author": "",
   "license": "MIT",
-  "description": "Local-first animated documentary production with Python, Skia, local narration and optional HTML video tools",
+  "description": "Local-first creative video production studio with AI-assisted and autonomous workflows, hardware-aware local engines, continuity, editing, audio and quality review.",
   "dependencies": {
     "gsap": "3.15.1",
     "hyperframes": "0.9.52",
