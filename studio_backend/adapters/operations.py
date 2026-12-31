@@ -37,8 +37,12 @@ def sound(folder, spec, paths):
     layers = opt.layers or [SoundLayer(label="soundtrack")]
     if len(layers) != len(tracks):
         raise ValueError("Provide one audio take per sound layer")
-    streams = probe(source)["streams"]
-    duration = float(next(s for s in streams if s["codec_type"] == "video")["duration"])
+    info = probe(source)
+    streams = info["streams"]
+    video = next(s for s in streams if s["codec_type"] == "video")
+    duration = float(video.get("duration") or info["format"].get("duration", 0))
+    if not 0 < duration < float("inf"):
+        raise ValueError("Missing video duration")
     inputs = ["-i", source]
     filters, labels = [], []
     if opt.mode == "mix" and any(s["codec_type"] == "audio" for s in streams):

@@ -71,6 +71,7 @@ def main(argv=None):
     p.add_argument("--shot-image", type=Path, action="append", help="One opening image per --shot")
     p.add_argument("--image", type=Path, help="Optional original opening image for neural image-to-video")
     p.add_argument("--prompt", default="Original cinematic scene: a sailboat glides past a quiet stone harbour at dawn, with moving mist and reflections.")
+    p.add_argument("--brief", help="Plan 2–6 action beats with the local rule-based director")
     p.add_argument("--continuity", help="Shared visual constraints for generation and review of all shots")
     p.add_argument("--shot", action="append", help="Repeat 2–6 times for a multi-shot edit; each prompt is a separate shot")
     p.add_argument("--footage", type=Path, action="append", help="Repeat with matching --shot prompts to review and assemble externally generated clips")
@@ -88,6 +89,19 @@ def main(argv=None):
     p.add_argument("--timeout", type=int, default=3600)
     p.add_argument("--memory-wait", type=int, help="Seconds to wait for memory (default: up to 600, bounded by job timeout)")
     args = p.parse_args(argv)
+    board = None
+    if args.brief is not None:
+        if not args.neural or args.shot or args.image:
+            p.error("--brief requires --neural without --shot or --image")
+        from tools import story_plan
+        try:
+            if not 2 <= len(story_plan.split_story(args.brief)) <= 6:
+                p.error("Use 2–6 action lines or sentences for the benchmark")
+            board = story_plan.compile_story(args.brief, frames=args.frames, transition="cuts",
+                                             studio="animation" if args.role == "animation" else "cinema")
+            args.shot = [shot["prompt"] for shot in story_plan.sequence(board)["shots"]]
+        except ValueError as exc:
+            p.error(str(exc))
     if args.remix and (args.neural or args.shot or args.footage or not args.sound_plan):
         p.error("--remix requires --sound-plan and replaces generation or shot assembly")
     if args.track or args.sound_plan:
@@ -126,6 +140,8 @@ def main(argv=None):
     args.vision = args.vision or ("required" if args.quality == "production" else "off")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
+    if board:
+        save(out/"storyboard.json", {"board": board, "render_prompts": args.shot})
     s = Studio(out/"state")
     s.create(CreateProject(project="benchmark",title="Local production baseline",mode="autonomous"))
     summary = {"mode":"neural" if args.neural else "external footage" if args.footage else "synthetic integration", "hardware":s.engine_status()["hardware"],
