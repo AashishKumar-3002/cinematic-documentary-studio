@@ -10,6 +10,7 @@ import subprocess
 import shutil
 import tempfile
 
+from tools import quality_selection
 from tools import shot_engines as backends, shot_review, director, production_engine as engine
 from tools.director import check, filled, read
 from tools.studio_runtime import find_tool
@@ -48,6 +49,7 @@ def settings(plan):
           (".wav", ".flac", ".ogg", ".mp3", ".m4a"), "Use a local audio mix or silent.")
     moving = []
     for shot in plan["shots"]:
+        quality_selection.policy(plan, shot)
         take = shot.get("take")
         key = shot["id"]
         check(isinstance(take, dict), f"{key} needs a take.")
@@ -267,6 +269,8 @@ def dispatch(folder, plan, index, script, inventory, temp, fps, benchmark):
     rows.sort(key=lambda r: (-r["quality"], r.get("previous_seconds", float("inf")), r["index"]))
     attempts = []
     target = None
+    best = None
+    config = quality_selection.policy(plan, shot)
     for row in rows:
         i = row["index"]
         attempts.append(row)
@@ -291,18 +295,45 @@ def dispatch(folder, plan, index, script, inventory, temp, fps, benchmark):
             check(before == record(folder, plan, shot, script, i), "Source changed during render.")
             row["bytes"] = result.stat().st_size
             row["source"] = before
-            target = result
+            video, receipt = files(index)
+            previous_path = inside(folder, receipt)
+            decision_path = inside(folder, video).with_suffix(".vision.json")
+            if not benchmark and decision_path.is_file():
+                previous_decision = read(decision_path)
+                if previous_decision.get("verdict") != "pass":
+                    with result.open("rb") as stream:
+                        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                    check(previous_decision.get("output") != {video: digest}, "Unresolved take already assessed.")
+            if not benchmark and previous_path.is_file():
+                prior = read(previous_path)
+                if prior.get("assessment", {}).get("verdict") in ("revise", "uncertain"):
+                    with result.open("rb") as stream:
+                        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                    check(prior.get("output") != {video: digest}, "Unresolved take already assessed.")
+            if config and not benchmark:
+                reference = inside(folder, config["reference"]) if config["reference"] else None
+                row["visual"] = quality_selection.evaluate(result, work, shot, config, reference)
+                check(not row["visual"]["reasons"], ", ".join(row["visual"]["reasons"]))
+                if best is None or quality_selection.rank(row) < quality_selection.rank(best):
+                    target = temp / "best.mp4"
+                    result.replace(target)
+                    best = row
+            else:
+                target = result
+                best = row
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             row["reason"] = str(exc)[-650:]
         finally:
             row["seconds"] = round(time.monotonic() - start, 4)
             if finish:
                 finish()
-        if not benchmark and not row["reason"]:
+        if not benchmark and not config and not row["reason"]:
             break
         shutil.rmtree(work)
     report = {"shot": shot["id"], "machine": machine, "attempts": attempts,
               "hardware": inventory["hardware"]}
+    if best and not benchmark:
+        report["selected"] = best["index"]
     engine.save_manifest(inside(folder, f"build/local/attempts-{index}.json"), report)
     if benchmark:
         engine.save_manifest(stats, {str(row["index"]): row for row in attempts})
@@ -315,11 +346,16 @@ def dispatch(folder, plan, index, script, inventory, temp, fps, benchmark):
 
 def record(folder, plan, shot, script, index=0):
     names = sources(choice(shot, index))
+    config = quality_selection.policy(plan, shot)
+    if config and config["reference"]:
+        names.append(config["reference"])
     for name in names:
         path = inside(folder, name)
         check(path.is_file() and not path.resolve().is_relative_to(folder / "build/local"),
               f"Missing or recursive source: {name}")
     context = [script, plan["spec"], plan["delivery"]["size"], plan["canon"], shot]
+    if config:
+        context.append(config)
     digest = hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
     return {"context": digest, "inputs": engine.fingerprint(folder, names)}
 
@@ -329,7 +365,7 @@ def files(index):
     return stem + ".mp4", stem + ".json"
 
 
-def reviewed(folder, plan, index, script, approved=True):
+def reviewed(folder, plan, index, script, approved=True, reassess=False):
     shot = plan["shots"][index]
     video, receipt = files(index)
     path = inside(folder, receipt)
@@ -337,6 +373,15 @@ def reviewed(folder, plan, index, script, approved=True):
     data = read(path)
     check(data.get("source") == record(folder, plan, shot, script, data.get("selected", 0)) and
           data.get("output") == engine.fingerprint(folder, [video]), f'Stale take: {shot["id"]}')
+    quality_selection.require(data, quality_selection.policy(plan, shot))
+    decision = inside(folder, video).with_suffix(".vision.json")
+    if not reassess:
+        check(data.get("assessment", {}).get("verdict", "pass") == "pass",
+              "Unresolved model assessment. Reassess or replace this take.")
+    if not reassess and decision.is_file():
+        assessment = read(decision)
+        if assessment.get("output") == data["output"]:
+            check(assessment.get("verdict") == "pass", "Unresolved model assessment. Reassess or replace this take.")
     if approved:
         check(filled(data.get("review")), f'Review {shot["id"]} at speed before continuing.')
     return data
@@ -406,6 +451,31 @@ def execute(root, slug, action, key=None, note=None):
     check(gate["state"] == "approved", "Current script sign-off required.")
     script = gate["version"]
     engine.check_export(folder, manifest, script)
+    if action == "correct":
+        check(cfg.get("visual_review") is not None, "Configure delivery.visual_review first.")
+        check(key is None or key in ids, "Unknown shot.")
+        summary = {"reused": [], "replaced": [], "failed": {}}
+        for i in ([ids.index(key)] if key else [proof] + [n for n in range(len(ids)) if n != proof]):
+            if i != proof:
+                reviewed(folder, plan, proof, script)
+            try:
+                reviewed(folder, plan, i, script, False)
+                summary["reused"].append(ids[i])
+                continue
+            except (ValueError, FileNotFoundError):
+                pass
+            try:
+                execute(root, slug, "render", ids[i])
+                summary["replaced"].append(ids[i])
+                if i == proof:
+                    summary["review_proof"] = ids[i]
+                    return summary
+            except (ValueError, OSError) as exc:
+                summary["failed"][ids[i]] = str(exc)
+                if i == proof:
+                    break
+        check(not summary["failed"], json.dumps(summary))
+        return summary
     if action == "batch":
         reviewed(folder, plan, proof, script)
         rendered = []
@@ -437,7 +507,16 @@ def execute(root, slug, action, key=None, note=None):
                                       Path(tmp), fps, action == "benchmark")
             if action == "benchmark":
                 return report
-            winner = report["attempts"][-1]
+            winner = next(row for row in report["attempts"] if row["index"] == report["selected"])
+            check(winner["source"] == record(folder, plan, shot, script, winner["index"]),
+                  "Winning inputs changed during comparison.")
+            decision = inside(folder, video).with_suffix(".vision.json")
+            if decision.is_file():
+                previous = read(decision)
+                with target.open("rb") as stream:
+                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                check(previous.get("verdict") == "pass" or previous.get("output") != {video: digest},
+                      "Same unresolved take. Supply another candidate or reassess.")
             cue = shot["cue"] - shot["in"]
             start = max(0, min(cue - 2, shot["out"] - shot["in"] - 5))
             strip = Path(tmp) / "cue.jpg"
@@ -447,10 +526,16 @@ def execute(root, slug, action, key=None, note=None):
             target.replace(inside(folder, video))
             data = {"source": winner["source"], "selected": winner["index"],
                     "routing": report, "output": engine.fingerprint(folder, [video])}
+            if "visual" in winner:
+                data["visual"] = winner["visual"]
         elif action == "assess":
-            data = reviewed(folder, plan, index, script, False)
+            data = reviewed(folder, plan, index, script, False, reassess=True)
             result = shot_review.assess(inside(folder, video), shot, run)
-            check(data == reviewed(folder, plan, index, script, False), "Take changed during assessment.")
+            check(data == reviewed(folder, plan, index, script, False, reassess=True), "Take changed during assessment.")
+            data["assessment"] = result
+            if result["verdict"] != "pass":
+                data.pop("review", None)
+            engine.save_manifest(inside(folder, receipt), data)
             engine.save_manifest(inside(folder, video).with_suffix(".vision.json"),
                                  {**result, "output": data["output"]})
             return result

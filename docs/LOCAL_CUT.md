@@ -71,3 +71,51 @@ The director gates check hashes of source media, plan, direction, takes, reviews
 ## Test without production assets
 
 Run `python -m unittest tools.tests.test_director -v`. With FFmpeg, FFprobe and Pillow installed, the tests create temporary source images, render all four routes and assemble fractional-rate and audio examples. They use fixture decisions in temporary projects only.
+
+## Compare and correct prepared takes
+
+Enable automatic visual comparison per project by adding `visual_review` to
+`delivery` in production.json before exporting direction. An empty object
+uses the natural profile and zero allowed warning events. Existing plans
+without this key keep first-success routing and the existing editorial gates.
+
+```json
+"visual_review": {
+  "style": "anime",
+  "max_warnings": 1,
+  "aligned": {"H02": "references/H02-native.mp4"}
+}
+```
+
+Omit `aligned` when there is no exact same-edit reference. The example allows
+one warning event per shot, for example an intentional final hold. A single
+frame can trigger several events. Inspect flags before relaxing the limit.
+The [visual reviewer](PERFORMANCE.md) requires NumPy and OpenCV. Optional
+`subjects: true` requires face or body coverage in every shot and supports
+`locked_camera: true`. Optional `vision: true` requires a local model pass.
+An unavailable requested model or uncertain verdict cannot approve a take.
+
+```sh
+python studio.py produce demo correct
+python studio.py produce demo review --shot H02 --note "Checked contact at playback speed"
+python studio.py produce demo correct
+```
+
+The first command stops after replacing the proof. Review the actual footage
+and use your own observations. The next run keeps current shots, including
+those still awaiting human review. Use `correct --shot ID` to limit scope.
+Normal render and batch use the same selection policy. For an editorial change
+edit the take or add prepared alternatives, export again and rerender.
+
+Each eligible route is rendered once. Reasons, timings and measurements are
+recorded in build/local/attempts-INDEX.json. Passing candidates are ranked by
+warning count, median aligned pixel error when available, declared quality,
+then original order. This spends more compute than first-success rendering.
+If all options fail the old files stay in place. A stale or rejected take
+blocks assembly. Replacements require new human review. A separate assess
+verdict of revise or uncertain also blocks assembly and submission, including
+on older projects. Reassess or provide a different take to resolve it.
+
+Correction reselects or rerenders prepared inputs. It cannot redraw anatomy,
+repair an arbitrary single video, or invent missing performances. Review the
+rendered master for editing and audio defects after shot checks.
