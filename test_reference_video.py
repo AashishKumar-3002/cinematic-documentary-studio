@@ -287,6 +287,16 @@ class Sequence(Files):
         self.assertEqual(self.renderer.draw.call_count, 2)
         self.assertFalse((self.out/".feedback").exists())
 
+    def test_persistent_budget_survives_reject_and_pin_change(self):
+        self.renderer.persist_limit = True
+        self.outputs(self.bad, self.bad)
+        self.assertEqual(self.execute(history=False, max_renders=1), 2)
+        self.assertEqual(self.renderer.draw.call_count, 2)
+        self.renderer.pin.return_value["sha256"] = "changed"
+        self.assertEqual(self.execute(history=False, max_renders=1), 2)
+        self.assertEqual(self.renderer.draw.call_count, 2)
+        self.assertEqual(self.report()["one"]["reason"], "render_limit")
+
     def test_different_camera_isolated(self):
         self.plan_data["shots"][1]["camera"] = "track"
         self.outputs(self.good, self.good, self.good)
