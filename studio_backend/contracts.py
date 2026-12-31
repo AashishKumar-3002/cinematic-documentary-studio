@@ -136,6 +136,7 @@ class SoundOptions(Contract):
 
 
 class ReviewOptions(Contract):
+    equal_shots: int = Field(default=1, ge=1, le=6)
     motion: Literal["auto", "hold", "moving"] = "auto"
     require_audio: bool = False
     sharpness: Literal["off", "advisory", "required"] = "off"

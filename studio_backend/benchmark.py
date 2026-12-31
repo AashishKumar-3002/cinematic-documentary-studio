@@ -71,6 +71,7 @@ def main(argv=None):
     p.add_argument("--shot-image", type=Path, action="append", help="One opening image per --shot")
     p.add_argument("--image", type=Path, help="Optional original opening image for neural image-to-video")
     p.add_argument("--prompt", default="Original cinematic scene: a sailboat glides past a quiet stone harbour at dawn, with moving mist and reflections.")
+    p.add_argument("--continuity", help="Shared visual constraints for generation and review of all shots")
     p.add_argument("--shot", action="append", help="Repeat 2–6 times for a multi-shot edit; each prompt is a separate shot")
     p.add_argument("--footage", type=Path, action="append", help="Repeat with matching --shot prompts to review and assemble externally generated clips")
     p.add_argument("--remix", type=Path, help="Copy an existing master and rebuild its audio only")
@@ -116,6 +117,12 @@ def main(argv=None):
         p.error("Use 2–6 --shot prompts without --image")
     if args.quality == "production" and args.vision == "optional":
         p.error("Production review requires vision or explicit --vision off for human review")
+    if args.continuity:
+        if not args.shot:
+            p.error("--continuity requires --shot prompts")
+        args.shot = [f"{prompt}\nShared continuity: {args.continuity}" for prompt in args.shot]
+    if args.shot and len("\n".join(args.shot)) > 24000:
+        p.error("Combined shot and continuity text exceeds the review prompt limit")
     args.vision = args.vision or ("required" if args.quality == "production" else "off")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
@@ -169,7 +176,8 @@ def main(argv=None):
         last = steps[-1].id
         steps.append(ProductionStep(id="qa",operation=Render(capability="video.review",slot="review",
             prompt="\n".join(args.shot or [args.prompt]) if args.neural or args.footage or args.remix else "Two moving synthetic test patterns",
-            review=ReviewOptions(motion="auto" if args.remix else "moving",require_audio=bool(args.sound_plan or not (args.neural or args.footage) or args.audio_file or args.role=="sync-audio"),vision=args.vision,
+            review=ReviewOptions(equal_shots=len(args.shot) if args.neural and args.shot else 1,
+                                 motion="auto" if args.remix else "moving",require_audio=bool(args.sound_plan or not (args.neural or args.footage) or args.audio_file or args.role=="sync-audio"),vision=args.vision,
                                  sharpness="required" if args.quality=="production" else "off")),
             sources=[StepInput(step=last)]))
         plan = ProductionRun(title="Backend benchmark",expected_revision=0,policy="technical-preview",steps=steps)
