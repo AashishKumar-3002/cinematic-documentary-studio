@@ -22,6 +22,7 @@ def inputs(root):
     check(report["format"] == "studio-sequence-v1" and report["status"] == "passed"
           and isinstance(shots, dict) and shots and report.get("order", list(shots)) == list(shots),
           "Expected a complete passing sequence in original shot order")
+    approved = {}
     rows, cursor = [], 0
     for name, shot in shots.items():
         assets.identifier(name)
@@ -41,6 +42,10 @@ def inputs(root):
               and selected["seed"] == shot["seed"] and cache / selected["video"] == path
               and selected["review"]["passed"] is True and not selected["review"]["events"],
               f"Missing, changed or unreviewed selection for {name}")
+        if "world" in selected or "world_policy" in shot:
+            check(selected.get("world") and batch.fingerprint(selected["world"]) == shot.get("world_policy")
+                  and selected["review"].get("world") == shot.get("world"),
+                  f"Changed world review for {name}")
         count = spec["frames"]
         size = inspect_clip(path, count)
         check(size == selected["review"]["size"] and count == selected["review"]["frames"],
@@ -54,6 +59,13 @@ def inputs(root):
                   f"Stale or unverified predecessor for {name}")
             w,h = rows[-1]["size"]
             check(size[0]*h == size[1]*w, f"Aspect ratio changed at continuation {name}. Use a cut.")
+        match = spec["source"].get("match_from")
+        check(shot.get("match_from") == match, f"Changed cut reference for {name}")
+        if match:
+            check(match in approved and approved[match] == spec["source"]["previous_sha256"]
+                  and selected["review"]["conditioning"]["verified"] is True,
+                  f"Stale or unverified cut reference for {name}")
+        approved[name] = selected["sha256"]
         audio = bool(local_cut.run("ffprobe","-select_streams","a:0","-show_entries","stream=index",
                                    "-of","csv=p=0",path).strip())
         skip = int(bool(parent))

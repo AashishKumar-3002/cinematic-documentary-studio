@@ -133,6 +133,7 @@ def score(review):
         return None
     errors = [review.get("max_subject_error") or 0]
     errors.extend(r["max_error"] for r in review.get("regions", {}).values())
+    errors.extend(r["max_error"] for r in review.get("world", {}).values())
     errors.extend(review.get("continuity", {}).get("max_error", {}).values())
     anchors = [review[k]["mean_rgb_error"] for k in ("conditioning", "end_conditioning")
                if k in review]

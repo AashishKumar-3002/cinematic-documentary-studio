@@ -1,7 +1,6 @@
 """One-command story planning, local rehearsal and reviewed sequence rendering."""
 import argparse
 import http.client
-import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,7 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from tools import local_cut, story_board, story_plan, video_assembly, video_batch, video_direction
-from tools import video_reference, video_scene
+from tools import video_reference, video_scene, video_world
 from tools.director import check
 from tools.video_registry import linked
 
@@ -22,6 +21,7 @@ def arguments(argv):
     p.add_argument("--out",type=Path,required=True,help="New folder for plan, storyboard and takes")
     p.add_argument("--studio",help="Recipe ID from studio.py bible")
     p.add_argument("--style",choices=sorted(video_direction.styles()))
+    p.add_argument("--world",type=Path,help="Local cast, locations, props and feature references")
     p.add_argument("--context",default="",help="Shared cast, geography or design details")
     p.add_argument("--transition",choices=("auto","cuts","follow"),default="auto")
     p.add_argument("--frames",type=int,help="8k+1 source frames per generated shot")
@@ -78,7 +78,22 @@ def prepare(args):
         folder = Path(tmp)/"direction"
         folder.mkdir()
         stage_inputs(board,folder,args)
+        if args.world:
+            spec = video_batch.read(args.world)
+            timeline, _ = video_world.resolve(spec, [row["id"] for row in board["shots"]])
+            for row in board["shots"]:
+                row["world"] = timeline[row["id"]]
+                if row["world"]["visible"]:
+                    row["previous"] = ""
+                if "match_from" in row["world"]:
+                    check(not args.animatic, "Use a generated shot to match a previous cut")
+                    check(not row["follow"], "Use a cut for match_from, or pass --transition cuts")
         plan = story_plan.sequence(board)
+        if args.world:
+            plan["world"] = spec
+            for shot in plan["shots"]:
+                if "match_from" in timeline[shot["id"]]:
+                    shot.pop("keyframe", None)
         for shot in plan["shots"]:
             if "clip" not in shot:
                 shot["retries"] = args.max_renders-1
@@ -97,7 +112,10 @@ def render(args, root, board, plan):
         from tools import story_animatic
         rehearsal = root/"blocking"
         rehearsal.mkdir()
-        plan = story_animatic.render(board,rehearsal)
+        rehearsal_plan = story_animatic.render(board,rehearsal)
+        if "world" in plan:
+            rehearsal_plan["world"] = plan["world"]
+        plan = rehearsal_plan
         path = rehearsal/"plan.json"
         video_batch.write(path,plan)
     else:
@@ -135,6 +153,12 @@ def main(argv):
         generated = sum("clip" not in s for s in plan["shots"])
         print(root/"storyboard.html",flush=True)
         print(f"{len(board['shots'])} shots, {board['frames']} frames, {board['frames']/24:.2f}s at 24 fps")
+        if args.world:
+            count = sum(len(row["world"]["tracks"]) for row in board["shots"])
+            if count:
+                print(f"World review covers {count} feature regions across the sequence.", flush=True)
+            else:
+                print("World descriptions only. No visual features configured.", flush=True)
         if not args.animatic:
             print(f"Render budget, excluding benchmarks: {drafts} drafts and up to "
                   f"{generated*args.max_renders} generated takes.",flush=True)

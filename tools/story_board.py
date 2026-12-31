@@ -42,11 +42,29 @@ def sheet(board, folder, title, *, review=None):
         start,end = row["start"]/24,row["end"]/24
         link = "Continue" if row["follow"] else ("Open" if i==1 else "Cut")
         previous = "<p>Earlier beat · "+escape(row["previous"])+"</p>" if row["previous"] else ""
+        world = row.get("world", {})
+        detail = ""
+        if world:
+            if "match_from" in world:
+                link = "Match " + escape(world["match_from"])
+            notes = escape(world["notes"]) or "No recurring entities in frame."
+            tracks = []
+            for name in world["tracks"]:
+                label = escape(name.replace("--", " / "))
+                if review:
+                    evidence = item["world"][name]
+                    origin = escape(evidence["anchor"] or "new reference")
+                    label += f" · {origin}"
+                    if evidence["anchor"]:
+                        label += (f" · peak error {evidence['max_error']:.1f} / {evidence['limit']}"
+                                  f" · frame {evidence['peak_frame']}")
+                tracks.append(label)
+            detail = f"<p>{notes}</p><small>" + "<br>".join(tracks) + "</small>"
         cards.append(f"""<article>
         <header><b>{i:02} &nbsp; {link}</b><span>{start:.2f} – {end:.2f} s</span></header>
         <figure>{preview}</figure><h2>{escape(row['action'])}</h2>
         <small>{row['size']} &nbsp; / &nbsp; {row['camera']} &nbsp; / &nbsp; {row['gesture']}</small>
-        <p>{escape(row['framing'])} {escape(row['performance'])}</p>{previous}</article>""")
+        <p>{escape(row['framing'])} {escape(row['performance'])}</p>{previous}{detail}</article>""")
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">

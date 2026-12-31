@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "entities": {
+    "scout": {
+      "kind": "character",
+      "description": "Small orange service robot with a dark visor, cream eyes and a single antenna",
+      "state": {"expression": "attentive", "stance": "braced against the wind"},
+      "features": {
+        "earpiece": {"box": [0.30, 0.23, 0.355, 0.37]}
+      }
+    },
+    "roof": {
+      "kind": "location",
+      "description": "Rainy rooftop with railings above a blue city at night",
+      "features": {"sky": {"box": [0.03, 0.06, 0.19, 0.20]}}
+    },
+    "train": {
+      "kind": "prop",
+      "description": "A distant commuter train with warm amber windows"
+    }
+  },
+  "shots": {
+    "shot-001": {"present": ["scout", "roof"]},
+    "shot-002": {
+      "changes": {"scout": {"expression": "startled"}},
+      "boxes": {"scout": {"earpiece": [0.24, 0.32, 0.325, 0.56]}}
+    },
+    "shot-003": {
+      "changes": {"scout": {"expression": "determined"}},
+      "boxes": {"scout": {"earpiece": [0.28, 0.24, 0.35, 0.44]}}
+    },
+    "shot-004": {
+      "changes": {"scout": {"stance": "upright", "expression": "proud"}},
+      "boxes": {"scout": {"earpiece": [0.25, 0.20, 0.33, 0.44]}}
+    }
+  }
+}
