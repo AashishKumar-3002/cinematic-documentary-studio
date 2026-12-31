@@ -54,6 +54,20 @@ def register(subs):
             command.add_argument("--count", type=int, default=144)
         if task in ("track", "face", "bind"):
             command.add_argument("--fps", default="24")
+    visual = actions.add_parser("review", help="Inspect visual continuity and compare a local reference")
+    visual.add_argument("source", type=Path)
+    visual.add_argument("--output", type=Path, required=True, help="New folder for JSON and HTML evidence")
+    visual.add_argument("--style", choices=("anime", "natural", "documentary", "commercial"), default="natural")
+    visual.add_argument("--reference", type=Path)
+    visual.add_argument("--aligned", action="store_true", help="Reference is the same edit and framing")
+    visual.add_argument("--cut", action="append", type=int, default=[], help="First frame of a new shot")
+    for region in ("face", "background"):
+        visual.add_argument("--" + region, type=float, nargs=4, metavar=("X", "Y", "W", "H"))
+    visual.add_argument("--pose-model", type=Path)
+    visual.add_argument("--subjects", action="store_true", help="Run bundled MediaPipe Solutions detectors")
+    visual.add_argument("--locked-camera", action="store_true", help="Enable foot slide hints with --subjects")
+    visual.add_argument("--vision", action="store_true")
+    visual.add_argument("--intent", default="")
     pair = actions.add_parser("compare", help="Make a silent left/right motion comparison")
     pair.add_argument("source", type=Path)
     pair.add_argument("candidate", type=Path)
@@ -196,6 +210,10 @@ def animate(args, temp, target):
 
 
 def execute(root, args):
+    if args.task == "review":
+        from tools.visual_review import review
+
+        return review(args)
     if args.task in ("check", "preview", "bake"):
         folder = args.scene.resolve().parent
         check(args.cast.resolve().is_relative_to(folder), "Keep cast and scene in the same project folder.")
