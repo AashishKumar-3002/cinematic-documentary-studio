@@ -9,6 +9,8 @@ on:
       - 'tools/runtime/**'
       - 'requirements/**'
       - 'tools/cut_room.py'
+      - 'tools/local_cut.py'
+      - 'tools/character_*.py'
       - 'hub/**'
       - '.agents/skills/**'
       - 'generation/models.lock.json'

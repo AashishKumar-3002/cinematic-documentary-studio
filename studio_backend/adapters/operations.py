@@ -208,9 +208,10 @@ def performance(folder, spec, inputs):
         cmd += ["-i", voice, "-map", "0:v:0", "-map", "1:a:0", "-af", "apad", "-c:a", "aac"]
     cmd += ["-frames:v", str(n), "-t", str(n/24), "-c:v", "libx264", "-pix_fmt", "yuv420p", folder/"generated.mp4"]
     run(*cmd)
-    local_cut.verify(folder/"generated.mp4", 24, n, moving=opt["motion"]!="idle", sound=bool(voice))
+    checks = local_cut.verify(folder/"generated.mp4", 24, n, moving=opt["motion"]!="idle",
+                              sound=bool(voice), localized=True)
     save(folder/"operation-report.json", {"status": "technical_pass", "creative_review": "pending",
-        "route": "procedural-puppet", "limitations": ["Blocking rig, not automatic rigging of arbitrary character artwork",
+        "route": "procedural-puppet", "checks": checks, "limitations": ["Blocking rig, not automatic rigging of arbitrary character artwork",
                                                       "Speech aperture is amplitude-based, not phoneme-aligned"]})
     # Only keep the rendered clip and reproducible recipe, not thousands of intermediate frames.
     import shutil

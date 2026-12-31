@@ -202,6 +202,31 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(self.s.store.valid_blob(take["blob"]))
         self.assertEqual(take["inputs"][0]["take"],row["steps"][0]["take"])
 
+    def test_localized_motion_verification_and_frozen_rejection(self):
+        from tools import local_cut
+
+        n, w, h = 12, 96, 54
+        probe = json.dumps({"streams": [{"codec_type": "video", "nb_read_frames": str(n),
+                                        "r_frame_rate": "24/1"}]}).encode()
+        still = bytes(w*h)
+        moved = bytearray(still)
+        # A small but visibly moving patch: below the global mean cutoff.
+        for y in range(10, 13):
+            for x in range(9, 12):
+                moved[y*w+x] = 100
+        visible = still + bytes(moved)*(n-1)
+        with patch.object(local_cut, "run", side_effect=[probe, visible]):
+            result = local_cut.verify(Path("fixture.mp4"), 24, n, moving=True, localized=True)
+        self.assertEqual(result["local_motion_frames"], n-1)
+        for raw in (still*n, still*(n-1)+bytes(moved),
+                    still+bytes([100])+still[1:]+still*(n-2)):
+            with patch.object(local_cut, "run", side_effect=[probe, raw]):
+                with self.assertRaises(local_cut.NoVisibleMotion):
+                    local_cut.verify(Path("fixture.mp4"), 24, n, moving=True, localized=True)
+        with patch.object(local_cut, "run", side_effect=[probe, still*(n-1)]):
+            with self.assertRaisesRegex(ValueError, "complete video"):
+                local_cut.verify(Path("fixture.mp4"), 24, n, moving=True, localized=True)
+
     @unittest.skipUnless(HAS_MEDIA and registry.production_python(Path(__file__).resolve().parents[2]), "Media and Pillow required")
     def test_procedural_and_atlas_preview(self):
         op = Render(capability="character.performance", slot="puppet",
