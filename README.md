@@ -28,8 +28,8 @@ Optional third-party models may require an initial download, access approval or 
 Start with the backend. **No frontend, Node build, model download or cloud account is needed for the deterministic benchmark.** Install Git, Python 3.12 and FFmpeg/FFprobe on PATH.
 
 ```sh
-git clone https://github.com/AashishKumar-3002/cinematic-documentary-studio.git
-cd cinematic-documentary-studio
+git clone https://github.com/AashishKumar-3002/rushes.git
+cd rushes
 ```
 
 ### macOS / Linux
