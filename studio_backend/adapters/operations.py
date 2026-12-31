@@ -105,6 +105,7 @@ def review(folder, spec, path):
     cmd = [find_tool("ffmpeg"), "-v", "error", "-xerror", "-nostdin", "-i", str(path),
            "-map", "0:v:0", "-vf", "fps=4,scale=96:54:flags=area,format=gray", "-f", "rawvideo", "-"]
     frame_size, count, previous, still, longest, events = 96 * 54, 0, None, 0, 0, {}
+    active_pairs = 0
     def flag(name, i):
         event = events.setdefault(name, {"first_sample": i, "count": 0})
         event["count"] += 1
@@ -118,7 +119,10 @@ def review(folder, spec, path):
                 if min(chunk) >= 248:
                     flag("white", count)
                 if previous is not None:
-                    delta = sum(abs(a-b) for a,b in zip(chunk, previous)) / frame_size
+                    differences = [abs(a-b) for a,b in zip(chunk, previous)]
+                    delta = sum(differences) / frame_size
+                    # Ignore tiny fluctuations and isolated compression artifacts.
+                    active_pairs += sum(d >= 12 for d in differences) >= frame_size * .001
                     still = still + 1 if delta < .04 else 0
                     longest = max(longest, still)
                     if opt["motion"] == "moving" and still >= 4:
@@ -131,6 +135,9 @@ def review(folder, spec, path):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
+    pairs = max(count - 1, 0)
+    if opt["motion"] == "moving" and pairs >= 4 and active_pairs * 4 < pairs:
+        flag("limited_motion", 0)
     # Decode the actual audio, rather than equating stream presence to audible sound.
     meter = {}
     if audio:
@@ -192,6 +199,8 @@ def review(folder, spec, path):
         "creative_review": "pending", "source_sha256": digest(path),
         "size": [video["width"], video["height"]], "fps": video.get("avg_frame_rate"),
         "sample_count": count, "sample_fps": 4, "events": events, "longest_still_pairs": longest,
+        "motion_evidence": {"intent": opt["motion"], "active_pairs": active_pairs, "pairs": pairs,
+                            "min_luma_change": 12, "min_area_fraction": .001},
         "audio": audio, "audio_meter": meter, "semantic": semantic, "sharpness": sharpness,
         "limitations": ["Low-resolution samples are not an anatomy, motion or professional-quality guarantee.",
                         "Semantic vision is advisory; unseen frames and audio are not evaluated by it."]})

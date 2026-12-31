@@ -116,11 +116,11 @@ class Catalogue(unittest.TestCase):
             self.assertTrue(any(q.get("search") == "new" for q in query_log))
             candidate = draft["models"][-1]
             self.assertEqual(candidate["repo"], repo)
-            self.assertEqual(candidate["tasks"], ["text-to-video"])
+            self.assertEqual(candidate["tasks"], ["image-to-video", "text-to-video"])
             self.assertEqual(candidate["preview_size"], [832,480])
             row = next(r for r in report["index"] if r["repo"] == repo)
             self.assertEqual(row["tasks"], ["image-to-video","text-to-video"])
-            self.assertEqual(row["supported_tasks"], ["text-to-video"])
+            self.assertEqual(row["supported_tasks"], ["image-to-video", "text-to-video"])
             self.assertEqual(next(r for r in report["index"] if r["repo"]==unknown.id)["status"],"index-only")
             self.assertFalse(catalog.entry(candidate["id"]))
             # Exercise the public CLI; a refresh must activate candidates without
@@ -143,7 +143,7 @@ class Catalogue(unittest.TestCase):
             gpu = dict(WIN,ram_mib=65536,vram_mib=24576)
             self.assertIn(candidate["id"],[r["model"] for r in catalog.rank(catalog.load(),gpu,"cinematic")])
             self.assertNotIn(candidate["id"],[r["model"] for r in catalog.rank(catalog.load(),WIN,"cinematic")])
-            self.assertNotIn(candidate["id"],[r["model"] for r in catalog.rank(catalog.load(),gpu,"image-to-video")])
+            self.assertIn(candidate["id"],[r["model"] for r in catalog.rank(catalog.load(),gpu,"image-to-video")])
             self.assertFalse((self.root/candidate["id"]).exists())
             backend = Studio(self.root/"state").model_catalog("cinematic")
             self.assertIn(candidate["id"],[m["id"] for m in backend["models"]])

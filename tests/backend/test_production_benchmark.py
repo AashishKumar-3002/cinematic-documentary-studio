@@ -69,3 +69,15 @@ class ProductionBenchmarkTests(unittest.TestCase):
             self.assertEqual(report["state"],"waiting_review")
             self.assertTrue((out/"qa-01.json").is_file())
             self.assertFalse((out/"master.mp4").exists())
+
+    def test_subtle_brightness_drift_is_not_evidence_of_action(self):
+        from studio_backend.adapters.operations import review
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            video = folder / "drift.mp4"
+            benchmark.ff("-f", "lavfi", "-i", "nullsrc=s=192x108:r=4,geq=lum=100+N:cb=128:cr=128",
+                         "-frames:v", 8, "-c:v", "libx264", video)
+            for intent in ("moving", "hold"):
+                review(folder, dict(review=dict(motion=intent, require_audio=False, vision="off")), video)
+                report = json.loads((folder / "review.json").read_text())
+                self.assertEqual("limited_motion" in report["events"], intent == "moving")

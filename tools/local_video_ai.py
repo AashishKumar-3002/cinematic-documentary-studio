@@ -2,6 +2,7 @@
 
 import gc
 import hashlib
+from tools import diffusers_runtime as runtime
 import json
 import math
 import os
@@ -208,9 +209,7 @@ def load_model(take, info, low_memory, small=False):
             str(directory / "transformer"), quantization_config=quant, device_map={"": 0},
             torch_dtype=dtype, local_files_only=True, use_safetensors=True)
         check(getattr(options["transformer"], "is_loaded_in_4bit", False), "NF4 loading was not confirmed.")
-    pipe = LTXConditionPipeline.from_pretrained(
-        str(directory), local_files_only=True, use_safetensors=True, torch_dtype=dtype, **options
-    )
+    pipe = runtime.load(LTXConditionPipeline, directory, dtype, **options)
     if compact:
         pipe.studio_prompts = {k: v.to(device) for k, v in prompts.items()}
     pipe.vae.enable_tiling()
@@ -307,20 +306,8 @@ def infer(take, info, folder, temp, size, count, fps, low_memory):
             conditions.append(LTXVideoCondition(video=frames, frame_index=0, strength=0.55))
         seed = take.get("seed", 0) + start
         print("stage: video inference", file=sys.stderr, flush=True)
-        with torch.inference_mode():
-            result = pipe(
-                **getattr(pipe, "studio_prompts", dict(
-                    prompt=take["prompt"], negative_prompt=take.get("negative", "")
-                )),
-                conditions=conditions or None,
-                width=size[0],
-                height=size[1],
-                num_frames=n,
-                frame_rate=float(fps),
-                num_inference_steps=take.get("steps", 30),
-                generator=torch.Generator(device="cpu").manual_seed(seed),
-                output_type="np", **schedule_options,
-            ).frames[0]
+        result = runtime.infer(pipe, runtime.CONDITIONS, take, size, n, fps,
+                               conditioning=conditions or None, offset=start, sampler=schedule_options)
         result = decoded_frames(result, n, size)
         for i in range(start + int(start > 0), stop):
             result[i - start].save(temp / f"{i:08}.png")
@@ -411,7 +398,7 @@ def generate(folder, take, work, size, count, fps):
                 path = video_models.render_mlx(directory,take,folder,work,size,count,fps)
                 device = "mps"
             else:
-                path = video_models.render_wan(directory,take,work,size,count,fps)
+                path = video_models.render_wan(directory,take,work,size,count,fps,folder)
                 device = take.get("device","auto")
         except (RuntimeError, ImportError, subprocess.SubprocessError, TypeError) as e:
             raise ValueError(f"{backend} generation failed: {e}") from e
