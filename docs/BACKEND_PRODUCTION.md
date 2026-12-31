@@ -247,3 +247,23 @@ a full lossless migration of arbitrary legacy editable projects or web code
 bundles is not implied. The frontend is intentionally untouched. Video quality
 is an empirical constraint, not a promise of professional film generation from
 every prompt on every device.
+
+### Explicit direct-neural quality and per-shot review
+
+The CLI, REST and MCP `video.generate`/`video.animate` contract accepts
+`generation: {"quality":"production","steps":50,"negative_prompt":"unintended blur"}`.
+Omit overrides to use profile defaults. Preview remains the default for existing
+clients. Production direct inference is currently an experimental CUDA profile
+for the admitted modern Wan layout; other layouts fail explicitly instead of
+silently using a preview size. This does not change the independent native
+`production.film`/`production.episode` hybrid quality options.
+
+An explicit `video.review` may set
+`review: {"motion":"moving","vision":"required","sharpness":"required"}`.
+The new moving-region signal is conservative evidence, not object recognition.
+The local-vision orchestration policy uses it for production direct takes,
+and pauses for a human when a required reviewer is unavailable instead of
+burning a generation retry. Receipts retain generation profiles and review
+signals. The production benchmark supports bounded multi-shot tests, external
+footage, optional supplied audio, and evidence retention (see
+[LTX-COMPACT.md](LTX-COMPACT.md#production-quality-validation-after-the-compatibility-pin)).

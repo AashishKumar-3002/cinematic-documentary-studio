@@ -496,9 +496,19 @@ def render_prompt(args, report, folder):
     from tools import ltx_pin
     from tools.local_video_ai import standalone
     data = json.loads(ltx_pin.pin_path(ROOT, role=args.role).read_text())
-    size = data.get("size",[320,192])
+    from tools import neural_quality
+    recipe = catalog.entry(data["model"])
+    profile = neural_quality.plan(data, recipe, args.frames, args.quality,
+                                  args.negative_prompt, args.steps)
+    size = profile["size"]
+    report["generation_profile"] = profile
     spec = folder / "job.json"
     take = dict(route="ltx", prompt=args.prompt, role=args.role, bits=args.bits, seed=args.seed)
+    if profile["profile"] == "production":
+        take["generation_quality"] = "production"
+    for key in ("steps", "negative", "guidance_scale"):
+        if key in profile:
+            take[key] = profile[key]
     if args.image:
         from tools.video_reference import still
         still(args.image, size).save(folder / "reference.png")
@@ -506,7 +516,7 @@ def render_prompt(args, report, folder):
         if args.end_image:
             still(args.end_image, size).save(folder / "end.png")
             take["last"] = "end.png"
-    spec.write_text(json.dumps(dict(size=size, fps="24", frames=args.frames or data.get("frames", 9), take=take)))
+    spec.write_text(json.dumps(dict(size=size, fps="24", frames=profile["frames"], take=take)))
     result = standalone(spec, folder / "render")
     report["render_seconds"] = result["seconds"]
     if args.image or "direction" in report:
@@ -518,7 +528,7 @@ def render_prompt(args, report, folder):
             reference=folder / "reference.png" if args.image else None,
             end=folder / "end.png" if args.end_image else None,
             region=region, direction=report.get("direction"),
-            expected=dict(size=size, frames=args.frames or data.get("frames", 9)))
+            expected=dict(size=size, frames=profile["frames"]))
         if "conditioning" in review:
             report["conditioning"] = review["conditioning"]
         if not review["passed"]:
@@ -568,11 +578,17 @@ def main():
                         help="Wait for memory before and during worker admission, up to this many seconds")
     parser.add_argument("--pin", action="store_true", help="Save a successful benchmark as the local default")
     parser.add_argument("--model", help="Installed LTX bundle to benchmark")
-    parser.add_argument("--prompt", help="Generate a preview using the saved default")
+    parser.add_argument("--prompt", help="Generate using the saved default")
+    parser.add_argument("--quality", choices=("preview", "production"), default="preview",
+                        help="Direct generation profile; production is experimental and never changes the pin")
+    parser.add_argument("--negative-prompt", help="Modern Wan negative prompt override")
+    parser.add_argument("--steps", type=int, help="Modern Wan sampler step override (20–80)")
     parser.add_argument("--report-dir", type=Path, help="Write a new report directory at an explicit local path")
     parser.add_argument("--frames", type=int, help="Defaults to the pinned preview length, 8k+1 for LTX")
     args = parser.parse_args()
     import re
+    if (args.quality != "preview" or args.negative_prompt is not None or args.steps is not None) and (not args.prompt or args.action != "generate"):
+        parser.error("Generation quality or sampler overrides require generate --prompt (provision separately)")
     if args.prompt and args.action not in ("auto", "generate"):
         parser.error("Use --prompt with auto or generate")
     if (args.frames is not None and args.frames < 2) or (args.prompt is not None and not args.prompt.strip()):

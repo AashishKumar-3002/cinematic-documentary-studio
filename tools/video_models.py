@@ -173,11 +173,12 @@ def render_wan(directory, take, work, size, count, fps):
         pipe.enable_sequential_cpu_offload()
     else:
         pipe.to(device)
+    sampler = {"guidance_scale": take["guidance_scale"]} if "guidance_scale" in take else {}
     with torch.inference_mode():
         frames = pipe(prompt=take["prompt"], negative_prompt=take.get("negative",""),
                       width=size[0],height=size[1],num_frames=count,num_inference_steps=take.get("steps",30),
                       generator=torch.Generator(device="cpu").manual_seed(take.get("seed",0)),
-                      output_type="pil").frames[0]
+                      output_type="pil", **sampler).frames[0]
     if len(frames)!=count or any(list(im.size)!=list(size) for im in frames):
         raise ValueError("Wan output geometry mismatch")
     import tempfile

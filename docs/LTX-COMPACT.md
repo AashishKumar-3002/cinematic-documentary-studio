@@ -271,3 +271,68 @@ Tests cover policy, simulated hardware, download contracts, failure recovery,
 role pins, an MLX command fixture and real FFmpeg media. STUDIO_TEST_LTX=1
 adds a tiny random CPU inference test. None of these substitute for a trained
 render on a target GPU.
+
+## Production quality validation after the compatibility pin
+
+A successful compatibility pin is **not** a production quality certification.
+The CUDA trial started with 832x480 footage, where the moving subject can be
+soft even when the frame and encoding checks pass. Do not upscale this preview
+and call it native HD. For the admitted modern Wan single-transformer layout
+(the index verifies `expand_timesteps`), the experimental direct production
+profile generates at 1280x704, 50 denoising steps and CFG 5, with a default
+negative prompt for blur, geometry and instability. These settings follow the
+[Wan TI2V-5B Diffusers model card](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B-Diffusers).
+They do not prove every model in the family fits a 24 GiB GPU or looks good.
+The profile checks both total and free memory, with a 22 GiB free-VRAM floor
+and extra host headroom. Production geometry never overwrites the compatibility
+pin. The existing preview and hybrid generation paths remain available.
+
+After the preceding setup and pin commands, start with one 49-frame shot.
+Install the backend dependencies first; the moving-region review uses NumPy.
+If you have an installed local Ollama vision model, set
+`STUDIO_VISION_MODEL` and use `--vision required` (the default for production).
+With no such reviewer, explicitly use `--vision off` and review the result
+yourself; an otherwise completed run is labelled needs_review, not approved.
+
+    python -m studio_backend.benchmark --neural --quality production --role cinematic --frames 49 --vision off --out output/validation/native-hd --prompt "Original live-action-style cinematic shot of a red tram crossing a steel bridge at dawn. Medium-wide tracking shot, crisp tram details, physically consistent wheels and windows, stable bridge geometry, gentle reflections, natural motion, no text or music."
+
+After reviewing the single shot, try an explicit two-shot production validation:
+
+    python -m studio_backend.benchmark --neural --quality production --role cinematic --frames 49 --vision off --out output/validation/two-shot --shot "Wide establishing shot of a red tram on a steel bridge at dawn, stable architecture, crisp edges, natural motion." --shot "Medium tracking shot of the same red tram reaching the station, consistent windows and paint, steady camera, clear details."
+
+Each take is checked before the next shot is generated. The conform produces
+a 1280x720 edit (the native 1280x704 source is padded, not stretched), with
+optional `--audio-file /path/to/your-original-ambience.wav` after assembly.
+The final review checks the edit. Save all per-shot clips/QA reports and
+`benchmark.json`, plus the master if one was created; a flagged shot stops
+assembly and retains the evidence rather than spending more on retries.
+Without provided audio, the Wan path does not generate synchronized sound.
+
+The moving-region sharpness gate compares repeated edge spread in moving and
+static textured regions. It flagged 10 of 11 comparable pairs in the first
+GPU trial; synthetic sharp, blurred, and static controls are in the tests.
+It is not a segmentation or aesthetic model and can flag intentional motion
+blur. An inconclusive result is not proof of sharpness. The semantic reviewer
+samples frames for subject integrity, fidelity and camera intent; it cannot
+judge every frame or audio. Human review remains necessary.
+
+### Evaluating other models without confusing discovery with execution
+
+Review the [MiniMax H3 integration guide](https://github.com/MiniMax-AI/awesome-minimax-h3-integration/blob/main/docs/run-h3-locally.md)
+for local/ComfyUI quantization stacks. H3 has a different model architecture and
+native video/audio; this PR does not install or execute H3. The
+[Wan 3.0 model card](https://huggingface.co/wanvideo/wan-3-0-video)
+describes the service; a model card alone is not downloadable weights or a
+compatible Diffusers pipeline. Do not rent hardware on the assumption that
+either model is supported natively by Rushes.
+
+For an external text-to-video or image-to-video engine, render two clips on
+your own setup and test Rushes' same per-shot review, editing and audio path:
+
+    python -m studio_backend.benchmark --quality production --vision off --out output/validation/external-film --footage /path/to/shot-01.mp4 --shot "The requested first shot" --footage /path/to/shot-02.mp4 --shot "The requested second shot" --audio-file /path/to/original-ambience.wav
+
+Omit the audio option if the clips already contain audio, and add
+`--role sync-audio` to require audible audio in each clip and the edit.
+This is a test of the production backend with supplied footage, **not**
+a proof of native H3 or Wan 3.0 integration. Record the external engine
+revision and workflow, settings, seed and hardware separately.
