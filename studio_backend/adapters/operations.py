@@ -32,6 +32,7 @@ def probe(path):
 
 def sound(folder, spec, paths):
     from studio_backend.contracts import SoundOptions, SoundLayer
+    from .spatial import spatial_filter
     source, *tracks = paths
     opt = SoundOptions.model_validate(spec["sound"] or {})
     layers = opt.layers or [SoundLayer(label="soundtrack")]
@@ -46,7 +47,7 @@ def sound(folder, spec, paths):
     inputs = ["-i", source]
     filters, labels = [], []
     if opt.mode == "mix" and any(s["codec_type"] == "audio" for s in streams):
-        filters.append(f"[0:a:0]volume={opt.source_gain},apad[src]")
+        filters.append(f"[0:a:0]aresample=48000,aformat=channel_layouts=stereo,volume={opt.source_gain},apad[src]")
         labels.append("[src]")
     for i, (layer, track) in enumerate(zip(layers, tracks), 1):
         length = layer.duration or (duration - layer.start)
@@ -54,13 +55,17 @@ def sound(folder, spec, paths):
             raise ValueError(f"Sound layer {layer.label} outside video timeline")
         if layer.loop:
             inputs.extend(["-stream_loop", "-1"])
-        elif layer.fade:
+        elif layer.fade or layer.spatial:
             length = min(length, float(probe(track)["format"]["duration"]))
         if 2 * layer.fade > length:
             raise ValueError(f"Fades overlap on {layer.label}")
         inputs.extend(["-i", track])
         chain = (f"[{i}:a:0]aresample=48000,asetpts=N/SR/TB,atrim=duration={length:.6f},"
                  f"volume={layer.gain * opt.added_gain}")
+        if layer.spatial is not None:
+            chain += "," + spatial_filter(layer.spatial, length)
+        else:
+            chain += ",aformat=channel_layouts=stereo"
         if layer.fade:
             chain += (f",afade=t=in:d={layer.fade},"
                       f"afade=t=out:st={length-layer.fade:.6f}:d={layer.fade}")
