@@ -13,7 +13,7 @@ from tools.director import check
 from tools.video_registry import linked
 
 
-def arguments(argv, *, hybrid=False):
+def arguments(argv, *, hybrid=False, job=False):
     p = argparse.ArgumentParser(prog="video.py hybrid" if hybrid else "video.py direct",description=__doc__)
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--prompt", help="Short story or action")
@@ -44,6 +44,9 @@ def arguments(argv, *, hybrid=False):
         flags(p)
     else:
         p.add_argument("--vision",choices=("advisory","required"))
+    if job:
+        from tools.video_job import options
+        options(p)
     args = p.parse_args(argv)
     if hybrid:
         args.animatic = False
@@ -85,11 +88,13 @@ def stage_inputs(board, folder, args):
     story_plan.timing(board)
 
 
-def prepare(args):
+def prepare(args, *, compiled=None):
     out = args.out.absolute()
     check(not out.exists() and not linked(out), "Use a new folder. Resume with video.py sequence on the saved plan.")
-    text = args.file.read_text(encoding="utf-8-sig") if args.file else args.prompt
-    board = story_plan.compile_story(text, studio=args.studio,style=args.style,context=args.context,
+    board = compiled
+    if board is None:
+        text = args.file.read_text(encoding="utf-8-sig") if args.file else args.prompt
+        board = story_plan.compile_story(text, studio=args.studio,style=args.style,context=args.context,
                                      transition=args.transition,frames=args.frames,seed=args.seed,
                                      model=args.planner_model)
     out.parent.mkdir(parents=True,exist_ok=True)
@@ -107,7 +112,13 @@ def prepare(args):
                 if "match_from" in row["world"]:
                     check(not args.animatic, "Use a generated shot to match a previous cut")
                     check(not row["follow"], "Use a cut for match_from, or pass --transition cuts")
-        if getattr(args,"auto_sound",False):
+        narrating = getattr(args,"narrate",False) and not args.plan_only
+        if narrating:
+            from tools import video_score
+            args.auto_sound = False
+            args.audio = folder/"narration.json"
+            video_batch.write(args.audio,video_score.narration(board,args.lines,args.voice_name))
+        elif getattr(args,"auto_sound",False):
             from tools import production_sound
             sound_spec = production_sound.direction(board)
             video_batch.write(folder/"auto-audio.json", sound_spec)
@@ -115,7 +126,8 @@ def prepare(args):
                 args.audio = folder/"auto-audio.json"
         if args.audio:
             from tools import video_score
-            video_score.prepare(args.audio, folder/"audio", board, fixed=args.frames is not None)
+            video_score.prepare(args.audio, folder/"audio", board, fixed=args.frames is not None,
+                                auto_effects=narrating)
         if args.cinema:
             from tools import cine_direction
             cine_direction.direct(board)
@@ -142,6 +154,8 @@ def prepare(args):
         folder.rename(out)
     if getattr(args,"auto_sound",False) and args.audio:
         args.audio = out/"auto-audio.json"
+    if getattr(args,"narrate",False) and args.audio:
+        args.audio = out/"narration.json"
     return out,board,plan
 
 
@@ -170,6 +184,8 @@ def render(args, root, board, plan):
         cmd = [sys.executable, str(story_plan.ROOT/"video.py"), "sequence", str(path),
                "--out",str(root/"takes"),
                "--max-renders",str(args.max_renders),"--wait",str(args.wait)]
+        if getattr(args, "job_limits", False):
+            cmd.append("--persist-limit")
         if getattr(args, "quality", None) == "production" and args.native != "pinned":
             cmd.append("--production-size")
             if args.native == "benchmark":
@@ -188,10 +204,19 @@ def render(args, root, board, plan):
     if status:
         print("No master exported. Saved plan:",path,file=sys.stderr)
         return status
-    if sync_steps:
+    if sync_steps and getattr(args,"job_limits",False):
+        # A sync pass must never mutate a resumable job's frozen score.
         from tools import production_sound
-        production_sound.sync_steps(root,args.pose_model)
-    if footage or sync_steps:
+        with TemporaryDirectory(dir=root/"takes") as tmp:
+            mix = Path(tmp)/"audio"
+            shutil.copytree(root/"audio",mix)
+            production_sound.sync_steps(root,args.pose_model,folder=mix)
+            video_batch.write(root/"takes"/"contacts.json",video_batch.read(mix/"contacts.json"))
+            video_assembly.assemble(root/"takes",root/"edit",audio=mix,lossless=True)
+    elif footage or sync_steps:
+        if sync_steps:
+            from tools import production_sound
+            production_sound.sync_steps(root,args.pose_model)
         video_assembly.assemble(root/"takes", root/"edit", audio=root/"audio" if args.audio else None,
                                 lossless=getattr(args,"quality",None)=="production")
     report = video_batch.read(root/"takes"/"sequence.json")
