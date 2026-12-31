@@ -3,7 +3,7 @@ import sys
 
 
 def main():
-    if sys.argv[1:2] == ["assemble"]:
+    if sys.argv[1:2] in (["assemble"], ["direct"]):
         from importlib.util import find_spec
         if not all(find_spec(name) for name in ("numpy", "PIL")):
             from ltx_ready import PYTHON, isolated_env
@@ -11,6 +11,9 @@ def main():
             if PYTHON.exists() and str(PYTHON) != sys.executable:
                 return subprocess.call([str(PYTHON), "-Es", __file__, *sys.argv[1:]], env=isolated_env())
             raise SystemExit("Use a Python environment with NumPy and Pillow.")
+        if sys.argv[1] == "direct":
+            from tools.story_direct import main as direct
+            return direct(sys.argv[2:])
         from tools.video_assembly import main as assemble
         return assemble(sys.argv[2:])
     from ltx_ready import main as run
