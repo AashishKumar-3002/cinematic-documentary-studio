@@ -302,6 +302,50 @@ uncertain vision reviews and composites do not train this preference.
 Use `--no-history` to bypass both reads and writes. Cache reuse for the
 same shot remains independent.
 
+## Phase 2.9 · From shots to a scene
+
+Try this seven-second example from the repository root with Python 3.11 or 3.12, NumPy, Pillow, FFmpeg and FFprobe. Choose a fresh folder. It renders four procedural clips and runs real review and assembly without a model or network connection.
+
+    python3.12 -m tools.scene_study output/keeper-scene
+
+Watch `output/keeper-scene/edit/master.mp4`. The wide shot cuts to the raised hand. The close-up continues through the release, then cuts back to the lake. The four source lengths are 36, 33, 33 and 67 frames. One shared frame is removed, giving 168 frames at 24 fps. The example is silent. Inspect the plan in `edit.json`, review evidence in `review/` and the edit decisions in `edit/timeline.json`.
+
+### Continue motion or change the angle
+
+A shot with `continue_from` uses the **last decoded frame of the preceding selected shot**. It takes precedence over the command-line fallback. Use it only when both shots share one exposure. Supply an independent opening image for a cut. This example uses a local opening take, a generated continuation and a cut to another camera.
+
+```json
+{
+  "version": 1,
+  "shots": [
+    {"id":"lift", "clip":"lift.mp4", "frames":33, "prompt":"A hand rises."},
+    {"id":"release", "continue_from":"lift", "frames":33, "retries":0,
+     "prompt":"The palm opens and the butterfly lifts off."},
+    {"id":"lake", "image":"lake.png", "frames":49, "prompt":"A wide view of lights over water."}
+  ]
+}
+```
+
+Use the usual sequence environment for generation. On Windows replace `python3.12` with `py -3.12`. Use a new destination after `--assemble` on each export.
+
+    python3.12 video.py sequence plan.json --out output/takes --dry-run
+    python3.12 video.py sequence plan.json --out output/takes --assemble output/cut-01 --max-renders 1 --wait 3600
+
+- `clip` uses the supplied footage itself. `video` still extracts a reference image for generation. Keep clip paths inside the plan directory. Use upright square-pixel MP4, MOV or MKV at 24 fps with even dimensions of at least 32 pixels and an exact frame count of at least two. Generated shots still require 8k+1 frames.
+- A local clip is copied into the review cache and checked once per new selection. It can follow another shot with `continue_from` when it repeats that shot's last frame. It accepts review checks and skips benchmarks, generation, masks and retries.
+- A continuation cannot specify its own opening image, character, draft or reference video. A failed predecessor blocks dependent shots while independent cuts can proceed. Changed upstream video bytes invalidate continuation inputs. The handoff carries appearance from one frame. It cannot preserve exact velocity or guarantee character identity.
+- The sequence must pass before assembly. A retained earlier take after a failed redo still needs review. Check `sequence.json` for flagged shots. Run again with the same takes folder and `--redo SHOT` to regenerate selectively.
+
+### Export a passing sequence again
+
+    python3.12 video.py assemble output/takes --out output/cut-02
+
+This command does no inference. It verifies saved selections, review results and media hashes. Cuts retain every frame. Continuations require matching aspect ratios and discard the shared first frame. The exporter checks the overlap and the first kept frame for a visible jump with a coarse RGB comparison. Inspect the seam at playback speed as well.
+
+The first shot sets the canvas. Different sizes at cuts are scaled to fit with padding. Available source audio is conformed to stereo 48 kHz and trimmed with the picture. Missing tracks leave silence at the correct times. Use `--silent` on the standalone command to discard all audio. The output is a new folder with an H.264 MP4 and a timeline containing zero-based start and exclusive end frames, source hashes and join measurements. The studio's editorial and release approvals remain separate.
+
+Run the focused tests with `python -m unittest test_video_scene`.
+
 ## Offline checks
 
     python -m unittest test_video_strategy test_video_checks test_reference_video test_video_catalog test_ltx_ready test_video_models test_video_registry tools.tests.test_local_video_ai

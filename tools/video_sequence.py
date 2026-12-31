@@ -136,6 +136,8 @@ def main(ready, argv):
         command.add_argument("--vision", choices=("advisory", "required"),
                              help="Compare ordered frames with the prompt using local Ollama")
         command.add_argument("--checks", type=Path, help="JSON review policy with named regions")
+    sequence.add_argument("--assemble", type=Path, metavar="FOLDER",
+                          help="Export passing shots to a fresh folder, retaining available audio")
     runtime_options(sequence)
     args = parser.parse_args(argv)
     if getattr(args, "wait", 0) < 0:
@@ -179,11 +181,17 @@ def main(ready, argv):
                 parser.error("--at requires --video")
             source = ("video", args.video, args.at) if args.video else (
                 ("image", args.image, None) if args.image else None)
-            return run(args.plan, args.out, renderer, ready.ROOT, fallback=source,
+            if args.assemble and not args.dry_run and (args.assemble.exists() or args.assemble.resolve() == args.out.resolve()):
+                raise ValueError("Choose a new, separate folder for --assemble")
+            status = run(args.plan, args.out, renderer, ready.ROOT, fallback=source,
                        redo=args.redo, dry_run=args.dry_run, region=args.region, travel=args.travel,
                        review_only=args.review_only, checks=checks, vision=args.vision, takes=args.takes,
                        motion_regions=args.motion_region, max_renders=args.max_renders,
                        history=not args.no_history)
+            if status == 0 and args.assemble and not args.dry_run:
+                from tools.video_assembly import assemble
+                return assemble(args.out, args.assemble)
+            return status
         if args.style or args.look:
             if not args.prompt:
                 raise ValueError("Style and palette options require a prompt draft")

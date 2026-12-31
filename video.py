@@ -1,5 +1,21 @@
 """Cross-platform local video entry point. ltx_ready.py remains compatible."""
-from ltx_ready import main
+import sys
+
+
+def main():
+    if sys.argv[1:2] == ["assemble"]:
+        from importlib.util import find_spec
+        if not all(find_spec(name) for name in ("numpy", "PIL")):
+            from ltx_ready import PYTHON, isolated_env
+            import subprocess
+            if PYTHON.exists() and str(PYTHON) != sys.executable:
+                return subprocess.call([str(PYTHON), "-Es", __file__, *sys.argv[1:]], env=isolated_env())
+            raise SystemExit("Use a Python environment with NumPy and Pillow.")
+        from tools.video_assembly import main as assemble
+        return assemble(sys.argv[2:])
+    from ltx_ready import main as run
+    return run()
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
