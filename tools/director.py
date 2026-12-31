@@ -141,9 +141,11 @@ def intake(root, args, new_project):
     if (root / ".cache/video-tools/enabled").exists():
         lines.append("For 3D, narration, motion or edit work, read docs/LOCAL_VIDEO.md and run "
                      "python tools/video_local.py status before selecting the renderer.")
+    lines.append("Use docs/LOCAL_CUT.md and studio.py produce for offline shots. Review the hardest shot first.")
     with (folder / "brief.md").open("a", encoding="utf-8") as stream:
         stream.write("\n\n" + "\n".join(lines) + "\n")
     engine.save_manifest(folder / "production.json", {
+        "delivery": {"size": [], "proof": "", "audio": ""},
         "spec": config, "canon": {}, "frames": 0, "shots": []})
     manifest = read(folder / "project.json")
     if studio["workflow"] != "documentary":
@@ -233,7 +235,7 @@ def compile_plan(plan, craft):
                         "enter": s["enter"], "exit": s["exit"], "first_frame": start,
                         "motion": motion, "exclude": s["avoid"], "sound": s["sound"],
                         "edit": s["edit"], "notes": notes, "camera": camera,
-                        **{k: s[k] for k in OPTIONAL if k in s}})
+                        **{k: s[k] for k in (*OPTIONAL, "take") if k in s}})
         a, b = (f"{float(s[k]/fps):.6f}" for k in ("in", "out"))
         writer.writerow([a, b, s["id"], s.get("line"), s.get("voice"), s.get("claims"),
                          " ".join(refs), f"{s['first']} -> {s['last']}", framing, s.get("text"),
@@ -281,7 +283,7 @@ def shots(root, slug, export):
     manifest["director"]["script_version"] = output["script_version"]
     if gates["final-cut"]["state"] not in ("approved", "awaiting-signoff"):
         stage = "direction" if manifest["workflow"] in ("fiction", "campaign", "custom") else "visuals"
-        manifest.update(stage=stage, next_action="Block the hardest shot, review motion and sound, then conform the cut.")
+        manifest.update(stage=stage, next_action=f"Run studio.py produce {slug} plan, render the proof and review it before assembly.")
     engine.save_manifest(path, manifest)
     return {**result, "mode": "export", "files": ["direction.csv", "build/packets.json", "build/review.html"]}
 

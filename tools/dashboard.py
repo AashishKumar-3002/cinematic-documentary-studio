@@ -14,7 +14,7 @@ from tools import director, production_engine, studio_runtime
 
 
 def project_cuts(root, folder, manifest):
-    """Expose only finished media registered in a project and the local animation proof."""
+    """Expose registered outputs, local shot previews and the existing animation proof."""
     choices = {}
     for item in reversed(manifest.get("outputs") or []):
         if not isinstance(item, str) or not item.lower().endswith((".mp4", ".webm")):
@@ -22,6 +22,11 @@ def project_cuts(root, folder, manifest):
         path = (folder / item).resolve()
         if path.is_relative_to(folder) and path.is_file():
             choices[item] = path
+    if "director" in manifest:
+        for path in sorted((folder / "build/local").glob("shot-*.mp4")):
+            if (re.fullmatch(r"shot-[0-9]+[.]mp4", path.name) and path.is_file()
+                    and path.resolve().is_relative_to(folder) and path.with_suffix(".json").is_file()):
+                choices[str(path.relative_to(folder))] = path
     if folder.name == "empty-seat":
         proof = root / ".cache/empty-seat/anime-motion-v4/empty-seat-v4.mp4"
         if proof.resolve().is_relative_to(root.resolve()) and proof.is_file():

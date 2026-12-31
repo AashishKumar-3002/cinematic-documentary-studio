@@ -161,6 +161,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest='command', required=True)
     director.register(subs, FORMATS)
+    subs.add_parser('engines', help='Check offline render routes and dependencies')
+    produce = subs.add_parser('produce', help='Plan, render, review and assemble local shots')
+    produce.add_argument('slug')
+    produce.add_argument('action', choices=('plan', 'render', 'batch', 'review', 'assemble'))
+    produce.add_argument('--shot')
+    produce.add_argument('--note')
     dashboard = subs.add_parser('dashboard', help='Run the local studio dashboard')
     dashboard.add_argument('--port', type=int, default=8765)
     ls = subs.add_parser('list', help='List skill packs and content workflows')
@@ -195,7 +201,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         data = catalog()
-        if args.command == 'dashboard':
+        if args.command in ('engines', 'produce'):
+            from tools import local_cut
+            result = local_cut.capabilities(ROOT) if args.command == 'engines' else local_cut.execute(
+                ROOT, args.slug, args.action, args.shot, args.note)
+            print(json.dumps(result, indent=2))
+        elif args.command == 'dashboard':
             from tools.dashboard import serve
             serve(ROOT, args.port, new_project)
         elif args.command == 'bible':

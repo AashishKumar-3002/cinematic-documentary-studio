@@ -7,7 +7,7 @@ import shutil
 import tempfile
 import unittest
 
-from tools import director, production_engine as engine, studio_hub as hub
+from tools import local_cut, director, production_engine as engine, studio_hub as hub
 
 
 class DirectorTests(unittest.TestCase):
@@ -105,10 +105,11 @@ class DirectorTests(unittest.TestCase):
         self.assertTrue((self.folder / "build/review.html").is_file())
         cut = self.folder / "cut.test"
         cut.write_text("fixture")
-        engine.record_gate(self.root, "test", "final-cut", "submit", "v1", [cut.name], "")
+        with self.assertRaisesRegex(ValueError, "delivery"):
+            engine.record_gate(self.root, "test", "final-cut", "submit", "v1", [cut.name], "")
         self.plan["shots"][0]["sound"] = "Updated rain"
         engine.save_manifest(self.folder / "production.json", self.plan)
-        self.assertEqual(hub.status(self.root, "test")["editorial_gates"]["final-cut"]["state"], "stale")
+
         with self.assertRaisesRegex(ValueError, "export"):
             engine.record_gate(self.root, "test", "final-cut", "submit", "v2", [cut.name], "")
         director.shots(self.root, "test", True)
@@ -125,3 +126,97 @@ class DirectorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "manual edits"):
             director.shots(self.root, "test", True)
         self.assertEqual(path.read_text(), "My manual changes")
+
+    def setup_local(self):
+        self.create()
+        self.approve()
+        self.plan["delivery"] = {"size": [90, 160], "audio": "silent", "proof": "H02"}
+        for shot in self.plan["shots"]:
+            shot["take"] = {"route": "still", "need": "hold", "src": "a.png"}
+        self.plan["shots"][1]["take"] = {"route": "frames", "need": "motion",
+                                         "frames": ["a.png", "b.png"] * 18}
+
+    def export(self):
+        engine.save_manifest(self.folder / "production.json", self.plan)
+        director.shots(self.root, "test", True)
+
+    def produce(self, *args):
+        return local_cut.execute(self.root, "test", *args)
+
+    def test_incompatible_route_and_invalid_source(self):
+        self.setup_local()
+        self.plan["shots"][0]["take"]["need"] = "performance"
+        self.export()
+        with self.assertRaisesRegex(ValueError, "cannot deliver"):
+            self.produce("plan")
+        self.plan["shots"][0]["take"].update(need="hold", src="../outside.png")
+        self.export()
+        with self.assertRaisesRegex(ValueError, "relative project"):
+            self.produce("plan")
+
+    def media(self):
+        if not local_cut.capabilities()["routes"]["layers"]["available"]:
+            self.skipTest("Needs FFmpeg, FFprobe and Pillow")
+        from PIL import Image
+        for name, color in (("a", "red"), ("b", "blue"), ("part", "white")):
+            Image.new("RGB", (24, 24) if name == "part" else (90, 160), color).save(self.folder / (name + ".png"))
+
+    def test_local_cut(self):
+        self.setup_local()
+        self.media()
+        self.plan["spec"]["fps"] = "24000/1001"
+        self.export()
+        with self.assertRaisesRegex(ValueError, "Render H02"):
+            self.produce("render", "H01")
+        result = self.produce("render", "H02")
+        self.assertTrue((self.folder / result["cue_strip"]).is_file())
+        with self.assertRaisesRegex(ValueError, "Review H02"):
+            self.produce("render", "H01")
+        self.produce("review", "H02", "Color changes on cue.")
+        self.assertEqual(self.produce("batch")["reused"], 1)
+        self.assertEqual(self.produce("batch")["reused"], 3)
+        for key in ("H01", "H03"):
+            self.produce("review", key, "Intentional red hold.")
+        self.produce("assemble")
+        engine.record_gate(self.root, "test", "final-cut", "submit", "v1", [local_cut.MASTER], "")
+        from tools.dashboard import project_cuts
+        cuts = project_cuts(self.root, self.folder, director.read(self.folder / "project.json"))
+        self.assertEqual(len(cuts), 4)
+        self.assertEqual(next(iter(cuts.values())).name, "master.mp4")
+
+        def state():
+            return hub.status(self.root, "test")["editorial_gates"]["final-cut"]["state"]
+        self.assertEqual(state(), "awaiting-signoff")
+        (self.folder / "a.png").write_bytes(b"replaced")
+        self.assertEqual(state(), "stale")
+        with self.assertRaisesRegex(ValueError, "Stale take"):
+            self.produce("assemble")
+
+    def test_layer_clip_audio_and_freeze(self):
+        import wave
+        self.setup_local()
+        self.media()
+        with wave.open(str(self.folder / "mix.wav"), "wb") as mix:
+            mix.setparams((1, 2, 48000, 0, "NONE", "NONE"))
+            mix.writeframes(bytes(48000 * 2 * 8))
+        self.plan["delivery"]["audio"] = "mix.wav"
+        self.plan["shots"][1]["take"] = {"route": "layers", "need": "performance", "layers": [
+            {"src": "a.png", "keys": [[0, 45, 80, 0]]},
+            {"src": "part.png", "keys": [[0, 15, 80, 0], [35, 75, 80, 90]]}]}
+        self.plan["shots"][0]["take"] = {"route": "clip", "need": "motion", "src": "source.mp4"}
+        self.export()
+        path = self.produce("render", "H02")["file"]
+        self.produce("review", "H02", "Part crosses center.")
+        local_cut.run("ffmpeg", "-stream_loop", "1", "-i", self.folder / path,
+                      "-c", "copy", self.folder / "source.mp4")
+        for key in ("H01", "H03"):
+            self.produce("render", key)
+            self.produce("review", key, "Timing checked.")
+        self.produce("assemble")
+        (self.folder / local_cut.MASTER).write_bytes(b"wrong cut")
+        with self.assertRaisesRegex(ValueError, "Conform changed"):
+            engine.record_gate(self.root, "test", "final-cut", "submit", "v1", [local_cut.MASTER], "")
+        self.plan["shots"][1]["take"]["layers"][1]["keys"].pop()
+        self.export()
+        with self.assertRaisesRegex(ValueError, "No visible change"):
+            self.produce("render", "H02")
