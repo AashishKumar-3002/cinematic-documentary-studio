@@ -57,6 +57,7 @@ python -m studio_backend.benchmark --out output/backend-baseline
 ```
 
 The benchmark imports two synthetic moving clips, creates a storyboard, runs the film pipeline, mixes test audio and evaluates the result. It writes `master.mp4`, `visual-review.json` and `benchmark.json` alongside an isolated project store. Use a new output directory for subsequent runs.
+See [Production continuity and independent sound](docs/PRODUCTION_CONTINUITY.md) for brief planning, review and remixes.
 
 This checks that the production stages are connected and can create actual media. It does not generate a film-quality scene or measure artistic quality. See [backend production setup](docs/BACKEND_PRODUCTION.md).
 
