@@ -234,7 +234,7 @@ def validate(folder, project):
         if not (
             0 <= s["start"] < s["end"] <= s["frames"]
             and 0 <= s["gain"] <= 200
-            and 0 <= s["fade"] <= 48
+            and 0 <= s["fade"] <= s["frames"]
         ):
             raise ValueError("Invalid trim, volume or fade")
     return project
@@ -314,6 +314,7 @@ class Room:
                         base, "scenes", key, recipe, "project/finish/master.mp4"
                     )
                     s = clip(folder, src, row["title"])
+                    s["fade"] = row["edit"].get("dissolve", 0)
                     s["start"] = row["edit"]["trim_in"]
                     s["end"] -= row["edit"]["trim_out"]
                     rows.append(s)
@@ -322,6 +323,14 @@ class Room:
                 return {"file": render(folder, validate(folder, body)["scenes"])}
             if op == "generate":
                 prompt = body["prompt"].strip()
+                if body["studio"] not in (
+                    "anime",
+                    "cinema",
+                    "documentary",
+                    "animation",
+                    "drama",
+                ):
+                    raise ValueError("Unknown production style")
                 if not prompt:
                     raise ValueError("Enter a scene direction")
                 dest = folder / uid()
@@ -330,7 +339,7 @@ class Room:
                     self.root / "video.py",
                     "produce",
                     "--studio",
-                    "cinema",
+                    body["studio"],
                     "--prompt",
                     prompt,
                     "--max-renders",
