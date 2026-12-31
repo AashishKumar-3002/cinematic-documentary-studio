@@ -1,5 +1,7 @@
 # Universal Video Generation Bible
 
+See [Local cinema](CINEMA.md) for photographic planning, reusable sets, layered footage, grading and review.
+
 Start in chat with a chapter, a rough prompt, a script or a reference. The agent reads the material, recommends a direction, explains the choices in ordinary language and connects the production skills. Try “A woman answers her dead father's intercom call. I want a short animated drama. Stay with her and keep the visitor unseen. Choose the look.” A useful follow-up would be whether the caller sounds familiar or slightly wrong. Lens choice can stay with the director.
 
 ## Ways in

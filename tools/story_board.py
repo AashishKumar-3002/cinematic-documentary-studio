@@ -43,7 +43,7 @@ def sheet(board, folder, title, *, review=None):
         link = "Continue" if row["follow"] else ("Open" if i==1 else "Cut")
         previous = "<p>Earlier beat · "+escape(row["previous"])+"</p>" if row["previous"] else ""
         world = row.get("world", {})
-        detail = ""
+        detail = "<p>"+escape(row["photography"])+"</p>" if "photography" in row else ""
         if world:
             if "match_from" in world:
                 link = "Match " + escape(world["match_from"])

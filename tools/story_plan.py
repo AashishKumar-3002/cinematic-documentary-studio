@@ -143,7 +143,7 @@ def sequence(board):
             context = ("Keep the subject and setting from this earlier beat without repeating the action: "
                        + row["previous"])
         prompt = " ".join(p for p in (context, row["size"].replace("-", " ").capitalize()+" shot.",
-                                      row["action"]) if p)
+                                      row["action"], row.get("photography") if "clip" not in row else "") if p)
         shot = dict(id=row["id"], prompt=prompt, frames=row["frames"], seed=row["seed"],
                     camera=row["camera"], style=board["style"], retries=0)
         if row["follow"]:

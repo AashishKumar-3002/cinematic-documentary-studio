@@ -21,6 +21,7 @@ def arguments(argv):
     p.add_argument("--out",type=Path,required=True,help="New folder for plan, storyboard and takes")
     p.add_argument("--studio",help="Recipe ID from studio.py bible")
     p.add_argument("--style",choices=sorted(video_direction.styles()))
+    p.add_argument("--cinema", action="store_true",help="Add photographic guidance to the board and prompts")
     p.add_argument("--audio",type=Path,help="Local dialogue, voices, music and effects JSON")
     p.add_argument("--world",type=Path,help="Local cast, locations, props and feature references")
     p.add_argument("--context",default="",help="Shared cast, geography or design details")
@@ -92,6 +93,9 @@ def prepare(args):
         if args.audio:
             from tools import video_score
             video_score.prepare(args.audio, folder/"audio", board, fixed=args.frames is not None)
+        if args.cinema:
+            from tools import cine_direction
+            cine_direction.direct(board)
         plan = story_plan.sequence(board)
         if args.audio:
             video_score.direct_motion(board, plan)

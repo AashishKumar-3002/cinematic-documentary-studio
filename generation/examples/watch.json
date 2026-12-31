@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "shots": [
+    {"set": "watch", "beat": "detail", "macro": true, "look": "jewel"},
+    {"set": "watch", "beat": "reveal", "offset": 48, "look": "jewel"}
+  ]
+}

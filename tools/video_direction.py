@@ -33,6 +33,9 @@ def colour_error(profile, rgb):
 
 
 CAMERAS = {
+    "orbit": "Arc around the subject, keeping it centred as the background shifts in perspective.",
+    "crane": "Rise smoothly on a crane and tilt down to retain the subject.",
+    "handheld": "Restrained handheld breathing and small weight shifts. Keep the horizon steady.",
     "locked": "Fixed tripod shot. Keep the background, viewpoint and framing stationary.",
     "pan-left": "The camera pans smoothly to the left at a constant rate.",
     "pan-right": "The camera pans smoothly to the right at a constant rate.",
