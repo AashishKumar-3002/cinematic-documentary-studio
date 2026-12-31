@@ -204,6 +204,8 @@ class RunDraft(Contract):
     bits: Literal[4, 8, 16] | None = None
     timeout_seconds: Annotated[int, Field(ge=15, le=86400)] = 3600
     policy: Literal["manual", "technical-preview", "local-vision"] = "manual"
+    sound: SoundOptions | None = None
+    tracks: list[InputRef] = Field(default_factory=list, max_length=16)
     footage: list[InputRef] = Field(default_factory=list, max_length=64)
 
 
