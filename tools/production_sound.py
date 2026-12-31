@@ -101,13 +101,13 @@ def review(movie,rows,audio,events,report):
             events["quiet_audio_"+row["id"]] = dict(first_frame=row["start"],count=1)
 
 
-def sync_steps(root, model_path):
+def sync_steps(root, model_path, *, folder=None):
     """Only automatic footsteps can move. Authored scores never go through here."""
     from tools import video_assembly, video_batch, video_mix, production_motion, pose_capture
     from tools.cine_composite import reader
 
     rows = video_assembly.inputs((root/"takes").resolve())
-    folder = (root/"audio").absolute()
+    folder = (folder or root/"audio").absolute()
     score = video_mix.inspect(folder,rows)
     tracks = video_batch.read(root/"auto-audio.json")["tracks"]
     timing = {}

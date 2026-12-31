@@ -156,6 +156,8 @@ def main(ready, argv):
     sequence.add_argument("--no-history", action="store_true",
                           help="Do not read or save successful settings across shots")
     sequence.add_argument("--max-renders", type=int, help="Limit new takes per shot in this invocation")
+    sequence.add_argument("--persist-limit", action="store_true",
+                          help="Count previous attempts toward the per-shot render limit on resume")
     sequence.add_argument("--takes", type=int, help="Target passing takes per shot, default 1")
     sequence.add_argument("--redo", action="append", default=[], metavar="SHOT")
     sequence.add_argument("--review-only", action="store_true",
@@ -205,6 +207,7 @@ def main(ready, argv):
                             review_only=getattr(args, "review_only", False))
         if args.command == "sequence":
             from tools.video_batch import run
+            renderer.persist_limit = args.persist_limit
             os.environ["STUDIO_BENCHMARK_EVIDENCE"] = "1"
             if args.review_only and (args.redo or args.dry_run):
                 parser.error("--review-only cannot be combined with --redo or --dry-run")

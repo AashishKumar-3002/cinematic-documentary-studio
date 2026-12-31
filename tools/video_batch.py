@@ -498,7 +498,13 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
     if learn and not attempts:
         initial_plan = feedback(out, key, shot, pin) or initial_plan
     if max_renders is not None:
-        budget = min(budget, max_renders)
+        remaining = max_renders
+        if getattr(renderer, "persist_limit", False) is True:
+            # Attempt directories with work are charged even if a worker died before review.
+            # A deferred memory probe creates no work folder and consumes no render.
+            remaining -= sum(1 for work in cache.parent.glob("*/attempt-*-*/work")
+                             if work.is_dir() and not linked(work))
+        budget = min(budget, max(0,remaining))
     for index in range(number, number+budget):
         if review_only or uncertain or len(eligible) >= shot.takes:
             break
@@ -546,6 +552,8 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
     if previous and not redo:
         # Keep the media and old selection evidence. Never reuse a failed recheck.
         os.replace(cache / "selected.json", cache / "superseded.json")
+    if not attempts and getattr(renderer, "persist_limit", False) is True:
+        return dict(status="blocked", reason="render_limit", attempts=[])
     return dict(status="rejected", attempts=attempts, best_rejected=candidate)
 
 
@@ -619,6 +627,8 @@ def run(plan, out, renderer, root, *, fallback=None, redo=(), dry_run=False, reg
             write(index, report)
             if "video" in result:
                 print(name, result["status"], out / result["video"], flush=True)
+            elif result.get("reason") == "render_limit":
+                print(name, "render limit reached with no usable take", flush=True)
             else:
                 print(name, "needs review", out / result["attempts"][-1]["review"], flush=True)
     except Exception as exc:

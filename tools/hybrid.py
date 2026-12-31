@@ -124,7 +124,7 @@ def record_takes(root,rows):
         row["vision"] = review.get("vision")
 
 
-def produce(args,root,board,plan,report):
+def produce(args,root,board,plan,report,*,stage_only=False):
     import ltx_ready
     inventory = shot_engines.registry(story_plan.ROOT)
     size = len(plan["shots"])
@@ -212,25 +212,41 @@ def produce(args,root,board,plan,report):
     materialize(root,plan,rows,{**scenes,**guides},inventory,args)
     report["status"] = "rendering"
     video_batch.write(root/"hybrid.json",report)
+    if stage_only:
+        return 0
     status = story_direct.render(args,root,board,plan)
-    record_takes(root,rows)
+    record_render(args,root,report)
+    if status:
+        report["status"] = "needs_review" if status==2 else "interrupted"
+        return status
+    return finish(args,root,plan,report,overlays)
+
+
+def record_render(args,root,report):
+    record_takes(root,report["shots"])
     if args.auto_sound:
-        timing = root/"audio"/"contacts.json"
+        timing = root/("takes" if getattr(args,"job_limits",False) else "audio")/"contacts.json"
         planned = {}
         for track in report["planned_tracks"]:
             if track["effect"]=="footstep":
                 cue = planned.setdefault(track["shot"],dict(method="planned",frames=[]))
                 cue["frames"].append(track["at"])
         report["footstep_timing"] = video_batch.read(timing) if timing.exists() else planned
-    if status:
-        report["status"] = "needs_review" if status==2 else "interrupted"
-        return status
+
+
+def finish(args,root,plan,report,overlays):
+    overlay_hashes = {int(n):sha for n,sha in report["overlays"].items()}
     args.edit,args.out = root/"edit", root/"finish"
     args.references = {n:local_cut.inside(root,shot["image"]) for n,shot in enumerate(plan["shots"],1)
                        if shot.get("image") and n not in overlays}
     check(all(digest(overlays[n])==sha for n,sha in overlay_hashes.items()),"Overlay changed since planning")
     status = cine_edit.export(args,overlays=overlays)
-    final = video_batch.read(args.out/"cinema.json")
+    record_finish(root,report)
+    return status
+
+
+def record_finish(root,report):
+    final = video_batch.read(root/"finish"/"cinema.json")
     report.update(status=final["status"],output="finish/master.mp4",sha256=final["sha256"],
                   creative_review="pending",events=final["events"],source_size=final["source_size"],
                   output_size=final["size"],scaling=final["scaling"],sound=final.get("sound"),
@@ -239,7 +255,6 @@ def produce(args,root,board,plan,report):
     print("Delivery",final["source_size"],"->",final["size"],final["scaling"],flush=True)
     if final["events"]:
         print("Inspect",", ".join(final["events"]),flush=True)
-    return status
 
 
 def video_available(root):

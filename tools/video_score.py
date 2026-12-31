@@ -97,7 +97,15 @@ def dialogue(spec, root, folder, board, fixed):
     return result, stems
 
 
-def prepare(path, folder, board, *, fixed=False):
+def narration(board, texts, voice_name):
+    """Only the requested text goes to speech. An offscreen voice has no lead actor."""
+    voice = {"name":voice_name} if voice_name else {}
+    lines = [dict(shot=row["id"],speaker="narrator",text=text)
+             for row,text in zip(board["shots"],texts,strict=True) if text!="-"]
+    return dict(version=1,lead=None,voices={"narrator":voice},lines=lines,source_db=-8,sync="estimated")
+
+
+def prepare(path, folder, board, *, fixed=False, auto_effects=False):
     from tools import video_mix
     spec = json.loads(path.read_text(encoding="utf-8-sig"))
     fields(spec,"version voices lead sync lines tracks source_db duck_db cast voice_lock")
@@ -111,6 +119,11 @@ def prepare(path, folder, board, *, fixed=False):
     root = path.resolve().parent
     lines, stems = dialogue(spec, root, folder, board, fixed)
     rows = {r["id"]:r for r in board["shots"]}
+    if auto_effects:
+        # A spoken line can lengthen a generated shot. Place effects on the final timeline.
+        from tools import production_sound
+        spec["tracks"] = production_sound.direction(board)["tracks"]
+        batch.write(path,spec)
     tracks = spec.get("tracks", [])
     check(isinstance(tracks,list), "Use an array of audio tracks")
     for i, track in enumerate(tracks):
