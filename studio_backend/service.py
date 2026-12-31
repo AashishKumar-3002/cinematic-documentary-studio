@@ -64,7 +64,8 @@ class Studio:
         saved = None if os.getenv("STUDIO_VIDEO_CATALOG") else video_catalog.snapshot()
         summary = {"provider":"huggingface", "refreshed_at":saved["refreshed_at"],
                    "indexed":len(saved["index"]), "candidates":len(saved["models"])} if saved else None
-        return {"role": role, "models": sorted(rows, key=lambda m: -m["priority"]), "index":summary,
+        from .workflows import inventory
+        return {"role": role, "workflows": inventory(role), "models": sorted(rows, key=lambda m: -m["priority"]), "index":summary,
                 "note": "Offline lock plus locally discovered candidates. Not hardware or quality proof; generation uses a local benchmark pin. Refresh with video.py catalog --online."}
 
     def model_status(self, role, bits=None):

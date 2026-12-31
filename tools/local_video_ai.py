@@ -226,7 +226,7 @@ def load_model(take, info, low_memory, small=False):
         from accelerate import cpu_offload
         cpu_offload(pipe.vae, execution_device=torch.device("cuda:0"), offload_buffers=True)
     elif device == "cuda":
-        if low_memory or compact:
+        if low_memory or compact or take.get("generation_quality") == "production":
             pipe.enable_sequential_cpu_offload()
         else:
             pipe.enable_model_cpu_offload()
@@ -366,10 +366,13 @@ def generate(folder, take, work, size, count, fps):
     model = video_catalog.entry(info["name"])
     if take.get("generation_quality") == "production":
         from tools import neural_quality
-        check(backend == "wan" and neural_quality.modern_wan(model)
-              and list(size) == neural_quality.WAN_PRODUCTION_SIZE,
-              "Direct production profile requires the admitted modern Wan geometry.")
-        neural_quality.guard(model, take["device"], count)
+        from tools import ltx_pin
+        system = ltx_pin.runtime()
+        profile = neural_quality.production_profile(model, system, count)
+        check(backend == model["adapter"] and take["device"] == system["device"]
+              and list(size) == profile["size"], "Production profile mismatch")
+        if neural_quality.modern_wan(model):
+            neural_quality.guard(model, take["device"], count)
     if "guidance_scale" in take:
         check(backend == "wan", "Guidance scale override is supported only by Wan.")
     role = take.get("role", video_catalog.DEFAULT_ROLE)

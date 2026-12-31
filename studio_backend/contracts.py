@@ -37,6 +37,8 @@ class InputRef(Contract):
 
 
 class GenerationOptions(Contract):
+    workflow: Slug | None = None
+    retry_vision: Literal["off", "optional", "required"] = "off"
     quality: Literal["preview", "production"] = "preview"
     negative_prompt: Annotated[str, Field(max_length=2000)] | None = None
     steps: Annotated[int, Field(ge=20, le=80)] | None = None

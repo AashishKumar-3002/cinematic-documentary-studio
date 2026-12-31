@@ -283,7 +283,7 @@ profile generates at 1280x704, 50 denoising steps and CFG 5, with a default
 negative prompt for blur, geometry and instability. These settings follow the
 [Wan TI2V-5B Diffusers model card](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B-Diffusers).
 They do not prove every model in the family fits a 24 GiB GPU or looks good.
-The profile checks both total and free memory, with a 22 GiB free-VRAM floor
+The profile checks both total and free memory, with an estimated 21.5 GiB free-VRAM floor (or the higher recipe minimum)
 and extra host headroom. Production geometry never overwrites the compatibility
 pin. The existing preview and hybrid generation paths remain available.
 
