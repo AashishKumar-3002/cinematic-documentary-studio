@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+import os
 
 import ltx_ready as ready
 
@@ -228,6 +229,32 @@ class PinTests(unittest.TestCase):
             explicit = dict(model="other")
             self.assertIs(self.api.resolve(self.root, explicit)[0], explicit)
 
+    def test_default_readiness_checks_actual_pin_fingerprint(self):
+        from tools import local_video_ai
+        path = self.api.pin_path(self.root, self.system)
+        base = dict(model="compact-095", render_ready=True, render_blockers=[], waiting_for_memory=False)
+        old = path.read_bytes()
+        with patch.object(self.api, "runtime", return_value=self.system), \
+                patch.object(local_video_ai, "model_root", return_value=self.root), \
+                patch.object(local_video_ai, "metadata", return_value={"sha256":"abc"}) as inspect:
+            row = dict(base)
+            ready.check_pin(row, path, "cinematic", 0)
+            self.assertTrue(row["pin_valid"] and row["render_ready"])
+            self.assertTrue(row["benchmark_ready"])
+            inspect.assert_called_once_with("compact-095", True)
+            inspect.return_value = {"sha256":"changed"}
+            row = dict(base)
+            ready.check_pin(row, path, "cinematic", 0)
+            self.assertTrue(row["benchmark_ready"])
+            self.assertFalse(row["pin_valid"] or row["render_ready"])
+            self.assertIn("fingerprint changed", row["pin_blockers"][0])
+            self.assertEqual(path.read_bytes(), old)
+            path.unlink()
+            row = dict(base)
+            ready.check_pin(row, path, "cinematic", 0)
+            self.assertFalse(row["render_ready"])
+            self.assertIn("No local LTX default", row["pin_blockers"][0])
+
     def test_mac_shortfall(self):
         self.assertIn("4768 MiB more", ready.blockers("mps",3432)[0])
 
@@ -303,6 +330,51 @@ class CapacityTest(unittest.TestCase):
             bench.assert_not_called()
             install.assert_not_called()
 
+    def test_worker_waits_after_launch_race(self):
+        fit = self.resources.capacity(self.busy, 15360)
+        before = self.resources.readiness("mps", self.busy, fit, 7168)
+        after = self.resources.readiness("mps", self.idle, fit, 7168)
+        with patch.dict(os.environ, {self.resources.WAIT_DEADLINE:"100"}), \
+                patch.object(self.resources.time, "monotonic", return_value=10), \
+                patch.object(self.resources.time, "sleep") as sleep, \
+                patch.object(self.resources, "snapshot", side_effect=[self.busy, self.idle]) as snapshot:
+            got = self.resources.wait_for_memory(lambda: self.resources.readiness(
+                "mps", self.resources.snapshot("mps"), fit, 7168))
+            self.assertEqual(got, after)
+            self.assertEqual(snapshot.call_count, 2)
+            sleep.assert_called_once_with(10)
+        with patch.dict(os.environ, {self.resources.WAIT_DEADLINE:"100"}), \
+                patch.object(self.resources.time, "monotonic", return_value=101), \
+                patch.object(self.resources.time, "sleep") as sleep:
+            with self.assertRaises(self.resources.MemoryDeferred):
+                self.resources.wait_for_memory(lambda: before)
+            sleep.assert_not_called()
+        with patch.dict(os.environ, {self.resources.WAIT_DEADLINE:"100"}), \
+                patch.object(self.resources.time, "monotonic", return_value=1), \
+                patch.object(self.resources.time, "sleep") as sleep:
+            with self.assertRaisesRegex(ValueError, "total RAM"):
+                self.resources.wait_for_memory(lambda: dict(hardware_blockers=["Need total RAM"],
+                                                            memory_blockers=[]))
+            sleep.assert_not_called()
+
+    def test_deadline_inherited_and_restored(self):
+        import subprocess
+        name = self.resources.WAIT_DEADLINE
+        with patch.dict(os.environ, {name:"42"}):
+            with self.resources.memory_deadline(123):
+                child = subprocess.check_output([sys.executable, "-c",
+                    f"import os; print(os.environ[{name!r}])"], text=True)
+                self.assertEqual(child.strip(), "123")
+            self.assertEqual(os.environ[name], "42")
+            with self.resources.memory_deadline(None):
+                self.assertNotIn(name, os.environ)
+            self.assertEqual(os.environ[name], "42")
+
+    def test_native_snapshot_does_not_import_torch(self):
+        with patch.dict(sys.modules, torch=None):
+            for device in ("mps", "cpu"):
+                self.assertGreater(self.resources.snapshot(device)["ram_mib"], 0)
+
     def test_worker_rechecks_pressure(self):
         with patch.object(self.resources, "snapshot", return_value=self.busy):
             with self.assertRaises(ready.MemoryDeferred):
@@ -313,6 +385,7 @@ class CapacityTest(unittest.TestCase):
         busy = dict(model="compact-095", device="mps", waiting_for_memory=True, blockers=["pressure"])
         idle = dict(model="compact-095", device="mps", render_ready=True, blockers=[], preview_size=[320,192])
         def render(row, folder):
+            self.assertEqual(os.environ[self.resources.WAIT_DEADLINE], "20")
             row.update(seconds=10, sampled_parent_peak_mib=4000)
             (folder / "render").mkdir()
             (folder / "render/generation.json").write_text(json.dumps(

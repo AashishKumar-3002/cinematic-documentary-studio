@@ -50,6 +50,7 @@ class Render(Contract):
     bits: Literal[4, 8, 16] | None = None
     seed: Annotated[int, Field(ge=0, lt=2**31)] = 42
     timeout_seconds: Annotated[int, Field(ge=15, le=86400)] = 3600
+    memory_wait_seconds: Annotated[int, Field(ge=0, le=86400)] | None = None
     # Optional frame ranges for each composition input, converted to 24 fps.
     trims: list[list[int]] = Field(default_factory=list, max_length=64)
     production: ProductionOptions | None = None

@@ -123,7 +123,9 @@ def measured_size(renderer, pin, live):
             return pin["size"]
         raise ValueError("Required face detail needs an eligible larger size. Use --native benchmark.")
     for size in sizes:
-        probe = renderer.ready.execution_probe(pin["model"], "benchmark", False, renderer.deadline())
+        from tools.ltx_resources import MemoryDeferred, memory_deadline
+        deadline = renderer.deadline()
+        probe = renderer.ready.execution_probe(pin["model"], "benchmark", False, deadline)
         renderer.ready.require_ready(probe)
         if size not in candidates(pin,frames,probe):
             continue
@@ -131,7 +133,10 @@ def measured_size(renderer, pin, live):
         report = dict(probe,model=pin["model"],role="image-to-video",bits=pin["bits"],preview_size=size)
         print("Benchmarking production size",size,flush=True)
         try:
-            renderer.ready.benchmark(report,trial)
+            with memory_deadline(deadline):
+                renderer.ready.benchmark(report,trial)
+        except MemoryDeferred:
+            raise
         except ValueError as error:
             batch.write(trial/"report.json",dict(report,error=str(error)))
             print("Rejected",size,error,flush=True)

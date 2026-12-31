@@ -9,7 +9,7 @@ import tempfile
 import time
 
 from tools import ltx_pin, local_video_ai, video_catalog, video_keyframes, video_reference
-from tools.ltx_resources import MemoryDeferred
+from tools.ltx_resources import MemoryDeferred, memory_deadline
 
 
 class Renderer:
@@ -80,8 +80,8 @@ class Renderer:
         if self.review_only:
             raise ValueError("Review only cannot generate a missing draft or shot")
         pin = self.pin(role)
-        row = self.ready.execution_probe(pin["model"], "generate", pin["size"] == [256,160],
-                                         self.deadline())
+        deadline = self.deadline()
+        row = self.ready.execution_probe(pin["model"], "generate", pin["size"] == [256,160], deadline)
         self.ready.require_ready(row)
         folder.mkdir(parents=True, exist_ok=False)
         take = dict(route="ltx", role=role, prompt=prompt, seed=seed, bits=pin["bits"])
@@ -99,7 +99,8 @@ class Renderer:
         job = folder / "job.json"
         job.write_text(json.dumps(dict(size=pin["size"], fps="24", frames=frames or pin["frames"],
                                        take=take), indent=2), encoding="utf8")
-        result = local_video_ai.standalone(job, folder / "render")
+        with memory_deadline(deadline):
+            result = local_video_ai.standalone(job, folder / "render")
         return Path(result["video"])
 
 

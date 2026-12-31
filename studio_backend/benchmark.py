@@ -39,6 +39,7 @@ def main(argv=None):
     p.add_argument("--frames", type=int, default=49)
     p.add_argument("--vision", choices=["off","optional","required"], default="off")
     p.add_argument("--timeout", type=int, default=3600)
+    p.add_argument("--memory-wait", type=int, help="Seconds to wait for memory (default: up to 600, bounded by job timeout)")
     args = p.parse_args(argv)
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
@@ -54,7 +55,8 @@ def main(argv=None):
                 image = s.import_asset("benchmark","reference",args.image)
                 references = [StepInput(take=image["id"])]
             op = Render(capability="video.animate" if references else "video.generate",slot="master",
-                        prompt=args.prompt,role=args.role,bits=args.bits,frames=args.frames,timeout_seconds=args.timeout)
+                        prompt=args.prompt,role=args.role,bits=args.bits,frames=args.frames,timeout_seconds=args.timeout,
+                        memory_wait_seconds=args.memory_wait)
             steps = [ProductionStep(id="generate",operation=op,sources=references)]
         else:
             footage = []
@@ -97,6 +99,8 @@ def main(argv=None):
             shutil.copyfile(s.store.blobs/report["blob"],out/"visual-review.json")
             summary["review"] = json.loads((out/"visual-review.json").read_text(encoding="utf8"))
         summary["status"] = "technical_pass" if row["state"]=="completed_draft" else "needs_review" if row["state"]=="waiting_review" else "blocked"
+        if summary["status"] == "blocked":
+            summary["error"] = next((r["error"] for r in reversed(row["steps"]) if r.get("error")), None)
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
         summary.update(status="failed",error=str(exc))
     finally:
@@ -104,7 +108,8 @@ def main(argv=None):
         save(out/"benchmark.json",summary)
         print(json.dumps({"status":summary["status"],"report":str(out/"benchmark.json"),
                           "video":str(out/"master.mp4") if (out/"master.mp4").is_file() else None,
-                          "seconds":summary["seconds"]},indent=2))
+                          "seconds":summary["seconds"],
+                          **({"error":summary["error"]} if summary.get("error") else {})},indent=2))
     return 0 if summary["status"]=="technical_pass" else 2
 
 

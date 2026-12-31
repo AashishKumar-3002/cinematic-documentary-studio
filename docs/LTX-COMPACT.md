@@ -180,10 +180,24 @@ The lock includes these additional sources and terms:
 - LTX can retry one motion or non-finite failure. Check trial-N, trial-N/retry,
   local.log and rejected.mp4 for details. A numerical failure before encoding
   may have no clip. Local logs can contain paths and prompts.
-- --wait SECONDS polls live memory every ten seconds before a worker starts.
-  Leave the terminal running. Deferred work exits with status 75 on timeout.
-  A later memory warning during loading can also defer a trial. Check
-  hardware_compatible, waiting_for_memory and render_ready independently.
+- `--wait SECONDS` shares one monotonic deadline between preflight and model
+  loading/worker admission. A memory warning after launch keeps polling
+  without restarting inference or downloading weights. Deferred work exits
+  with status 75 if memory remains busy. Permanent incompatibility and other
+  failures are not retried. Benchmark records separate worker wait and wall
+  times from elapsed execution time. Native MLX still uses its low-RAM path;
+  the measured headroom floors and requested quality are not relaxed.
+- `video.py check` verifies the actual saved role/precision pin against the
+  complete model content and runtime launcher; it does not download, mutate
+  pins or benchmark. `benchmark_ready` describes an installed candidate,
+  whereas `render_ready` requires a verifiable matching pin and live headroom.
+  Full fingerprint verification can take time for large models.
+- New managed MLX pins ignore only the Python entrypoint's checkout-dependent
+  interpreter path, retaining the launcher code and locked runtime revision.
+  Existing pins still work if the original byte fingerprint matches; if one
+  differs, rebenchmark the installed bundle once with
+  `video.py benchmark --role ROLE --model MODEL --pin --wait 3600`.
+  A mismatch is never silently accepted or repaired by downloading weights.
 - The cache defaults to ~/.studio/ltx. Set STUDIO_LTX_ROOT for another location.
   STUDIO_MODEL_DIRS optionally adds explicit model directories, separated by the
   OS path separator. Installation checks the resolved revision, file sizes, Hub

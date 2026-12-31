@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -31,6 +32,30 @@ class CoreTests(unittest.TestCase):
         p = self.path / name
         p.write_bytes(content)
         return self.s.store.import_take("test", "character", p, "image")
+
+    def test_neural_memory_wait_and_structured_errors(self):
+        from studio_backend.adapters import registry
+        spec = Render(capability="video.generate", slot="shot", prompt="Original motion", timeout_seconds=1200)
+        with patch.object(registry, "video_python", return_value=Path(sys.executable)):
+            args, _, _ = registry.video_build(ROOT, self.path, spec.model_dump(), [])
+            self.assertEqual(args[args.index("--wait")+1], "600")
+            explicit = spec.model_copy(update={"memory_wait_seconds":0})
+            args, _, _ = registry.video_build(ROOT, self.path, explicit.model_dump(), [])
+            self.assertEqual(args[args.index("--wait")+1], "0")
+        for code, state, reason in ((1, "failed", "Pinned model or runtime fingerprint changed"),
+                                     (75, "deferred", "Memory deferred: pressure warning")):
+            with self.subTest(code=code):
+                def fake_build(root, folder, spec, inputs):
+                    report = folder / "report.json"
+                    script = ("from pathlib import Path; import sys; "
+                              f"Path({str(report)!r}).write_text({json.dumps({'reason':reason})!r}); "
+                              f"sys.exit({code})")
+                    return [sys.executable, "-c", script], None, report
+                self.s.store.enqueue("test", spec, "owner", "local-video")
+                with patch.object(registry.ADAPTERS["local-video"], "build", fake_build):
+                    row = self.s.work_once()
+                self.assertEqual(row["state"], state)
+                self.assertIn(reason, row["error"])
 
     def test_graph_and_history(self):
         a = self.source("design.png", b"first")

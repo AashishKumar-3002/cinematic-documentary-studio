@@ -41,6 +41,18 @@ python -m studio_backend models --role cinematic --check --bits 4
 python -m studio_backend.benchmark --neural --bits 4 --frames 49 --out output/backend-neural
 ```
 
+The check reports `pin_valid`, `pin_blockers`, `benchmark_ready` and
+`render_ready` separately; an installed bundle is not sufficient for default
+generation. If the pin is stale, benchmark that already installed model with
+`video.py benchmark --role ROLE --model MODEL --pin --wait 3600`. No download
+is needed. The backend benchmark prints the engine's structured failure reason
+directly and retains the complete local report and log. Memory pressure that
+returns during worker admission is treated as a temporary condition; direct
+neural jobs wait up to 600 seconds by default (at most half of their overall
+timeout). Set `--memory-wait 0` to fail fast, or e.g.
+`--memory-wait 3600 --timeout 7200` to allow longer waiting. The shared
+Render contract exposes `memory_wait_seconds` for API/MCP callers.
+
 The second command uses the existing local device/role pin. Omit `--bits` to
 use the pin's precision; optionally choose a role or use `--image ORIGINAL.png`
 for image-to-video, with an independently verified image-to-video role pin.

@@ -63,6 +63,12 @@ def video_build(root, folder, spec, inputs):
     role = spec["role"] or ("image-to-video" if inputs else "cinematic")
     args = [str(video_python(root)), "-Es", str(root / "video.py"), "generate", "--role", role,
             "--prompt=" + (spec["prompt"] + ("\nProject continuity: " + spec["context"] if spec.get("context") else "")), "--seed", str(spec["seed"]), "--report-dir", str(report)]
+    # Leave part of the overall job timeout for actual inference (including
+    # hashing and final verification). Explicit zero retains fail-fast mode.
+    wait = spec.get("memory_wait_seconds")
+    if wait is None:
+        wait = min(600, spec["timeout_seconds"] // 2)
+    args.extend(["--wait", str(min(wait, spec["timeout_seconds"] // 2))])
     if spec["frames"] is not None:
         args.extend(["--frames", str(spec["frames"])])
     if spec["bits"] is not None:
@@ -267,6 +273,8 @@ def validate(spec: Render, kinds):
                        any(len(x) != 2 or not 0 <= x[0] < x[1] for x in spec.trims)):
         raise ValueError("Provide one valid [start,end] frame range per composition input")
     neural = cap in ("video.generate", "video.animate", "production.film", "production.episode", "production.plan")
+    if spec.memory_wait_seconds is not None and cap not in ("video.generate", "video.animate"):
+        raise ValueError("Memory wait only applies to direct video generation")
     if not neural and (spec.role or spec.frames or spec.bits or spec.seed != 42):
         raise ValueError("Neural generation parameters do not apply to this operation")
     if spec.frames is not None and spec.frames % 8 != 1:
@@ -347,6 +355,19 @@ def _digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def engine_reason(report):
+    """Surface bounded, structured errors rather than dumping arbitrary logs."""
+    if report and report.is_file():
+        try:
+            data = json.loads(report.read_text(encoding="utf8"))
+            reason = data.get("reason") or data.get("defer_reason") or data.get("error")
+            if isinstance(reason, str) and reason.strip():
+                return " ".join(reason.split())[:480]
+        except (ValueError, OSError, TypeError, AttributeError):
+            pass
+    return None
+
+
 def execute(root, store, job):
     spec = job["spec"]
     adapter = ADAPTERS[spec["executor"]]
@@ -392,11 +413,14 @@ def execute(root, store, job):
                 process.wait()
             raise
     if code == 75:
-        raise Deferred("Runtime deferred generation; inspect engine.log and resume when ready")
+        reason = engine_reason(report)
+        raise Deferred(reason or "Runtime deferred generation; inspect engine.log and resume when ready")
     cap = spec["capability"]
     acceptable = (0, 2) if cap in ("production.film", "production.episode", "video.finish") else (0,)
     if code not in acceptable:
-        raise ValueError(f"Engine failed (exit {code}); inspect engine.log")
+        reason = engine_reason(report)
+        raise ValueError(f"Engine failed (exit {code}): {reason}" if reason
+                         else f"Engine failed (exit {code}); inspect engine.log")
     if report and not report.is_file():
         raise ValueError("Engine did not deliver its required verification receipt; inspect checkpoint and logs")
     detail = json.loads(report.read_text(encoding="utf8")) if report else {}
