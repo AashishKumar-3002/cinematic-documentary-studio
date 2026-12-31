@@ -216,6 +216,21 @@ class Episode(Files):
         with self.assertRaises(ValueError):
             episode_edit.timeline(rows)
 
+    def test_narration_snapshot_and_source_change(self):
+        self.media()
+        voice = self.root / "voice.txt"
+        voice.write_text("At dawn.\n", encoding="utf8")
+        self.rows[0]["narration"] = voice.name
+        write(self.script, self.book)
+        opts = episode.arguments(self.args)
+        row = episode_plan.compile_episode(self.script, opts)["scenes"][0]
+        self.out.mkdir()
+        _, job = episode_jobs.prepare(self.out, row, opts, 0, {}, {})
+        self.assertEqual(job["spec"]["options"]["lines"], ["At dawn."])
+        voice.write_text("By noon.\n", encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "input changed"):
+            episode_jobs.prepare(self.out, row, opts, 0, {}, {})
+
     def test_source_change_and_invalid_scene(self):
         self.media()
         write(self.script, self.book)

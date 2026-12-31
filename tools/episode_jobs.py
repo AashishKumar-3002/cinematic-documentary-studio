@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from tools import story_direct, video_job, video_scene, video_world
 from tools.director import check
 from tools.video_batch import directory, fingerprint, input_path, read, write
+from tools.video_characters import digest
 from tools.video_registry import linked
 
 
@@ -81,8 +82,18 @@ def prepare(root, row, opts, revision, memory, completed):
         check(read(path) == spec, "Changed scene world")
         args.extend(["--world", str(path)])
     spec = video_job.snapshot(story_direct.arguments(args, hybrid=True, job=True))
+    # produce embeds narration lines in its recipe, unlike staged media.
+    inputs = dict(spec["inputs"])
+    if "narration" in row:
+        path = Path(row["narration"])
+        inputs[str(path)] = digest(path)
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+        check(
+            [line.strip() for line in lines] == spec["options"]["lines"],
+            "Narration changed while reading",
+        )
     check(
-        row["sources"].items() <= spec["inputs"].items(),
+        row["sources"].items() <= inputs.items(),
         "Scene input changed after planning",
     )
     recipe = fingerprint(spec)
