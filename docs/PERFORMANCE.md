@@ -57,6 +57,46 @@ python studio.py motion bind body.glb --output rig.blend
 python studio.py motion inbetween first.png last.png --cpu --output middle.png
 ```
 
-Bind expects an isolated static upright humanoid T-pose facing Blender -Y. Blender 4.3.2 was tested. The 18-bone template estimates joints from bounds and gives each vertex up to four weights. Check shoulders and hips in Pose Mode. This produces an editable rig only. It does not retarget the captured motion onto the GLB.
+Bind expects an isolated static upright humanoid T-pose facing Blender -Y. Blender 4.3.2 was tested. The 18-bone template estimates joints from bounds and gives each vertex up to four weights. Check shoulders and hips in Pose Mode. Without a scene the result is a static rig. See Phase 2.3 for retargeting.
 
 Put rife-ncnn-vulkan with its local weights on PATH. Use equal-size images. The CPU option was tested on Linux. Omit it for the native default. Review generated frames for ghosting. Model files and executables are separate downloads. Check their licenses before distribution. Stable Video Diffusion remains an experimental, unverified option.
+
+## Phase 2.2 · Prepare artwork
+
+```sh
+python studio.py motion prepare source.png --model pose.task --classes selfie_multiclass_256x256.tflite --actor Sol --output parts
+python studio.py motion prepare parts/foreground.png --joints parts/joints.json --actor Sol --output revised
+```
+
+Use local MediaPipe Pose Landmarker and optional Selfie Multiclass 256×256 weights with the packages above. The pose model supplies a body mask for opaque images. The optional six-class model replaces that mask and exports separate hair, skin, face, clothing and accessory PNGs for editing. Limb separation uses distance to detected bones. One visible body with separated limbs works best.
+
+Check review.png and quality.json before passing parts/skins.json to preview. Both sides have distinct sprites. Reuse the same folder across shots. The fingerprint identifies the prepared pixels only. Edit joints.json using normalized x,y from the top left. With a pose model, partial overrides are allowed. Without it, provide the complete map and transparency. Eye and lip points are optional. Review face points manually on stylized characters.
+
+For small missing areas, add --repair mask.png to the second command with white holes on black at foreground resolution. OpenCV estimates nearby colors up to 10% of the foreground. It cannot infer unseen anatomy. Inspect repaired areas and fix the PNGs manually when needed.
+
+## Phase 2.3 · Acting and retargeting
+
+```sh
+python studio.py motion preview --scene tools/character-demo/duet.json --cast tools/character-demo/cast.json --output duet.mp4
+python studio.py motion face closeup.mp4 --model face_landmarker.task --actor Sol --output face.json
+python studio.py motion bind body.glb --scene tracked.json --actor Sol --count 150 --fps 24 --output performance.blend
+```
+
+Use a local MediaPipe Face Landmarker task. Face produces mouth, eyelid, smile, brow and gaze tracks for one visible face. Copy those keys into a matching body scene to combine performances at the same frame rate. The optional scene on bind transfers projected joint directions and hip motion onto the generated GLB rig. Supply a scene with unit actor scales and match the frame count. Inspect depth, feet and self-intersections manually.
+
+See duet.json for paired gaze, expressive body offsets and near-hand curl (0 open through 1 closed) on the built-in robot. The antenna and scarf have damped secondary motion. Set cycles on walk or run to repeat the planted steps. Punch, block, clap, stretch, carry, dance and flinch are additional poses. A blends entry [first,last,from,to] eases directly between held gestures. Order blends after any scheduled gestures with no overlaps. This is planar animation without collision simulation or individual finger tracking.
+
+## Phase 2.4 · Generate in-between frames
+
+```sh
+python studio.py motion bridge first.png middle.png last.png --factor 8 --fps 24 --output scene.mp4
+python studio.py motion preview --scene tools/character-demo/duet.json --cast tools/character-demo/cast.json --count 145 --inbetweens 4 --output guided.mp4
+```
+
+Pass RGB drawings in order at identical even dimensions. Bridge recursively generates the gaps and encodes (number of keys − 1) × factor + 1 frames. It does not invent an action from a prompt. Preview solves poses from the scene and renders every Nth pose using the selected skin. Use one plus a multiple of N for the count. Preserve fast blinks and speech by using normal preview when timing matters.
+
+Auto selects RIFE GPU when the hardware probe reports at least 2048 MiB of free NVIDIA memory, otherwise CPU. This heuristic cannot guarantee available Vulkan memory. Failed GPU jobs retry on CPU, then use OpenCV optical flow. Install opencv-contrib-python and numpy for the fallback. With no RIFE executable the fallback runs directly. Select --engine cpu, gpu or flow on bridge to require a specific backend. RIFE weights must sit in the chosen subdirectory beside the executable. Choices are rife-v4.6 (default), rife and rife-anime.
+
+Bridge prints elapsed seconds, backend, cache hits, fallback reasons and frame change metrics. Compare --fresh runs on the same inputs. Motion metrics cannot certify identity or visual quality. Check hands, cuts and occlusions. Generated PNGs remain under .cache/motion-midpoints until removed. This local cache has no eviction policy.
+
+The optional motion animate command takes a local Stable Video Diffusion directory. --draft reduces inference to 512×320 and 12 steps. --int8 requests PyTorch CPU dynamic quantization on U-Net linear layers after loading the full model. It can still exceed available RAM. Neither option was exercised with real SVD weights. No hosted fallback is used.

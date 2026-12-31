@@ -6,7 +6,7 @@ Rushes is the local creative workspace in this repository. Bring a chapter, scri
 
 Run `python studio.py motion preview --output output/lantern.mp4` for a six-second, two-character handoff. See [character motion](docs/CHARACTERS.md) for custom 2D skins, Blender rigs, voice input, contact checks and optional motion tools.
 
-See [performance tools](docs/PERFORMANCE.md) for timed gestures, speech, cutouts, pose tracking and GLB binding.
+See [performance tools](docs/PERFORMANCE.md) for character preparation, performance capture, Blender motion transfer and generated in-between frames.
 
 ## Produce a video locally
 

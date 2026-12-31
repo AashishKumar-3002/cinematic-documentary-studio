@@ -195,3 +195,63 @@ def split(source, model, folder, actor):
         patch.save(folder / (name + ".png"))
         manifest[name] = name + ".png"
     (folder / "skins.json").write_text(json.dumps({actor: manifest}, indent=2), encoding="utf8")
+
+
+def face_track(source, model, fps, actor):
+    """Map local face blendshapes to existing puppet channels."""
+    try:
+        import cv2
+        import mediapipe as mp
+    except ImportError as exc:
+        raise ValueError("Install mediapipe and OpenCV for facial tracking.") from exc
+    check(model.is_file(), "Supply a local Face Landmarker .task file.")
+    v = mp.tasks.vision
+    opts = v.FaceLandmarkerOptions(
+        base_options=mp.tasks.BaseOptions(model_asset_path=str(model)),
+        running_mode=v.RunningMode.VIDEO,
+        output_face_blendshapes=True,
+    )
+    tracks = {k: {} for k in ("mouth", "lid", "brow", "curve", "eyes")}
+    count = 0
+    with v.FaceLandmarker.create_from_options(opts) as engine:
+        video = cv2.VideoCapture(str(source.resolve()))
+        try:
+            hz = video.get(cv2.CAP_PROP_FPS)
+            check(0 < hz < 1000, "Use a constant-rate video.")
+            while True:
+                ok, frame = video.read()
+                if not ok:
+                    break
+                result = engine.detect_for_video(
+                    mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)),
+                    round(1000 * count / hz),
+                )
+                check(result.face_blendshapes, f"Face lost at frame {count}.")
+                values = {x.category_name: x.score for x in result.face_blendshapes[0]}
+
+                def pair(key):
+                    return (values[key + "Left"] + values[key + "Right"]) / 2
+
+                channels = dict(
+                    mouth=[min(1, values["jawOpen"] * 2)],
+                    lid=[1 - pair("eyeBlink")],
+                    brow=[8 * (values["browInnerUp"] - pair("browDown"))],
+                    curve=[6 * (pair("mouthSmile") - pair("mouthFrown"))],
+                    eyes=[
+                        6 * (values["eyeLookOutRight"] - values["eyeLookOutLeft"]),
+                        6 * (pair("eyeLookDown") - pair("eyeLookUp")),
+                    ],
+                )
+                t = round(count * float(fps) / hz)
+                for key, vals in channels.items():
+                    tracks[key][t] = [t, *[round(val, 4) for val in vals]]
+                count += 1
+        finally:
+            video.release()
+    check(count, "No face frames decoded.")
+    end = max(0, round(count * float(fps) / hz) - 1)
+    for channel in tracks.values():
+        last = channel[max(channel)]
+        channel.pop(end + 1, None)
+        channel[end] = [end, *last[1:]]
+    return {"actors": {actor: {"origin": [480, 436], **{k: list(v.values()) for k, v in tracks.items()}}}}
