@@ -111,6 +111,7 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
         outside = 0
     previous = None
     walk_offsets = []
+    last_walk_frame = None
     count = run = drift = colour_run = blank = 0
     max_change = max_subject = max_colour = 0.
     profile = direction.get("colour_profile")
@@ -148,7 +149,7 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
                     flag("luma_jump", i)
                 if delta > 55:
                     flag("abrupt_change", i)
-                if direction.get("track_walk") and i%4==0:
+                if last_walk_frame is not None and i%4==0:
                     from tools.production_motion import ground
                     offset = ground(last_walk_frame,rgb)
                     if offset is not None:
@@ -188,6 +189,9 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
     video_checks.validate(checks, count)
     if count < 2 or (expected and count != expected["frames"]):
         raise ValueError(f"Unexpected frame count {count}")
+    if "faces" in checks:
+        from tools.face_fidelity import audit_take
+        audit_take(Path(video),reference,size,count,checks["faces"],result)
     if appearance:
         result["continuity"] = appearance.report()
     if features:

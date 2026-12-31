@@ -12,5 +12,12 @@
     "bytes": 4885111,
     "sha256": "8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292",
     "depth": 32
+  },
+  "anime_detector": {
+    "file": "lbpcascade_animeface.xml",
+    "url": "https://raw.githubusercontent.com/nagadomi/lbpcascade_animeface/4433ab1ae1166ea75acfe99eb0f18709dac329a0/lbpcascade_animeface.xml",
+    "bytes": 246945,
+    "sha256": "9376d30ac38db6bda2a68b88b3b76bbd7e6aa33af47f7f5c76bc88ca75f1ce30",
+    "license": "MIT, included in XML"
   }
 }

@@ -96,7 +96,7 @@ The source stays intact. Open `output/anime63/review.html`, compare the original
 
 - A hybrid folder supplies `edit/master.mp4`, its timeline, and available storyboard references and style. Passing the edit folder alone skips the storyboard. Enhancement uses a neutral grade and preserves cadence. Finish-only overlays, interpolation, colour grading and mix normalization are skipped. The first audio stream is copied for AAC or encoded to AAC otherwise. Silent input stays silent.
 - A single upright, square-pixel 24 fps video is treated as one shot. Use `--reference opening.png` for a matching first frame. For example, run `python3.12 video.py enhance clip.mp4 --style general --install --compare --out output/restored`. Prefer the highest quality original source. No video generation model runs during enhancement.
-- The first `--install` fetches just the selected Real-ESRGAN weights, about 2.5 MB for anime and illustration or 4.9 MB for other styles. The release, license link, byte counts and SHA-256 digests are in [enhancement.lock.json](../generation/enhancement.lock.json). PyTorch is a prerequisite. To prepare offline runs, use `python3.12 video.py enhance --style anime --install` and repeat with `--style general`. Verified files are reused under `.cache/enhancement` or `STUDIO_ENHANCE_ROOT`. A corrupt file must be moved aside before reinstalling.
+- The first `--install` fetches the selected Real-ESRGAN weights and optionally the Phase 6.4 detector, about 2.5 MB for anime and illustration or 4.9 MB for other styles. The release, license link, byte counts and SHA-256 digests are in [enhancement.lock.json](../generation/enhancement.lock.json). PyTorch is a prerequisite. To prepare offline runs, use `python3.12 video.py enhance --style anime --install` and repeat with `--style general`. Verified files are reused under `.cache/enhancement` or `STUDIO_ENHANCE_ROOT`. A corrupt file must be moved aside before reinstalling.
 - The default device order is CUDA, MPS, CPU. Override with `--enhance-device cpu`, `mps` or `cuda`. Inference processes overlapping tiles and reduces tile size on memory errors. The enhancement device is independent of the generation backend.
 
 ### Generate and finish a new shot
@@ -114,3 +114,34 @@ The production calibration cache accounts for the runtime, model digest, precisi
 Restoration preserves some source texture and smooths changes in inferred detail only where adjacent frames agree. History resets at shot boundaries. A matching reference supplies limited fine texture in aligned areas. For local contour enhancement, pass a MediaPipe task with `--pose-model PATH` or repeat `--detail-box '1=.31,.04,.42,.18'` using the actual face or hand bounds on the first frame of the numbered shot. These controls sharpen visible edges. They cannot repair a malformed limb or restore hidden features.
 
 Large colour shifts, clipping or excessive edge changes can reduce enhancement strength or revert a frame to Lanczos. Review `fidelity.shots` and `events` in `cinema.json` under the output folder (under `finish/` for hybrid). The edge measurements compare the encoded picture against a Lanczos resize at the same scale. They can also respond to noise, grading and titles. Inspect rain, outlines, moving hands, feet and frame-to-frame shimmer by eye. Exit code 2 preserves a flagged master for review. A technical pass leaves creative approval pending.
+
+## Phase 6.4 · Face fidelity
+
+Start with the saved project. This reads the native edit and the matching full-size opening art from its plan. It never calls a video generator. The original directory is read-only. Use a fresh destination.
+
+```sh
+python3.12 video.py enhance output/anime62 --style anime --faces required --upscaler regional --install --compare --out output/face64
+```
+
+Open `output/face64/review.html`. Each face strip shows the opening crop, source frame and encoded output at the largest measured encoding change. Also inspect the worst native frame listed in `cinema.json`. The strip is evidence for visual inspection. A technical pass still needs creative approval. Exit code 2 leaves a reviewable export when finishing checks flag a concern. If take review fails before assembly, inspect the rejected take and its review in `takes`.
+
+### Choose the least expensive intervention
+
+- `--upscaler regional` runs the existing 4× network on padded face crops only. It resizes the surrounding scene with Lanczos. This is useful for a quick low-memory check. Only use it for shots with faces. It flags shots with no safe region to process.
+- `--upscaler neural` restores the whole frame and adds the same tracked reference refinement. Use this for the complete scene. Anime and illustration share one checkpoint. Other styles use the general model.
+- `--faces auto` (default) looks for up to eight opening faces. A shot with no detection can still pass other checks. `--faces required` expects an opening face in each shot, including imported clips. Use auto for mixed scenes, or `--faces off` to skip. No faces are named or recognized by biometric identity.
+- If a detector misses a profile or follows background art, repeat `--face-box '1=0.31,0.16,0.39,0.33'` for each intended face in that shot. Replace the example coordinates. Use one-based shot numbers and normalized left, top, right, bottom in the uncropped opening image (or first frame without artwork). This overrides automatic boxes for that shot.
+- For a standalone 24 fps video use `--reference opening.png` for matching art. Without a reference the source opening frame becomes the baseline. Only substantially higher-resolution art contributes extra texture. If the original face is already wrong, a sharper export can still be wrong.
+- `--install` permits retrieval of the style weights and, for illustration or anime, the optional [MIT-licensed anime detector](https://github.com/nagadomi/lbpcascade_animeface/tree/4433ab1ae1166ea75acfe99eb0f18709dac329a0) (247 kB). The XML retains its licence. Files are verified against the lockfile. Without this flag the workflow uses the local cache and bundled OpenCV frontal and profile detectors. The video setup already installs OpenCV. Use `--enhance-device cpu` to keep inference off a busy GPU. Windows users can replace `python3.12` with `py -3.12`.
+
+### Prevent detail loss during a new render
+
+```sh
+python3.12 video.py hybrid --studio anime --file generation/examples/rain-walker.txt --image references/rain-walker.png --frames 49 --bits 4 --quality production --native benchmark --faces required --face-min-px 40 --upscaler neural --install --audio auto --max-renders 2 --wait 3600 --out output/walk64
+```
+
+The default minimum of 40 pixels on the shorter axis is a review heuristic. Required mode projects the reference through the renderer's actual center crop. It excludes undersized or clipped candidates inside the device's existing RAM, VRAM and timing limits. A 4 GiB GPU keeps its pinned dimensions. If no eligible size works, change the composition or use a different reference. Existing media can still be inspected at its actual resolution. Auto mode records low-resolution concerns during finishing.
+
+Framing stays unchanged unless you request `--face-framing closer`. That creates a separate, up to 2× tighter opening crop for a single subject. It can remove feet or other important action. Use it for independent portrait shots without guides, overlays, world continuity or preconfigured regions. For repeated subjects keep a high-quality opening image for each angle and use the existing character library and world records.
+
+Take review tracks immutable opening templates in native frames and reports sustained drift, contrast loss in eye or mouth bands, overlap and loss of tracking. Failed takes use the existing retry budget with face-specific guidance. A detected box is an estimate. Large turns, occlusion, stylized eyes and changing expressions can fool it. Small, brief changes such as blinks are allowed. Only matching high-frequency luminance is transferred from aligned art. Low confidence and motion suppress that transfer. Whole faces are never pasted onto frames. The encoded check compares corresponding face crops separately from global edge energy. No method here guarantees a correct identity, anatomy or recovery of missing features.

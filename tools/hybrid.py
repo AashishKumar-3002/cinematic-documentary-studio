@@ -14,6 +14,8 @@ from tools.video_characters import digest
 
 def flags(parser):
     production.flags(parser)
+    parser.add_argument("--face-framing",choices=("preserve","closer"),default="preserve",
+                        help="Opt into up to 2x closer framing on independent opening art")
     parser.add_argument("--art",action="append",default=[],metavar="N=FILE",
                         help="Supply an opening image on any new shot")
     parser.add_argument("--scene",action="append",default=[],metavar="N=FILE",
@@ -89,7 +91,8 @@ def materialize(root,plan,rows,paths,inventory,args):
         if s.get("image"):
             row["reference_sha256"] = digest(root/s["image"])
     if args.quality == "production":
-        from tools import production_motion
+        from tools import production_motion, face_sources
+        face_sources.prepare(args,root,plan,rows)
         for shot, row, beat in zip(plan["shots"], rows, args.beats, strict=True):
             production_motion.guide(root,shot,beat,row,args)
             if row.get("gait"):
@@ -128,6 +131,11 @@ def produce(args,root,board,plan,report):
     args.beats = board["shots"]
     from tools.fidelity_detail import boxes
     boxes(args.detail_box,size)
+    from tools import face_sources
+    face_sources.configure(args,size)
+    check(args.quality=="production" or not (args.face_box or args.faces=="required" or args.face_framing=="closer"),
+          "Use production quality for face controls")
+    check(args.face_framing!="closer" or args.faces!="off","Closer framing needs face detection")
     if args.auto_sound:
         report["planned_tracks"] = video_batch.read(root/"auto-audio.json")["tracks"]
         print("Auto sound:", len(report["planned_tracks"]), "planned cues plus available source sound", flush=True)
