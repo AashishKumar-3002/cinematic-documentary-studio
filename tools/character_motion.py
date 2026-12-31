@@ -17,7 +17,7 @@ def sample(keys, t):
     if t >= keys[-1][0]:
         return keys[-1][1:]
     right = bisect_right(keys, t, key=lambda key: key[0])
-    a, b = keys[right-1], keys[right]
+    a, b = keys[right - 1], keys[right]
     u = (t - a[0]) / (b[0] - a[0])
     u = u * u * (3 - 2 * u)
     return [x + (y - x) * u for x, y in zip(a[1:], b[1:])]
@@ -79,6 +79,12 @@ def preset(name, t):
         return {"head": [0, 12 * (1 - math.cos(p)) / 2], "eyes": [0, 5]}
     if name == "reach":
         return {"hand": [65 + 85 * t, 100 - 69 * t]}
+    if name == "run":
+        return {
+            "hand": [55 + 70 * math.cos(p), 64],
+            "back": [23 - 80 * math.cos(p), 68],
+            "shift": [14, -8 * math.sin(p) ** 2],
+        }
     if name == "walk":
         return {
             "hand": [17 + 47 * math.cos(p), 132],
@@ -101,6 +107,7 @@ def footstep(t, side, stride):
 
 def actor_pose(actor, t, n, scale, face, audio, cues):
     phase = t / max(1, n - 1)
+    phase *= actor.get("cycles", 1)
     defaults = preset(actor.get("motion"), phase) | cues
 
     def track(key, fallback, when=t):
@@ -108,7 +115,11 @@ def actor_pose(actor, t, n, scale, face, audio, cues):
 
     x, ground = actor["origin"]
     dx, dy = track("shift", [0, 0])
-    walk = actor.get("motion") == "walk"
+    if actor.get("acting") and "shift" not in actor:
+        lid, brow, curve, gaze = cues["expression"]
+        dx += -brow * 0.8 - (lid - 1) * 24
+        dy += (1 - lid) * 7 + gaze
+    walk = actor.get("motion") in ("walk", "run")
     x += face * scale * phase * 96 if walk else 0
 
     def local(offset, anchor=None):
@@ -132,11 +143,12 @@ def actor_pose(actor, t, n, scale, face, audio, cues):
     blink = min([1] + [abs(t - b) / 2 for b in actor.get("blink", [])])
     lid, brow, curve, gaze = cues["expression"]
     return {
-        "curve": curve,
+        "curve": track("curve", [curve])[0],
+        "curl": track("curl", [1])[0],
         "joints": joints,
         "scale": scale,
         "face": face,
-        "blink": blink * lid,
+        "blink": blink * track("lid", [lid])[0],
         "eyes": track("eyes", [2, gaze]),
         "mouth": audio[t] if audio else track("mouth", [0])[0],
         "brow": track("brow", [brow])[0],
@@ -163,7 +175,8 @@ def solve(scene, cast, n, voices=None):
         scale, face = cast[name].get("scale", 1), actor.get("face", 1)
         check(type(scale) in (int, float) and 0.1 <= scale <= 6 and face in (-1, 1), "Invalid scale or face.")
         check(
-            actor.get("motion", "idle") in ("idle", "nod", "walk", "wave", "reach", *performance.GESTURES),
+            actor.get("motion", "idle")
+            in ("idle", "nod", "walk", "run", "wave", "reach", *performance.GESTURES),
             "Unknown motion.",
         )
         check(isinstance(actor.get("origin"), list), "Missing actor origin.")
@@ -175,6 +188,9 @@ def solve(scene, cast, n, voices=None):
             "hand",
             "back",
             "mouth",
+            "lid",
+            "curve",
+            "curl",
             "brow",
             "pelvis",
             "chest",
@@ -182,11 +198,28 @@ def solve(scene, cast, n, voices=None):
             "farFoot",
         ):
             if key in actor:
-                validate_keys(actor[key], n, 1 if key in ("mouth", "brow") else 2, key)
+                validate_keys(
+                    actor[key], n, 1 if key in ("mouth", "brow", "curve", "lid", "curl") else 2, key
+                )
         check(
             isinstance(actor.get("blink", []), list)
             and all(type(v) is int and 0 <= v < n for v in actor.get("blink", [])),
             "Invalid blink.",
+        )
+        for key in ("lid", "curl"):
+            check(all(0 <= v[1] <= 1 for v in actor.get(key, [])), "Expected 0 to 1 for " + key)
+        check(type(actor.get("acting", False)) is bool, "Use a boolean acting switch.")
+        cycles = actor.get("cycles", 1)
+        check(
+            type(cycles) is int
+            and 1 <= cycles <= n
+            and (cycles == 1 or actor.get("motion") in ("walk", "run")),
+            "Invalid gait cycles.",
+        )
+        check(
+            "lookAt" not in actor
+            or (filled(actor["lookAt"]) and actor["lookAt"] in actors and actor["lookAt"] != name),
+            "Unknown gaze target.",
         )
         schedule = performance.timeline(actor, n)
         for t, f in enumerate(frames):
@@ -240,8 +273,20 @@ def solve(scene, cast, n, voices=None):
                     j[part] = joint(j["shoulder"], j[hand], 83 * s, 80 * s, p["face"])
                 except ValueError as e:
                     raise ValueError(f"{name} {hand} frame {t}: {e}") from e
-            old = frames[max(0, t - 4)]["actors"][name]["joints"]["head"]
-            p["lag"] = (old[0] - j["head"][0]) * 0.55
+            actor = actors[name]
+            if "lookAt" in actor and "eyes" not in actor:
+                target = f["actors"][actor["lookAt"]]["joints"]["head"]
+                delta = [x - y for x, y in zip(target, j["head"])]
+                p["eyes"] = [
+                    delta[0] * p["face"] * 7 / max(1, math.hypot(*delta)),
+                    delta[1] * 6 / max(1, math.hypot(*delta)),
+                ]
+            previous = frames[max(0, t - 1)]["actors"][name]
+            displacement = previous["joints"]["head"][0] - j["head"][0]
+            lag = previous.get("lag", 0)
+            speed = 0.72 * previous.get("speed", 0) - 0.21 * lag + 0.45 * displacement
+            p["speed"] = speed
+            p["lag"] = min(26 * s, max(-26 * s, lag + speed))
     return frames
 
 

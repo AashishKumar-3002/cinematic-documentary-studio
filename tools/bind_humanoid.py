@@ -6,7 +6,7 @@ import bpy
 from mathutils import Vector
 from mathutils.geometry import intersect_point_line
 
-source, target = sys.argv[sys.argv.index("--") + 1 :]
+source, target, *extra = sys.argv[sys.argv.index("--") + 1 :]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=source)
 objects = list(bpy.context.scene.objects)
@@ -81,4 +81,45 @@ for mesh in meshes:
     modifier = mesh.modifiers.new("Biped", "ARMATURE")
     modifier.object = rig
     modifier.use_deform_preserve_volume = True
+
+if extra:
+    import json
+    from pathlib import Path
+
+    data = json.loads(Path(extra[0]).read_text(encoding="utf8"))
+    scene = bpy.context.scene
+    scene.frame_end = len(data["frames"])
+    scene.render.fps = round(data["fps"])
+    scene.render.fps_base = scene.render.fps / data["fps"]
+    pairs = [("spine", "hip", "shoulder"), ("head", "shoulder", "head")]
+    for suffix, side, elbow, wrist in ((".L", "near", "elbow", "hand"), (".R", "far", "rear", "back")):
+        pairs.extend(
+            [
+                ("arm" + suffix, "shoulder", elbow),
+                ("forearm" + suffix, elbow, wrist),
+                ("thigh" + suffix, side + "Hip", side + "Knee"),
+                ("shin" + suffix, side + "Knee", side + "Foot"),
+            ]
+        )
+    x0, y0 = data["frames"][0]["hip"]
+    for frame, j in enumerate(data["frames"], 1):
+        root = rig.pose.bones["pelvis"]
+        root.location = root.bone.matrix_local.to_3x3().inverted() @ (
+            Vector((j["hip"][0] - x0, 0, y0 - j["hip"][1])) * (height / 340)
+        )
+        root.keyframe_insert(data_path="location", frame=frame)
+        bpy.context.view_layer.update()
+        for key, a, b in pairs:
+            pb = rig.pose.bones[key]
+            direction = Vector((j[b][0] - j[a][0], 0, j[a][1] - j[b][1]))
+            rest = pb.bone.matrix_local
+            if pb.parent:
+                rest = pb.parent.matrix @ pb.parent.bone.matrix_local.inverted() @ rest
+            local = rest.to_3x3().inverted() @ direction
+            rotation = Vector((0, 1, 0)).rotation_difference(local)
+            if pb.rotation_quaternion.dot(rotation) < 0:
+                rotation.negate()
+            pb.rotation_quaternion = rotation
+            pb.keyframe_insert(data_path="rotation_quaternion", frame=frame)
+            bpy.context.view_layer.update()
 bpy.ops.wm.save_as_mainfile(filepath=target)

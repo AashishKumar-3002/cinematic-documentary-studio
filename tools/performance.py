@@ -5,6 +5,13 @@ from tools.director import check
 
 # near wrist x/y, far wrist x/y, body displacement x/y and head displacement x/y
 GESTURES = {
+    "punch": (157, -12, 38, -14, 25, 6, 8, 0),
+    "block": (38, -72, 56, -59, -14, 5, -6, 3),
+    "clap": (82, 30, 82, 30, 0, 3, 0, 4),
+    "stretch": (38, -150, -38, -150, 0, -8, 0, -6),
+    "carry": (78, 78, 51, 78, -9, 3, 0, 8),
+    "dance": (113, -57, -91, 61, 24, 16, -14, 8),
+    "flinch": (16, -55, -35, -53, -20, 24, -3, 9),
     "point": (150, -25, -42, 117, 16, 0, 7, -4),
     "salute": (80, -89, -21, 135, 3, 0, 2, -3),
     "shrug": (103, -6, -103, -6, 0, -6, 0, 11),
@@ -69,6 +76,22 @@ def timeline(actor, n):
         a, last, name = item
         for i in range(a, last + 1):
             poses[i] = gesture(name, (i - a) / (last - a))
+    check(isinstance(actor.get("blends", []), list), "Expected blends list.")
+    for blend in actor.get("blends", []):
+        check(
+            isinstance(blend, list)
+            and len(blend) == 4
+            and all(type(x) is int for x in blend[:2])
+            and last < blend[0] < blend[1] < n
+            and all(isinstance(x, str) and x in GESTURES for x in blend[2:]),
+            "Invalid blend.",
+        )
+        a, last, left, right = blend
+        start, end = gesture(left, 0.5), gesture(right, 0.5)
+        for i in range(a, last + 1):
+            t = (i - a) / (last - a)
+            u = t * t * (3 - 2 * t)
+            poses[i] = {k: [x + (y - x) * u for x, y in zip(start[k], end[k])] for k in start}
     faces = actor.get("expressions", [[0, "neutral"]])
     last = -1
     check(isinstance(faces, list) and faces, "Use expression keys.")

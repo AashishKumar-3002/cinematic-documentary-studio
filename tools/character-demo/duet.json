@@ -1,0 +1,16 @@
+{
+  "actors": {
+    "Sol": {
+      "origin": [337, 436], "lookAt": "Pip", "acting": true, "blink": [12, 62, 119],
+      "expressions": [[0,"focused"],[34,"worried"],[65,"surprised"],[88,"happy"]],
+      "curl": [[0,1],[38,0],[60,0],[91,1],[109,0],[143,1]],
+      "blends": [[0,27,"think","offer"],[28,55,"offer","point"],[56,73,"point","flinch"],[74,100,"flinch","celebrate"],[101,143,"celebrate","bow"]]
+    },
+    "Pip": {
+      "origin": [631, 436], "face": -1, "lookAt": "Sol", "acting": true, "blink": [9, 54, 106],
+      "expressions": [[0,"tired"],[24,"focused"],[45,"happy"],[76,"surprised"],[94,"happy"]],
+      "curl": [[0,1],[40,0],[60,0],[75,1],[107,0],[143,1]],
+      "blends": [[0,24,"listen","shrug"],[25,55,"shrug","point"],[56,78,"point","celebrate"],[79,104,"celebrate","clap"],[105,143,"clap","bow"]]
+    }
+  }
+}

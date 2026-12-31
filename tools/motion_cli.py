@@ -20,6 +20,13 @@ def register(subs):
     actions = parser.add_subparsers(dest="task", required=True)
     for task in ("preview", "bake", "check"):
         command = actions.add_parser(task)
+        if task == "preview":
+            command.add_argument(
+                "--inbetweens",
+                type=int,
+                choices=(2, 4, 8),
+                help="Render every Nth pose and generate the intervening frames",
+            )
         command.add_argument("--skins", type=Path)
         command.add_argument("--speaker")
         command.add_argument("--cues", type=Path)
@@ -30,15 +37,31 @@ def register(subs):
         command.add_argument("--fps", default="24")
         if task != "check":
             command.add_argument("--output", type=Path, required=True)
-    for task in ("split", "track", "sync", "bind"):
+    for task in ("prepare", "split", "track", "face", "sync", "bind"):
         command = actions.add_parser(task)
         command.add_argument("source", type=Path)
         command.add_argument("--output", type=Path, required=True)
-        if task in ("split", "track"):
-            command.add_argument("--model", type=Path, required=task == "track")
+        if task in ("prepare", "split", "track", "face"):
+            command.add_argument("--model", type=Path, required=task in ("track", "face"))
             command.add_argument("--actor", default="Lead")
-        if task == "track":
+        if task == "prepare":
+            command.add_argument("--classes", type=Path)
+            command.add_argument("--repair", type=Path)
+            command.add_argument("--joints", type=Path)
+        if task == "bind":
+            command.add_argument("--scene", type=Path)
+            command.add_argument("--actor", default="Lead")
+            command.add_argument("--count", type=int, default=144)
+        if task in ("track", "face", "bind"):
             command.add_argument("--fps", default="24")
+    bridge = actions.add_parser("bridge", help="Generate a video between two or more local keyframes")
+    bridge.add_argument("keys", nargs="+", type=Path)
+    bridge.add_argument("--factor", type=int, choices=(2, 4, 8, 16), default=4)
+    bridge.add_argument("--fps", default="24")
+    bridge.add_argument("--engine", choices=("auto", "cpu", "gpu", "flow"), default="auto")
+    bridge.add_argument("--weights", choices=("rife-v4.6", "rife-anime", "rife"), default="rife-v4.6")
+    bridge.add_argument("--fresh", action="store_true")
+    bridge.add_argument("--output", type=Path, required=True)
     tween = actions.add_parser("inbetween", help="Generate one midpoint from two local drawings via RIFE")
     tween.add_argument("--cpu", action="store_true")
     tween.add_argument("first", type=Path)
@@ -58,6 +81,10 @@ def register(subs):
         else:
             command.add_argument("--model", type=Path, required=True)
             command.add_argument("--seed", type=int, default=1)
+            command.add_argument("--draft", action="store_true", help="Use 512x320 and 12 inference steps")
+            command.add_argument(
+                "--int8", action="store_true", help="Experimental CPU dynamic quantization of Linear layers"
+            )
 
 
 def capture(args, temp):
@@ -114,21 +141,34 @@ def animate(args, temp, target):
             "Optional inference requires torch, diffusers, transformers, accelerate and Pillow."
         ) from exc
     device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    if args.int8:
+        device = "cpu"
     pipe = StableVideoDiffusionPipeline.from_pretrained(
         str(args.model.resolve()),
         local_files_only=True,
         use_safetensors=True,
         torch_dtype=torch.float16 if device == "cuda" else torch.float32,
     )
+    if args.int8:
+        try:
+            torch.ao.quantization.quantize_dynamic(
+                pipe.unet, {torch.nn.Linear}, dtype=torch.qint8, inplace=True
+            )
+        except (AttributeError, RuntimeError) as exc:
+            raise ValueError("This PyTorch build cannot quantize the U-Net. Retry without --int8.") from exc
     if device == "cuda":
         pipe.enable_model_cpu_offload()
     else:
         pipe.to(device)
     pipe.unet.enable_forward_chunking()
+    width, height = (512, 320) if args.draft else (1024, 576)
     with Image.open(args.source) as src:
-        image = ImageOps.fit(src.convert("RGB"), (1024, 576))
+        image = ImageOps.fit(src.convert("RGB"), (width, height))
     frames = pipe(
         image,
+        width=width,
+        height=height,
+        num_inference_steps=12 if args.draft else 25,
         num_frames=14,
         fps=7,
         decode_chunk_size=1,
@@ -187,24 +227,38 @@ def execute(root, args):
         if args.task == "check":
             frames, cast = character_motion.load_take(folder, take, args.count, fps)
             return dict(frames=len(frames), actors=list(frames[0]["actors"]), props=list(frames[0]["props"]))
+    report = {}
     output = args.output.resolve()
     ext = {"capture": ".json", "bake": ".blend", "inbetween": ".png"}.get(args.task, ".mp4")
-    ext = {"split": "", "track": ".json", "sync": ".json", "bind": ".blend"}.get(args.task, ext)
+    ext = {
+        "prepare": "",
+        "split": "",
+        "track": ".json",
+        "face": ".json",
+        "sync": ".json",
+        "bind": ".blend",
+    }.get(args.task, ext)
     check(output.suffix.lower() == ext and not output.exists(), f"Choose a fresh {ext} output.")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         temp = Path(tmp)
         target = temp / ("result" + ext)
-        if args.task in ("split", "track", "sync", "bind"):
+        if args.task in ("prepare", "split", "track", "face", "sync", "bind"):
             from tools import pose_capture
 
             check(args.source.is_file(), "Input file missing.")
-            if args.task == "split":
+            if args.task == "prepare":
+                from tools.prepare_actor import prepare
+
+                target.mkdir()
+                prepare(args, target)
+            elif args.task == "split":
                 target.mkdir()
                 pose_capture.split(args.source, args.model, target, args.actor)
-            elif args.task == "track":
-                scene = pose_capture.track(args.source, args.model, rate(args.fps), args.actor)
-                count = scene["actors"][args.actor]["pelvis"][-1][0] + 1
+            elif args.task in ("track", "face"):
+                capture_fn = pose_capture.track if args.task == "track" else pose_capture.face_track
+                scene = capture_fn(args.source, args.model, rate(args.fps), args.actor)
+                count = scene["actors"][args.actor]["pelvis" if args.task == "track" else "mouth"][-1][0] + 1
                 print(f"Use --count {count} for this scene.", file=sys.stderr)
                 character_motion.solve(scene, {args.actor: {}}, count)
                 target.write_text(json.dumps(scene, indent=2), encoding="utf8")
@@ -223,6 +277,24 @@ def execute(root, args):
                 check(args.source.suffix.lower() == ".glb", "Use a static GLB.")
                 blender = shot_engines.registry(root)["tools"]["blender"]
                 check(blender, "Install Blender.")
+                extra = []
+                if args.scene:
+                    from tools.director import read
+
+                    scene = read(args.scene)
+                    check(args.count > 0 and args.actor in scene["actors"], "Check actor and frame count.")
+                    poses = character_motion.solve(scene, {name: {} for name in scene["actors"]}, args.count)
+                    keys = temp / "keys.json"
+                    keys.write_text(
+                        json.dumps(
+                            dict(
+                                fps=float(rate(args.fps)),
+                                frames=[f["actors"][args.actor]["joints"] for f in poses],
+                            )
+                        ),
+                        encoding="utf8",
+                    )
+                    extra.append(keys)
                 shot_engines.invoke(
                     [
                         blender,
@@ -235,9 +307,14 @@ def execute(root, args):
                         "--",
                         args.source.resolve(),
                         target,
+                        *extra,
                     ],
                     temp,
                 )
+        elif args.task == "bridge":
+            from tools.keyframes import generate
+
+            report = generate(root, args, temp, target)
         elif args.task == "inbetween":
             from PIL import Image
 
@@ -294,9 +371,32 @@ def execute(root, args):
                 "Duration changed during interpolation.",
             )
         elif args.task == "preview":
-            target, _ = local_cut.render(
-                folder, {"in": 0, "out": args.count, "take": take}, {"size": [1280, 720]}, fps, temp
-            )
+            if args.inbetweens:
+                from tools import character_draw, keyframes
+                from types import SimpleNamespace
+
+                step = args.inbetweens
+                check(
+                    args.count > step and (args.count - 1) % step == 0,
+                    "Use count = 1 + a multiple of the interval.",
+                )
+                frames, cast = character_motion.load_take(folder, take, args.count, fps)
+                directory = temp / "anchors"
+                directory.mkdir()
+                character_draw.render_sequence(frames[::step], cast, directory, (1280, 720), folder, take)
+                request = SimpleNamespace(
+                    keys=sorted(directory.glob("*.png")),
+                    factor=step,
+                    fps=args.fps,
+                    engine="auto",
+                    weights="rife-v4.6",
+                    fresh=False,
+                )
+                report = keyframes.generate(root, request, temp, target)
+            else:
+                target, _ = local_cut.render(
+                    folder, {"in": 0, "out": args.count, "take": take}, {"size": [1280, 720]}, fps, temp
+                )
             if args.audio:
                 local_cut.run(
                     "ffmpeg",
@@ -328,4 +428,4 @@ def execute(root, args):
             target = character_motion.bake(folder, take, args.count, fps, [1280, 720], blender, temp)
         check(not output.exists(), "Destination changed during render.")
         target.rename(output)
-    return {"output": str(output)}
+    return {"output": str(output), **report}
