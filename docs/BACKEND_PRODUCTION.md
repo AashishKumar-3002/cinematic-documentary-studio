@@ -290,3 +290,13 @@ proxy. This can miss very small movements or count camera shake as activity.
 Check actual direction, subject identity and timing manually. Test two shots
 with repeated --shot prompts and separately test --role sync-audio on a
 qualified joint audio/video runtime. Listen for alignment with visible events.
+
+### Extending Diffusers execution
+
+Match trusted component layouts in tools/pipeline_contracts.py. Compatible
+checkpoints reuse the existing family setup and tools/diffusers_runtime.py
+for loading and inference. Choose the interface by argument and return format
+(frames, first image, timed conditions, or joint audio/video). Keep hardware
+setup, specialized encoders, chunk scheduling and encoding in the caller.
+Never import a class supplied directly by a Hub tag. A new runtime such as
+MLX uses its own execution protocol. Qualify every requested role separately.

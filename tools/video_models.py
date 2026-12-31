@@ -1,5 +1,6 @@
 """Local model discovery, independent of the desktop UI. Never import code from model folders."""
 import hashlib
+from tools import diffusers_runtime as runtime
 import json
 import os
 from pathlib import Path
@@ -45,17 +46,12 @@ def render_av(directory, take, work, size, count, fps):
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise ValueError("Joint AV requires CUDA BF16")
     ltx_resources.guard(directory, "cuda", False)
-    pipe = LTX2Pipeline.from_pretrained(str(directory), torch_dtype=torch.bfloat16,
-                                        local_files_only=True, use_safetensors=True)
+    pipe = runtime.load(LTX2Pipeline, directory, torch.bfloat16)
     pipe.enable_sequential_cpu_offload(device="cuda")
     path = work / "generated.mp4"
-    with torch.inference_mode():
-        video, audio = pipe(prompt=take["prompt"], negative_prompt=take.get("negative", ""),
-            width=size[0], height=size[1], num_frames=count, frame_rate=float(fps),
-            num_inference_steps=take.get("steps", 30), guidance_scale=3.0,
-            generator=torch.Generator(device="cpu").manual_seed(take.get("seed",0)),
-            output_type="np", return_dict=False)
-    encode_video(video[0], fps=float(fps), audio=audio[0].float().cpu(),
+    video, audio = runtime.infer(pipe, runtime.AUDIO_VIDEO, take, size, count, fps,
+                                 sampler={"guidance_scale": 3.0})
+    encode_video(video, fps=float(fps), audio=audio.float().cpu(),
                  audio_sample_rate=pipe.vocoder.config.output_sampling_rate, output_path=str(path))
     local_cut.verify(path, fps, count, moving=True)
     return path
@@ -161,11 +157,11 @@ def render_wan(directory, take, work, size, count, fps, folder=None):
         raise ValueError("Unsupported Wan layout or conditioning (legacy Wan supports text only)")
     if any(k in take for k in ("last", "guide", "keyframes")) or take.get("int8") or count % 4 != 1:
         raise ValueError("Wan supports an optional opening frame, 4k+1 frames and no dynamic INT8")
-    inputs = {}
+    image = None
     if task == contracts.IMAGE:
         from PIL import Image, ImageOps
         with Image.open(local_cut.inside(folder, take["first"])) as source:
-            inputs["image"] = ImageOps.fit(source.convert("RGB"), tuple(size))
+            image = ImageOps.fit(source.convert("RGB"), tuple(size))
 
     os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
     import torch
@@ -176,8 +172,7 @@ def render_wan(directory, take, work, size, count, fps, folder=None):
         device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     ltx_resources.guard(directory, device, False)
     dtype = torch.float32 if device=="cpu" else torch.bfloat16 if device=="cuda" and torch.cuda.is_bf16_supported() else torch.float16
-    pipe = getattr(diffusers, modes[task]).from_pretrained(str(directory), local_files_only=True, use_safetensors=True,
-                                       torch_dtype=dtype, low_cpu_mem_usage=True)
+    pipe = runtime.load(getattr(diffusers, modes[task]), directory, dtype, low_cpu_mem_usage=True)
     pipe.vae.to(dtype=torch.float32)
     pipe.vae.enable_tiling()
     if device=="cuda":
@@ -185,11 +180,8 @@ def render_wan(directory, take, work, size, count, fps, folder=None):
     else:
         pipe.to(device)
     sampler = {"guidance_scale": take["guidance_scale"]} if "guidance_scale" in take else {}
-    with torch.inference_mode():
-        frames = pipe(prompt=take["prompt"], negative_prompt=take.get("negative",""),
-                      width=size[0],height=size[1],num_frames=count,num_inference_steps=take.get("steps",30),
-                      generator=torch.Generator(device="cpu").manual_seed(take.get("seed",0)),
-                      output_type="pil", **inputs, **sampler).frames[0]
+    interface = runtime.FIRST_IMAGE if task == contracts.IMAGE else runtime.FRAMES
+    frames = runtime.infer(pipe, interface, take, size, count, fps, conditioning=image, sampler=sampler)
     if len(frames)!=count or any(list(im.size)!=list(size) for im in frames):
         raise ValueError("Wan output geometry mismatch")
     import tempfile
