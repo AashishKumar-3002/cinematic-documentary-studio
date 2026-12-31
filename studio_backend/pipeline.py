@@ -229,6 +229,8 @@ class Pipeline:
                     evidence = self.store.take_row(db, project, review["result"]["take"])["recipe"]["receipt"]
                     if evidence["quality"] == "technical_pass" and evidence.get("semantic", {}).get("verdict") == "pass":
                         self._accept(db, run, step, row, row["take"], "orchestrator", "Local vision + technical draft gate")
+                    elif evidence.get("semantic", {}).get("verdict") == "unavailable" or evidence.get("sharpness", {}).get("verdict") == "unavailable":
+                        self._await(db, run, row, row["take"], "Reviewer unavailable; manual assessment required, no rerender")
                     else:
                         self._retry_or_review(db, run, step, row, row["take"], "Visual revision: " + str(evidence.get("semantic",{}).get("evidence","Local review flagged the take or was uncertain"))[:600])
                     return
@@ -261,7 +263,8 @@ class Pipeline:
                 elif result["kind"] == "video":
                     review = Render(capability="video.review", slot=f"review-{key[:12]}-{row['ordinal']}-{row['attempts']}",
                                     inputs=[InputRef(take=take)], prompt=step.operation.prompt,
-                                    review=ReviewOptions(vision="required", motion="moving" if step.operation.capability in NEURAL else "auto"))
+                                    review=ReviewOptions(vision="required", motion="moving" if step.operation.capability in NEURAL else "auto",
+                                        sharpness="required" if step.operation.generation and step.operation.generation.quality == "production" else "off"))
                     engine = registry.choose(self.studio.root, review, ["video"])
                     job_id = self.store.enqueue_in(db, project, review, "orchestrator", engine)
                     self._set_step(db, row, "reviewing", take=take, review_job=job_id)

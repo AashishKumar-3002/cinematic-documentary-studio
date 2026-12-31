@@ -133,6 +133,10 @@ def inputs(take):
     check(take.get("precision", "auto") in ("auto", "bf16"), "Unsupported LTX precision.")
     check(type(take.get("int8", False)) is bool, "Specify int8 as a boolean.")
     check(isinstance(take.get("negative", ""), str), "Invalid negative prompt.")
+    check(take.get("generation_quality", "preview") in ("preview", "production"), "Invalid generation quality.")
+    if "guidance_scale" in take:
+        check(type(take["guidance_scale"]) in (int, float) and 1 <= take["guidance_scale"] <= 10,
+              "Invalid guidance scale.")
     check(not ({"start", "src"} & take.keys()), "Use first, last or guide for LTX conditioning.")
     check("guide" not in take or not {"first", "last"} & take.keys(), "Use a guide or still keyframes.")
     paths = [take[k] for k in ("first", "last", "guide") if k in take]
@@ -373,6 +377,14 @@ def generate(folder, take, work, size, count, fps):
               and type(hold) is int and 0 < hold < count-1 and hold % 8 == 0,
               "Use an interior frame divisible by eight between supported image anchors.")
     model = video_catalog.entry(info["name"])
+    if take.get("generation_quality") == "production":
+        from tools import neural_quality
+        check(backend == "wan" and neural_quality.modern_wan(model)
+              and list(size) == neural_quality.WAN_PRODUCTION_SIZE,
+              "Direct production profile requires the admitted modern Wan geometry.")
+        neural_quality.guard(model, take["device"], count)
+    if "guidance_scale" in take:
+        check(backend == "wan", "Guidance scale override is supported only by Wan.")
     role = take.get("role", video_catalog.DEFAULT_ROLE)
     spec = video_catalog.load()["roles"][role]
     if spec["task"] == "image-to-video":

@@ -8,7 +8,7 @@ import time
 
 from .service import Studio
 from .contracts import (CreateProject, Render, InputRef, ReviewOptions, ProductionOptions,
-                        ProductionStep, StepInput, RunDraft, ProductionRun)
+                        ProductionStep, StepInput, RunDraft, ProductionRun, GenerationOptions)
 from tools.studio_runtime import find_tool
 
 
@@ -28,36 +28,85 @@ def media(s, take, out):
     return row["recipe"]["receipt"]
 
 
+def neural_steps(args, references, audio_take=None, footage=None):
+    """Explicit shot list: generate, check each take, conform, mix and check master."""
+    prompts = args.shot or [args.prompt]
+    options = GenerationOptions(quality=args.quality, negative_prompt=args.negative_prompt, steps=args.steps)
+    gate = ReviewOptions(motion="moving", require_audio=args.role == "sync-audio",
+                         vision=args.vision, sharpness="required" if args.quality == "production" else "off")
+    steps, shot_sources = [], []
+    for i, prompt in enumerate(prompts, 1):
+        key = f"shot-{i:02}" if args.shot else "generate"
+        if footage:
+            source = StepInput(take=footage[i-1])
+        else:
+            source = StepInput(step=key)
+        shot_sources.append(source)
+        op = Render(capability="video.animate" if references else "video.generate", slot=key,
+                    prompt=prompt, role=args.role, bits=args.bits, frames=args.frames,
+                    timeout_seconds=args.timeout, memory_wait_seconds=args.memory_wait,
+                    generation=options, seed=41+i)
+        if not footage:
+            steps.append(ProductionStep(id=key, operation=op, sources=references))
+        if args.shot:
+            steps.append(ProductionStep(id=f"qa-{i:02}", operation=Render(capability="video.review",
+                slot=f"review-{i:02}", prompt=prompt, review=gate), sources=[source]))
+    last = shot_sources[-1].step
+    if args.shot:
+        last = "compose"
+        steps.append(ProductionStep(id=last, operation=Render(capability="video.compose", slot="edit"),
+                     sources=shot_sources))
+    if audio_take:
+        steps.append(ProductionStep(id="mix", operation=Render(capability="video.sound", slot="mix"),
+                     sources=[StepInput(step=last), StepInput(take=audio_take)]))
+    return steps
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--neural", action="store_true", help="Use an existing benchmarked model pin; never install models")
     p.add_argument("--image", type=Path, help="Optional original opening image for neural image-to-video")
     p.add_argument("--prompt", default="Original cinematic scene: a sailboat glides past a quiet stone harbour at dawn, with moving mist and reflections.")
+    p.add_argument("--shot", action="append", help="Repeat 2–6 times for a multi-shot edit; each prompt is a separate shot")
+    p.add_argument("--footage", type=Path, action="append", help="Repeat with matching --shot prompts to review and assemble externally generated clips")
+    p.add_argument("--audio-file", type=Path, help="Optional user-provided audio mixed after assembly")
+    p.add_argument("--quality", choices=["preview","production"], default="preview")
+    p.add_argument("--negative-prompt", help="Modern Wan negative prompt override")
+    p.add_argument("--steps", type=int, help="Modern Wan sampler override (20–80)")
     p.add_argument("--role", choices=["cinematic","animation","preview","sync-audio","image-to-video"])
     p.add_argument("--bits", type=int, choices=[4,8,16])
     p.add_argument("--frames", type=int, default=49)
-    p.add_argument("--vision", choices=["off","optional","required"], default="off")
+    p.add_argument("--vision", choices=["off","optional","required"], default=None, help="Production defaults to required; off is an explicit human-review-only run")
     p.add_argument("--timeout", type=int, default=3600)
     p.add_argument("--memory-wait", type=int, help="Seconds to wait for memory (default: up to 600, bounded by job timeout)")
     args = p.parse_args(argv)
+    if (args.quality == "production" or args.shot or args.audio_file or args.negative_prompt is not None or args.steps is not None) and not (args.neural or args.footage):
+        p.error("Generation profiles, shot prompts and audio import require --neural or --footage")
+    if args.footage and (args.neural or args.image or not args.shot or len(args.footage)!=len(args.shot) or args.negative_prompt is not None or args.steps is not None or args.bits is not None):
+        p.error("Use one --footage per --shot, without neural generation, image or sampler overrides")
+    if args.shot and (not 2 <= len(args.shot) <= 6 or args.image):
+        p.error("Use 2–6 --shot prompts without --image")
+    if args.quality == "production" and args.vision == "optional":
+        p.error("Production review requires vision or explicit --vision off for human review")
+    args.vision = args.vision or ("required" if args.quality == "production" else "off")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     s = Studio(out/"state")
     s.create(CreateProject(project="benchmark",title="Local production baseline",mode="autonomous"))
-    summary = {"mode":"neural" if args.neural else "synthetic integration", "hardware":s.engine_status()["hardware"],
-               "creative_review":"pending", "runs":[], "note":"Technical evidence only, not a professional-quality certification"}
+    summary = {"mode":"neural" if args.neural else "external footage" if args.footage else "synthetic integration", "hardware":s.engine_status()["hardware"],
+               "creative_review":"pending", "generation_quality":args.quality, "vision":args.vision, "runs":[], "note":"Technical evidence only, not a professional-quality certification"}
     start = time.monotonic()
     try:
-        if args.neural:
+        if args.neural or args.footage:
             references = []
             if args.image:
                 image = s.import_asset("benchmark","reference",args.image)
                 references = [StepInput(take=image["id"])]
-            op = Render(capability="video.animate" if references else "video.generate",slot="master",
-                        prompt=args.prompt,role=args.role,bits=args.bits,frames=args.frames,timeout_seconds=args.timeout,
-                        memory_wait_seconds=args.memory_wait)
-            steps = [ProductionStep(id="generate",operation=op,sources=references)]
+            audio_take = s.import_asset("benchmark","soundtrack",args.audio_file)["id"] if args.audio_file else None
+            footage = [s.import_asset("benchmark",f"source-{i:02}",path)["id"]
+                       for i,path in enumerate(args.footage or [],1)]
+            steps = neural_steps(args, references, audio_take, footage)
         else:
             footage = []
             for i, pattern in enumerate(("testsrc2=s=320x192:r=24", "testsrc2=s=320x192:r=24,hue=h=90")):
@@ -76,8 +125,9 @@ def main(argv=None):
                                          sources=[StepInput(step="film"),StepInput(take=voice["id"])]))
         last = steps[-1].id
         steps.append(ProductionStep(id="qa",operation=Render(capability="video.review",slot="review",
-            prompt=args.prompt if args.neural else "Two moving synthetic test patterns",
-            review=ReviewOptions(motion="moving",require_audio=not args.neural or args.role=="sync-audio",vision=args.vision)),
+            prompt="\n".join(args.shot or [args.prompt]) if args.neural or args.footage else "Two moving synthetic test patterns",
+            review=ReviewOptions(motion="moving",require_audio=bool(not (args.neural or args.footage) or args.audio_file or args.role=="sync-audio"),vision=args.vision,
+                                 sharpness="required" if args.quality=="production" else "off")),
             sources=[StepInput(step=last)]))
         plan = ProductionRun(title="Backend benchmark",expected_revision=0,policy="technical-preview",steps=steps)
         key = s.pipeline.create("benchmark",plan,"owner")["id"]
@@ -90,6 +140,15 @@ def main(argv=None):
                 break
         row = s.pipeline.status("benchmark",key)
         summary.update(state=row["state"], run=key, steps=row["steps"])
+        # Preserve every generated candidate and every review, even when a shot gate
+        # stops the run before the edit. Never label a rejected shot as the master.
+        for step in row["steps"]:
+            if not step["take"]:
+                continue
+            if step["id"].startswith("shot-") or step["id"] == "generate":
+                media(s, step["take"], out / (step["id"] + ".mp4"))
+            elif step["id"].startswith("qa-"):
+                media(s, step["take"], out / (step["id"] + ".json"))
         candidate = next((r["take"] for r in row["steps"] if r["id"]==last),None)
         if candidate:
             summary["delivery"] = media(s,candidate,out/"master.mp4")
@@ -99,6 +158,9 @@ def main(argv=None):
             shutil.copyfile(s.store.blobs/report["blob"],out/"visual-review.json")
             summary["review"] = json.loads((out/"visual-review.json").read_text(encoding="utf8"))
         summary["status"] = "technical_pass" if row["state"]=="completed_draft" else "needs_review" if row["state"]=="waiting_review" else "blocked"
+        if args.quality == "production" and args.vision == "off" and summary["status"] == "technical_pass":
+            summary["status"] = "needs_review"
+            summary["note"] = "Production candidate requires human semantic review; no automated creative approval"
         if summary["status"] == "blocked":
             summary["error"] = next((r["error"] for r in reversed(row["steps"]) if r.get("error")), None)
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:

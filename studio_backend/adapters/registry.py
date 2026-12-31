@@ -73,6 +73,12 @@ def video_build(root, folder, spec, inputs):
         args.extend(["--frames", str(spec["frames"])])
     if spec["bits"] is not None:
         args.extend(["--bits", str(spec["bits"])])
+    if generation := spec.get("generation"):
+        args.extend(["--quality", generation["quality"]])
+        if generation.get("negative_prompt") is not None:
+            args.append("--negative-prompt=" + generation["negative_prompt"])
+        if generation.get("steps") is not None:
+            args.extend(["--steps", str(generation["steps"])])
     if inputs:
         args.extend(["--image", str(folder / inputs[0]["file"])])
     return args, report / "render/generated.mp4", report / "report.json"
@@ -286,7 +292,7 @@ def validate(spec: Render, kinds):
     if spec.prompt and cap not in ("video.generate", "video.animate", "production.plan", "production.film",
                                   "production.episode", "audio.speech", "video.review"):
         raise ValueError("Prompt does not apply to this operation")
-    for name, allowed in (("production", {"production.plan", "production.film", "production.episode", "video.finish"}),
+    for name, allowed in (("generation", {"video.generate", "video.animate"}), ("production", {"production.plan", "production.film", "production.episode", "video.finish"}),
                           ("voice", {"audio.speech"}), ("sound", {"video.sound"}), ("review", {"video.review"}),
                           ("performance", {"character.performance"}), ("lipsync", {"video.lipsync"}), ("native", {"video.native"})):
         if getattr(spec, name) is not None and cap not in allowed:
@@ -473,7 +479,7 @@ def execute(root, store, job):
         receipt["audio"] = bool(audio)
     if report and report.is_file():
         receipt.update({k: detail[k] for k in ("model", "backend", "hardware", "render_seconds", "continuity",
-                        "events", "semantic", "scaling", "source_sha256", "voice", "route", "limitations", "model_sha256", "renderer_sha256") if k in detail})
+                        "events", "semantic", "sharpness", "generation_profile", "scaling", "source_sha256", "voice", "route", "limitations", "model_sha256", "renderer_sha256") if k in detail})
         receipt["report"] = report.relative_to(store.directory).as_posix()
         receipt["report_sha256"] = _digest(report)
         if detail.get("model"):

@@ -36,6 +36,12 @@ class InputRef(Contract):
     slot: Slug | None = None
 
 
+class GenerationOptions(Contract):
+    quality: Literal["preview", "production"] = "preview"
+    negative_prompt: Annotated[str, Field(max_length=2000)] | None = None
+    steps: Annotated[int, Field(ge=20, le=80)] | None = None
+
+
 class Render(Contract):
     capability: Literal["video.hold", "video.compose", "video.generate", "video.animate",
                         "video.finish", "video.sound", "video.review", "audio.speech",
@@ -53,6 +59,7 @@ class Render(Contract):
     memory_wait_seconds: Annotated[int, Field(ge=0, le=86400)] | None = None
     # Optional frame ranges for each composition input, converted to 24 fps.
     trims: list[list[int]] = Field(default_factory=list, max_length=64)
+    generation: GenerationOptions | None = None
     production: ProductionOptions | None = None
     voice: VoiceOptions | None = None
     sound: SoundOptions | None = None
@@ -119,6 +126,7 @@ class SoundOptions(Contract):
 class ReviewOptions(Contract):
     motion: Literal["auto", "hold", "moving"] = "auto"
     require_audio: bool = False
+    sharpness: Literal["off", "advisory", "required"] = "off"
     vision: Literal["off", "optional", "required"] = "off"
 
 
