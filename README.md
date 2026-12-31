@@ -241,4 +241,4 @@ python tools/check_repository.py
 
 Install `requirements/test.txt` for the full offline suite, then run `python -m unittest discover -s tests -t . -v`. See [contributing](CONTRIBUTING.md) for source, media and testing requirements. Explicit neural smoke runs require independently provisioned models.
 
-Original contributions are [MIT licensed](LICENSE). Third-party engines, models, skills and media retain their own terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Thanks to [Moh4696/cinematic-skill](https://github.com/Moh4696/cinematic-skill) and the upstream projects that make local media production possible. Publishing and paid external services require explicit authorization.
+Original contributions are [MIT licensed](LICENSE). Third-party engines, models, skills and media retain their own terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Thanks to the upstream projects that make local media production possible. Publishing and paid external services require explicit authorization.
