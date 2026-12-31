@@ -253,9 +253,11 @@ every prompt on every device.
 The CLI, REST and MCP `video.generate`/`video.animate` contract accepts
 `generation: {"quality":"production","steps":50,"negative_prompt":"unintended blur"}`.
 Omit overrides to use profile defaults. Preview remains the default for existing
-clients. Production direct inference is currently an experimental CUDA profile
-for the admitted modern Wan layout; other layouts fail explicitly instead of
-silently using a preview size. This does not change the independent native
+clients. Production selects an experimental profile using the pinned recipe, total memory,
+device and frame count. MLX preserves its distilled schedule, LTX supports streamed
+and NF4 execution, and Wan and joint CUDA AV use sequential offload. The profile
+records the requested native dimensions and steps. Only expanded Wan accepts
+direct sampler overrides. This does not change the independent native
 `production.film`/`production.episode` hybrid quality options.
 
 An explicit `video.review` may set
@@ -300,3 +302,59 @@ for loading and inference. Choose the interface by argument and return format
 setup, specialized encoders, chunk scheduling and encoding in the caller.
 Never import a class supplied directly by a Hub tag. A new runtime such as
 MLX uses its own execution protocol. Qualify every requested role separately.
+
+### Local ComfyUI workflows
+
+Run a trusted ComfyUI server on 127.0.0.1 (port 8188, override with
+RUSHES_COMFY_PORT). Install the required nodes and weights yourself. Review
+all nodes and avoid external API or paid nodes. A local server can still run
+networked or executable custom nodes. Only expose graphs you trust to agents.
+Use a separate owner-controlled directory outside imported projects.
+
+Export an API-format graph with one MP4 output at 24 fps and literal controls
+for prompt, seed and frame count. Replace these illustrative node IDs and
+fields with those in your export. Registration checks node availability
+against the server. It does not run inference or verify installed weights.
+
+```bash
+export RUSHES_COMFY_WORKFLOWS="$HOME/.rushes/workflows"
+python -m studio_backend.workflows my-shot graph.json --quality production \
+  --role cinematic --bind prompt=6.text --bind seed=3.seed \
+  --bind frames=5.length --output 9
+python -m studio_backend models --role cinematic
+python -m studio_backend.benchmark --neural --workflow my-shot \
+  --quality production --vision off --attempts 2 --frames 49 \
+  --shot "A red tram advances down a bridge at dawn." \
+  --shot "Side view of the red tram arriving at the platform at dawn." \
+  --out output/workflow-run
+```
+
+Select a graph in REST/MCP with generation.workflow. For image jobs register
+a separate image-to-video role graph with --bind image=10.image and use
+--image or one --shot-image per shot. For sync-audio use a joint AV graph,
+omit external sound and inspect audible events against the action. Optional
+bindings are steps and negative_prompt. The graph owns precision, resolution
+and memory. Each take records the graph digest. Timeout or cancellation stops
+the Rushes worker. Check prompt-id.txt and the ComfyUI queue for remote work
+that may still be running before restarting or leaving a rental.
+
+The same protocol can test local HunyuanVideo, multi-transformer Wan or LTX
+graphs if their installed nodes and controls match. No vendor API keys or
+provider-specific model downloads are included. These are candidate workflows
+until real renders have been inspected.
+
+### Validation and retry budget
+
+Use --attempts 1 (default) for the first run. A larger value (up to 8) allows
+that many generation attempts per shot, including failures. Each generated
+shot is checked before selection on retry-enabled benchmarks. Inspect the
+original job logs and retained takes in state. A reviewer outage requires
+manual review. No process should interpret a technical pass as creative approval.
+
+On a qualified device, test the same two prompts above without --workflow
+for the pinned runtime. Repeat with two original opening frames, then test
+--role sync-audio separately with a joint model and a door opening and closing.
+Check that the creak and latch align with the visible movement. Inspect the
+master and per-shot reports for identity, direction, duplicate frames, focus,
+cuts and audio. Record actual hardware, model revision, timings, attempts,
+and human verdict. Independent prompts or references do not guarantee continuity.

@@ -59,6 +59,12 @@ def media_build(root, folder, spec, inputs):
 
 
 def video_build(root, folder, spec, inputs):
+    workflow = (spec.get("generation") or {}).get("workflow")
+    if workflow:
+        from .comfy import manifest
+        graph, digest = manifest(workflow, spec)
+        (folder / "workflow.json").write_text(json.dumps(dict(spec=spec, inputs=inputs, workflow=graph, digest=digest)))
+        return [sys.executable, "-m", "studio_backend.adapters.comfy", str(folder)], folder / "generated.mp4", folder / "report.json"
     report = folder / "engine-report"
     role = spec["role"] or ("image-to-video" if inputs else "cinematic")
     args = [str(video_python(root)), "-Es", str(root / "video.py"), "generate", "--role", role,
@@ -348,6 +354,12 @@ def output_kind(cap):
 
 def choose(root, spec: Render, kinds):
     cap = validate(spec, kinds)
+    if spec.generation and spec.generation.workflow:
+        from .comfy import manifest
+        manifest(spec.generation.workflow, spec.model_dump())
+        if not media_ready(root)[0]:
+            raise ValueError("ComfyUI output verification requires FFmpeg")
+        return "local-video"
     for a in ADAPTERS.values():
         if cap in a.capabilities:
             ready, reason = a.ready(root)
@@ -478,7 +490,7 @@ def execute(root, store, job):
             raise ValueError("Missing audio stream")
         receipt["audio"] = bool(audio)
     if report and report.is_file():
-        receipt.update({k: detail[k] for k in ("model", "backend", "hardware", "render_seconds", "continuity",
+        receipt.update({k: detail[k] for k in ("workflow", "model", "backend", "hardware", "render_seconds", "continuity",
                         "events", "semantic", "sharpness", "generation_profile", "scaling", "source_sha256", "voice", "route", "limitations", "model_sha256", "renderer_sha256") if k in detail})
         receipt["report"] = report.relative_to(store.directory).as_posix()
         receipt["report_sha256"] = _digest(report)

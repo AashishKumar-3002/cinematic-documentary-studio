@@ -14,6 +14,23 @@ TERMINAL = {"completed", "completed_draft", "cancelled"}
 MAX_ACTIVE_RUNS = 32
 
 
+def correction(evidence):
+    advice = {
+        "limited_motion": "Show the requested action progressing clearly from start to finish.",
+        "possible_freeze": "Keep the subject moving continuously through the shot.",
+        "possible_moving_region_blur": "Keep moving edges in sharp focus with minimal motion smear.",
+        "black": "Maintain visible detail in shadows.",
+        "white": "Preserve highlight detail.",
+        "inaudible_audio": "Make the requested sound clearly audible.",
+    }
+    events = evidence.get("events") or {}
+    fixes = [message for key, message in advice.items() if key in events]
+    semantic = evidence.get("semantic") or {}
+    if semantic.get("verdict") == "revise":
+        fixes.append(str(semantic.get("evidence", ""))[:400])
+    return "Visual revision: " + (" ".join(fixes) or "Review the action and composition.")
+
+
 class Pipeline:
     def __init__(self, studio):
         self.studio, self.store = studio, studio.store
@@ -227,12 +244,13 @@ class Pipeline:
                         self._await(db, run, row, row["take"], "Local review failed; manual assessment required")
                         return
                     evidence = self.store.take_row(db, project, review["result"]["take"])["recipe"]["receipt"]
-                    if evidence["quality"] == "technical_pass" and evidence.get("semantic", {}).get("verdict") == "pass":
+                    if evidence["quality"] == "technical_pass" and (run["plan"]["policy"] == "technical-preview"
+                            or evidence.get("semantic", {}).get("verdict") == "pass"):
                         self._accept(db, run, step, row, row["take"], "orchestrator", "Local vision + technical draft gate")
                     elif evidence.get("semantic", {}).get("verdict") == "unavailable" or evidence.get("sharpness", {}).get("verdict") == "unavailable":
                         self._await(db, run, row, row["take"], "Reviewer unavailable; manual assessment required, no rerender")
                     else:
-                        self._retry_or_review(db, run, step, row, row["take"], "Visual revision: " + str(evidence.get("semantic",{}).get("evidence","Local review flagged the take or was uncertain"))[:600])
+                        self._retry_or_review(db, run, step, row, row["take"], correction(evidence))
                     return
                 if row["state"] != "queued":
                     return
@@ -258,6 +276,16 @@ class Pipeline:
                     self._await(db, run, row, take, "Owner review required")
                 elif receipt["quality"] != "technical_pass":
                     self._retry_or_review(db, run, step, row, take, "Native quality checks flagged the take")
+                elif (policy == "technical-preview" and step.operation.capability in NEURAL
+                      and step.attempts > 1 and step.operation.generation):
+                    review = Render(capability="video.review", slot=f"gate-{key[:12]}-{row['ordinal']}-{row['attempts']}",
+                                    inputs=[InputRef(take=take)], prompt=step.operation.prompt,
+                                    review=ReviewOptions(vision=step.operation.generation.retry_vision, motion="moving",
+                                        require_audio=step.operation.role == "sync-audio",
+                                        sharpness="required" if step.operation.generation.quality == "production" else "off"))
+                    engine = registry.choose(self.studio.root, review, ["video"])
+                    review_id = self.store.enqueue_in(db, project, review, "orchestrator", engine)
+                    self._set_step(db, row, "reviewing", take=take, review_job=review_id)
                 elif policy == "technical-preview" or result["kind"] == "report":
                     self._accept(db, run, step, row, take, "orchestrator", "Explicit technical draft policy; not creative approval")
                 elif result["kind"] == "video":

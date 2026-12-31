@@ -31,3 +31,19 @@ class NeuralQualityTests(unittest.TestCase):
         result = quality.production_admission(self.recipe, mem,49)
         self.assertTrue(result["hardware_compatible"])
         self.assertTrue(result["memory_blockers"])
+
+    def test_profile_matrix(self):
+        from tools.video_catalog import entry
+        systems = [
+            ("ltx25-mlx-q4", "mps", 16, None, [640,384], 8),
+            ("ltx098-2b-distilled", "cuda", 16, 4096, [512,320], 8),
+            ("ltx2-av", "cuda", 96, 32768, [832,480], 30),
+            ("wan21-1.3b", "cuda", 64, 16384, [832,480], 30),
+        ]
+        for model, device, ram, vram, size, steps in systems:
+            system = dict(device=device, memory_gib=ram, vram_mib=vram)
+            plan = quality.plan(dict(self.pin,system=system),entry(model),49,"production")
+            self.assertEqual((plan["size"],plan["steps"]), (size,steps))
+            self.assertFalse(plan["production_verified"])
+        with self.assertRaises(ValueError):
+            quality.production_profile(entry("ltx2-av"),dict(device="cuda",memory_gib=16,vram_mib=4096),49)

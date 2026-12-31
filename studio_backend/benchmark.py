@@ -31,7 +31,7 @@ def media(s, take, out):
 def neural_steps(args, references, audio_take=None, footage=None):
     """Explicit shot list: generate, check each take, conform, mix and check master."""
     prompts = args.shot or [args.prompt]
-    options = GenerationOptions(quality=args.quality, negative_prompt=args.negative_prompt, steps=args.steps)
+    options = GenerationOptions(retry_vision=args.vision, workflow=getattr(args,"workflow",None), quality=args.quality, negative_prompt=args.negative_prompt, steps=args.steps)
     gate = ReviewOptions(motion="moving", require_audio=args.role == "sync-audio",
                          vision=args.vision, sharpness="required" if args.quality == "production" else "off")
     steps, shot_sources = [], []
@@ -47,7 +47,7 @@ def neural_steps(args, references, audio_take=None, footage=None):
                     timeout_seconds=args.timeout, memory_wait_seconds=args.memory_wait,
                     generation=options, seed=41+i)
         if not footage:
-            steps.append(ProductionStep(id=key, operation=op, sources=references))
+            steps.append(ProductionStep(id=key, operation=op, sources=references[i-1:i], attempts=getattr(args,"attempts",1)))
         if args.shot:
             steps.append(ProductionStep(id=f"qa-{i:02}", operation=Render(capability="video.review",
                 slot=f"review-{i:02}", prompt=prompt, review=gate), sources=[source]))
@@ -65,7 +65,10 @@ def neural_steps(args, references, audio_take=None, footage=None):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--workflow", help="Owner-installed local ComfyUI workflow name")
+    p.add_argument("--attempts", type=int, choices=range(1,9), default=1)
     p.add_argument("--neural", action="store_true", help="Use an existing benchmarked model pin; never install models")
+    p.add_argument("--shot-image", type=Path, action="append", help="One opening image per --shot")
     p.add_argument("--image", type=Path, help="Optional original opening image for neural image-to-video")
     p.add_argument("--prompt", default="Original cinematic scene: a sailboat glides past a quiet stone harbour at dawn, with moving mist and reflections.")
     p.add_argument("--shot", action="append", help="Repeat 2–6 times for a multi-shot edit; each prompt is a separate shot")
@@ -81,7 +84,11 @@ def main(argv=None):
     p.add_argument("--timeout", type=int, default=3600)
     p.add_argument("--memory-wait", type=int, help="Seconds to wait for memory (default: up to 600, bounded by job timeout)")
     args = p.parse_args(argv)
-    if args.image:
+    if (args.workflow or args.attempts > 1) and not args.neural:
+        p.error("--workflow and retries require --neural")
+    if args.shot_image and (args.image or not args.shot or len(args.shot_image) != len(args.shot)):
+        p.error("Supply one --shot-image per --shot without --image")
+    if args.image or args.shot_image:
         if not args.neural or args.role == "sync-audio":
             p.error("--image requires --neural and an image-capable role. Joint image/audio is unavailable")
         args.role = "image-to-video"
@@ -109,6 +116,9 @@ def main(argv=None):
             if args.image:
                 image = s.import_asset("benchmark","reference",args.image)
                 references = [StepInput(take=image["id"])]
+            for i, path in enumerate(args.shot_image or [], 1):
+                image = s.import_asset("benchmark", f"reference-{i}", path)
+                references.append(StepInput(take=image["id"]))
             audio_take = s.import_asset("benchmark","soundtrack",args.audio_file)["id"] if args.audio_file else None
             footage = [s.import_asset("benchmark",f"source-{i:02}",path)["id"]
                        for i,path in enumerate(args.footage or [],1)]
@@ -137,7 +147,7 @@ def main(argv=None):
             sources=[StepInput(step=last)]))
         plan = ProductionRun(title="Backend benchmark",expected_revision=0,policy="technical-preview",steps=steps)
         key = s.pipeline.create("benchmark",plan,"owner")["id"]
-        for _ in range(len(steps)*3+2):
+        for _ in range(len(steps)*5*args.attempts+2):
             result = s.work_once()
             row = s.pipeline.status("benchmark",key)
             if result:
