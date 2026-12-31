@@ -68,3 +68,7 @@ projects/lake-nyos/film/sfx_cues.json
 .cursor/skills/
 .github/skills/
 .agent-skills/
+
+# Machine-local video environments, reports, and logs
+/.venv-ltx*/
+/ltx-report-*/

@@ -44,9 +44,9 @@ def settings(plan):
           all(type(n) is int and n > 0 and n % 2 == 0 for n in size), "Use two even pixel dimensions.")
     a, b = map(Fraction, plan["spec"]["aspect"].split(":"))
     check(abs(size[0] - size[1] * a / b) <= 2, "Size must match the planned aspect.")
-    check(filled(cfg.get("audio")), "Specify the final audio mix path or silent.")
-    check(cfg["audio"] == "silent" or Path(cfg["audio"]).suffix.lower() in
-          (".wav", ".flac", ".ogg", ".mp3", ".m4a"), "Use a local audio mix or silent.")
+    check(filled(cfg.get("audio")), "Specify the final audio mix path, generated or silent.")
+    check(cfg["audio"] in ("silent", "generated") or Path(cfg["audio"]).suffix.lower() in
+          (".wav", ".flac", ".ogg", ".mp3", ".m4a"), "Use a local audio mix, generated or silent.")
     moving = []
     for shot in plan["shots"]:
         quality_selection.policy(plan, shot)
@@ -152,6 +152,10 @@ def run(tool, *args):
     return result.stdout
 
 
+class NoVisibleMotion(ValueError):
+    """A valid encoded clip failed the motion requirement."""
+
+
 def verify(path, fps, count, moving=False, sound=False):
     data = json.loads(run("ffprobe", "-count_frames", "-show_streams", "-of", "json", path))
     video = next((s for s in data["streams"] if s["codec_type"] == "video"), {})
@@ -169,8 +173,9 @@ def verify(path, fps, count, moving=False, sound=False):
                    for i in range(pixels, len(raw), pixels)]
         metrics["changed_pairs"] = sum(d > 0.5 for d in changes)
         metrics["max_luma_step"] = round(max(changes, default=0), 3)
-        check(any(sum(abs(a-b) for a, b in zip(raw[:pixels], raw[i:i+pixels])) > pixels // 2
-                  for i in range(pixels, len(raw), pixels)), "No visible change in motion shot.")
+        if not any(sum(abs(a-b) for a, b in zip(raw[:pixels], raw[i:i+pixels])) > pixels // 2
+                   for i in range(pixels, len(raw), pixels)):
+            raise NoVisibleMotion("No visible change in motion shot.")
     return metrics
 
 
@@ -366,7 +371,10 @@ def record(folder, plan, shot, script, index=0):
     selected = choice(shot, index)["take"]
     if selected["route"] == "ltx":
         from tools import local_video_ai
-        context.append(local_video_ai.metadata(selected["model"], True)["sha256"])
+        resolved, info = local_video_ai.resolved_model(selected)
+        context.append(info["sha256"])
+        if resolved is not selected:
+            context.append(resolved)
     if config:
         context.append(config)
     digest = hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
@@ -407,10 +415,32 @@ def evidence(folder, plan, script):
         names.extend(files(i))
         names.extend(data["source"]["inputs"])
     audio = plan["delivery"]["audio"]
-    if audio != "silent":
+    if audio not in ("silent", "generated"):
         inside(folder, audio)
         names.append(audio)
     return list(dict.fromkeys(names))
+
+
+def generated_mix(folder, plan, fps, temp):
+    """Place each decoded stereo track on the frame clock without accumulating AAC padding."""
+    import wave
+    mix = temp / "generated.wav"
+    heard = False
+    with wave.open(str(mix), "wb") as out:
+        out.setparams((2, 2, 48000, 0, "NONE", "not compressed"))
+        for i, shot in enumerate(plan["shots"]):
+            path = inside(folder, files(i)[0])
+            length = round(shot["out"] * 48000 / fps) - round(shot["in"] * 48000 / fps)
+            tracks = run("ffprobe", "-select_streams", "a:0", "-show_entries", "stream=index",
+                         "-of", "csv=p=0", path)
+            pcm = b""
+            if tracks.strip():
+                pcm = run("ffmpeg", "-nostdin", "-i", path, "-map", "0:a:0", "-ar", "48000",
+                          "-ac", "2", "-f", "s16le", "-")
+                heard = heard or any(pcm)
+            out.writeframes(pcm[:length * 4].ljust(length * 4, b"\x00"))
+    check(heard, "No shot audio found. Choose silent or provide a mix.")
+    return mix
 
 
 def conform(folder, plan, script, fps, temp):
@@ -421,9 +451,12 @@ def conform(folder, plan, script, fps, temp):
                         encoding="ascii")
     args = ["-f", "concat", "-safe", "0", "-i", playlist]
     audio = plan["delivery"]["audio"]
-    if audio != "silent":
+    if audio == "silent":
+        args += ["-map", "0:v:0", "-an"]
+    else:
+        mix = generated_mix(folder, plan, fps, temp) if audio == "generated" else inside(folder, audio)
         args += ["-protocol_whitelist", "file", "-format_whitelist", "wav,mp3,flac,mov,ogg",
-                 "-i", inside(folder, audio), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac",
+                 "-i", mix, "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac",
                  "-af", f"atrim=duration={float(plan['frames'] / fps)},asetpts=PTS-STARTPTS"]
     target = temp / "master.mp4"
     run("ffmpeg", "-nostdin", *args, "-vf", f"setpts=N/({fps}*TB)", "-r", str(fps),

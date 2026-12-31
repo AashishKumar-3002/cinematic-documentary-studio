@@ -1,0 +1,200 @@
+# Local video production · Phase 2.7
+
+[The repository catalogue](generation/models.lock.json) records the exact Hub
+commits, component sources, task preferences, and memory estimates. A repository
+recommendation is an initial choice. A device pin is evidence that a benchmark
+ran successfully on one machine. Neither certifies artistic quality.
+
+## First run
+
+Use Python 3.11 or 3.12, FFmpeg and FFprobe on PATH. Run commands from the
+checkout. On Windows substitute `py -3.12` for `python3.12`. Skip base setup
+if the private environment already works.
+
+    python3.12 video.py setup
+    python3.12 video.py catalog
+    python3.12 video.py check --role preview
+    python3.12 video.py models
+
+The catalogue command shows current-device recommendations for all roles.
+Read each selected publisher's model card and terms, including the encoder when
+listed below. Confirm with --reviewed-licenses only after review. Model access
+can be gated even when local inference has no API charge. The first approved
+auto run can stage one package. Use --model ID to choose a specific candidate.
+Auto without approval only compares installed candidates. A matching pin is
+reused unless --refresh or an explicit --model requests a new trial.
+
+    python3.12 video.py auto --role preview --refresh --reviewed-licenses --wait 3600
+    python3.12 video.py generate --role preview --frames 49 --prompt "A bright tram crosses a bridge at sunrise."
+
+Check the printed report directory. The preview field points to the successful
+benchmark and output to a prompted clip. The default frame count is the tested
+length. LTX uses 8k+1 frames and Wan uses 4k+1. Longer renders need more memory.
+
+## Choosing a production role
+
+| Role | Workload | First choice on a 16 GiB Apple Silicon machine | First choice on a 4 GiB CUDA / 16 GiB host |
+|---|---|---|---|
+| cinematic | Natural motion and detail | LTX-2.5 MLX Q4 | LTX-Video 2B distilled |
+| animation | Stylized motion, including hand-drawn styles | LTX-2.5 MLX Q4 | LTX-Video 2B distilled |
+| preview | Low latency | LTX-Video 2B distilled | LTX-Video 2B distilled |
+| image-to-video | First frame conditioning | LTX-2.5 MLX Q4 | LTX-Video 2B distilled |
+| sync-audio | Joint audio and video | LTX-2.5 MLX Q4 | No verified capacity profile |
+
+These are preferences from published capabilities and conservative estimates,
+not measurements on these machines. The app considers installed RAM and total
+VRAM first. Memory pressure, free CUDA memory, disk, and runtime availability
+govern execution. Use --bits 4, --bits 8 or --bits 16 to constrain the transformer
+format. A hard constraint never silently falls back. Without a constraint the
+installer selects the first compatible recipe with an available runtime. If
+the native engine is missing, the general video roles can use Diffusers.
+
+### Apple Silicon
+
+The independent [MLX CLI](https://github.com/dgrauet/ltx-2-mlx/tree/2c99f859348cb2d0bc21427979a71823a63a7604)
+uses Metal, block streaming, and prequantized 4-bit or 8-bit weights. Setup
+installs two subpackages of that commit with Git into a separate environment.
+An explicit STUDIO_MLX_BINARY can point to a compatible trusted CLI. This path
+does not require Phosphene or import its private files.
+
+Request access to the [Q4 pack](https://huggingface.co/dgrauet/ltx-2.5-mlx-q4)
+or [Q8 pack](https://huggingface.co/dgrauet/ltx-2.5-mlx-q8) on the Hub. Use the
+same account when authenticating locally. Do not commit tokens or paste them
+into reports. The studio shares one install per precision across roles.
+
+Both `auto` and `install` default to the distilled package. The pinned
+[distilled pipeline](https://github.com/dgrauet/ltx-2-mlx/blob/2c99f859348cb2d0bc21427979a71823a63a7604/packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/distilled.py)
+uses the same distilled transformer in both stages. The package keeps the
+text encoder, image conditioning, upscalers, audio components and tokenizers.
+It skips the separate dev transformer and LoRA.
+
+| Precision | Default download | Full download |
+| --- | ---: | ---: |
+| Q4 | ~30.5 GB | ~50.7 GB |
+| Q8 | ~45.2 GB | ~74.7 GB |
+
+These are decimal estimates. The offline catalogue rounds up in GiB. Use
+`install --dry-run` to check the locked revision without downloading weights.
+Read `download_plan.download_bytes`, `excluded_files` and `sufficient_disk`.
+The disk check allows 3 GiB beyond the missing files. A successful dry run
+describes the plan and does not confirm gated access or rendering.
+
+    python3.12 video.py setup --engine mlx
+    .venv-ltx-3.12/bin/hf auth login
+    python3.12 video.py install --role cinematic --bits 4 --dry-run
+    python3.12 video.py auto --role cinematic --bits 4 --refresh --reviewed-licenses --wait 3600
+    python3.12 video.py auto --role sync-audio --bits 4 --wait 3600
+    python3.12 video.py generate --role sync-audio --frames 49 --prompt "A heavy door swings open with a loud creak."
+
+Only use the following optional commands if you need the dev and LoRA
+files for a separate workflow. Studio continues to render in distilled mode.
+On an existing distilled installation the installer verifies and reuses the
+base files and stages only missing extras. Existing full packs stay intact.
+The upgrade leaves a valid distilled benchmark pin usable.
+
+    python3.12 video.py install --bits 4 --package full --dry-run
+    python3.12 video.py install --bits 4 --package full --reviewed-licenses
+
+The older optional Phosphene adapter is separate. Use STUDIO_MODEL_DIRS,
+LTX_HELPER_SCRIPT and LTX_HELPER_PYTHON only for explicitly trusted legacy
+packs with a sibling Gemma encoder. The managed installer never searches other
+applications. Legacy packs are not interchangeable with the native MLX layout.
+
+### Windows and Linux with CUDA
+
+For a 4 GiB RTX laptop, the optional NF4 engine quantizes the LTX transformer
+at load time, streams the T5 encoder and offloads VAE layers. The source download
+is still full size. A CUDA-enabled PyTorch environment is required. Automatic
+selection prefers NF4 on GPUs up to 6 GiB when the backend is installed.
+For a confirmed 4-bit requirement, specify --bits 4.
+
+    py -3.12 video.py setup --engine nf4
+    py -3.12 video.py auto --role preview --bits 4 --refresh --reviewed-licenses --wait 3600
+    py -3.12 video.py generate --role preview --prompt "A red ball rolls across a sunlit courtyard."
+
+The optional AV environment uses Diffusers 0.37.1, PyAV and sequential CPU
+offload. It changes the runtime fingerprint, so benchmark again after installing
+it. The catalogue reserves this path for larger BF16 CUDA machines with at
+least 80 GiB host RAM and 24 GiB VRAM. Do not run it on the 4 GiB profile.
+
+    py -3.12 video.py setup --engine av
+    py -3.12 video.py auto --role sync-audio --reviewed-licenses
+
+### First images and edited cuts
+
+    python3.12 video.py auto --role image-to-video --wait 3600
+    python3.12 video.py generate --image reference.png --frames 49 --prompt "The subject turns into the sunlight."
+
+The image role benchmarks a local test frame. A user-supplied --image selects
+that role and copies an RGB reference into the local report. For studio motion
+jobs use a take with route set to ltx, role set to the desired policy, and
+model omitted or set to auto. For image-to-video provide first. Standalone
+video generation and production cuts use the same pin resolver.
+
+Set delivery.audio to generated to place each shot's own sound on the frame
+timeline. Shots without sound get silence. Set it to silent to remove sound,
+or supply a local master mix. The audio benchmark verifies stream presence,
+start time, duration and non-silence. It cannot establish lip sync or artistic
+alignment. Preview each clip before approving an edit.
+
+## Indexing and revision control
+
+    python3.12 video.py catalog --online
+
+This opt-in command queries the [Hugging Face Hub API](https://huggingface.co/docs/huggingface_hub/en/package_reference/hf_api)
+for text-to-video, image-to-video and still-image metadata. It compares current
+commits to the lock and reports selected file sizes. It inspects a bounded set
+of compatible standard Diffusers manifests. Still-image entries are informational.
+New candidate IDs, estimates and proposed_by_role appear in the report. No
+weights or remote Python are loaded by the indexer. Partial failures appear in
+hub.errors and leave the repository and existing device pins alone.
+
+Review models.proposed.json in the report. Set STUDIO_VIDEO_CATALOG to the
+absolute path of a reviewed draft to test it. Promote approved entries to
+generation/models.lock.json via Git. Upstream revisions for existing IDs are
+reported separately. Give changed weights a new ID so older pins keep working.
+New pipeline architectures need an adapter. Popularity by itself cannot establish
+a model's memory requirements, quality or sampler.
+
+The lock includes these additional sources and terms:
+
+- [Distilled 2B community conversion](https://huggingface.co/jbilcke-hf/LTX-Video-2b-0-9-8-distilled-HFIE) and [13B distilled](https://huggingface.co/Lightricks/LTX-Video-0.9.8-13B-distilled). Only the Diffusers component directories are used. The loader applies the [distilled schedule](https://huggingface.co/docs/diffusers/en/api/pipelines/ltx_video).
+- [LTX-Video 0.9.5](https://huggingface.co/Lightricks/LTX-Video-0.9.5) remains an offline fallback. Existing complete downloads stay in place.
+- These LTX-Video recipes share the [FP8 T5 encoder source](https://huggingface.co/comfyanonymous/flux_text_encoders). Each installation is self-contained.
+- [Wan 2.1 T2V](https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B-Diffusers) uses full UMT5 and supports text-only jobs here.
+- [LTX-2 joint AV](https://huggingface.co/Lightricks/LTX-2) uses the [Diffusers LTX2Pipeline](https://huggingface.co/docs/diffusers/en/api/pipelines/ltx2).
+
+## Benchmarking, diagnostics and maintenance
+
+- Each role has a distinct, atomic local pin scoped to OS, architecture, GPU,
+  RAM, VRAM and runtime. The default cinematic role preserves the legacy pin
+  location. The pin includes the model digest, revision evidence when available,
+  precision, size, chunk length and steps. It is never shared through Git.
+- Benchmark failures and memory-deferred comparisons preserve prior pins. Trial
+  acceptance checks timing, geometry, motion, contrast and instability. Among
+  technically clean clips preview prefers measured seconds per frame. Other
+  roles use catalogue preferences, resolution and time. This is a technical
+  screen, not a semantic judge. Rank values express policy, not measured scores.
+- LTX can retry one motion or non-finite failure. Check trial-N, trial-N/retry,
+  local.log and rejected.mp4 for details. A numerical failure before encoding
+  may have no clip. Local logs can contain paths and prompts.
+- --wait SECONDS polls live memory every ten seconds before a worker starts.
+  Leave the terminal running. Deferred work exits with status 75 on timeout.
+  A later memory warning during loading can also defer a trial. Check
+  hardware_compatible, waiting_for_memory and render_ready independently.
+- The cache defaults to ~/.studio/ltx. Set STUDIO_LTX_ROOT for another location.
+  STUDIO_MODEL_DIRS optionally adds explicit model directories, separated by the
+  OS path separator. Installation checks the resolved revision, file sizes, Hub
+  LFS checksums when present, model layout and tensor headers. Temporary staging
+  is discarded if interrupted. Keep free disk beyond the download size.
+- Run video.py cleanup for a preview and video.py cleanup --apply to remove
+  superseded successful check-only reports. Model files and trial evidence stay.
+
+Run the offline tests from the repository root:
+
+    python -m unittest test_video_catalog test_ltx_ready test_video_models test_video_registry tools.tests.test_local_video_ai
+
+Tests cover policy, simulated hardware, download contracts, failure recovery,
+role pins, an MLX command fixture and real FFmpeg media. STUDIO_TEST_LTX=1
+adds a tiny random CPU inference test. None of these substitute for a trained
+render on a target GPU.
