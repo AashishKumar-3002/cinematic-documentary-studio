@@ -138,7 +138,7 @@ def operation_build(root, folder, spec, inputs):
             "character.performance": "generated.mp4", "video.lipsync": "preview.mp4", "video.native": "generated.mp4"}[cap]
     report = folder / ("review.json" if cap == "video.review" else "operation-report.json")
     return [sys.executable, "-m", "studio_backend.adapters.operations", str(folder)], folder / name, report if cap in (
-        "audio.speech", "video.review", "character.performance", "video.lipsync", "video.native") else None
+        "video.sound", "audio.speech", "video.review", "character.performance", "video.lipsync", "video.native") else None
 
 
 def production_build(root, folder, spec, inputs):
@@ -267,9 +267,10 @@ def validate(spec: Render, kinds):
         "video.hold": kinds == ["image"],
         "video.compose": bool(kinds) and all(k == "video" for k in kinds),
         "video.generate": not kinds and bool(spec.prompt) and spec.role != "image-to-video",
-        "video.animate": kinds == ["image"] and bool(spec.prompt) and spec.role in (None, "image-to-video"),
+        "video.animate": kinds in (["image"], ["video"]) and bool(spec.prompt) and spec.role in (None, "image-to-video"),
         "video.finish": kinds in (["video"], ["video", "image"]),
-        "video.sound": kinds == ["video"] + ["audio"] * (len(spec.sound.layers) if spec.sound and spec.sound.layers else 1),
+        "video.sound": (kinds == ["video"] and not spec.sound.layers) if spec.sound and spec.sound.foley else
+                       kinds == ["video"] + ["audio"] * (len(spec.sound.layers) if spec.sound and spec.sound.layers else 1),
         "video.review": kinds == ["video"],
         "audio.speech": not kinds and bool(spec.prompt) and spec.voice is not None,
         "production.plan": not kinds and bool(spec.prompt),
@@ -399,6 +400,12 @@ def execute(root, store, job):
         filename = f"input-{i}{take['extension']}"
         shutil.copyfile(store.blobs / take["blob"], folder / filename)
         inputs.append({"file": filename, "kind": take["kind"]})
+    reference = None
+    if spec["capability"] == "video.animate" and inputs[0]["kind"] == "video":
+        from .perception import anchor
+        reference = folder / "anchor.png"
+        anchor_time = anchor(folder / inputs[0]["file"], reference)
+        inputs = [{"file": reference.name, "kind": "image"}]
     command, output, report = adapter.build(root, folder, spec, inputs)
     env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                PATH=str(root / "tools/bin")+os.pathsep+os.environ.get("PATH", ""))
@@ -474,6 +481,12 @@ def execute(root, store, job):
     receipt = {"executor": adapter.id, "log": f"jobs/{job['id']}/engine.log",
                "quality": "needs_review" if quality == "needs_review" else "technical_pass",
                "creative_review": "pending"}
+    if reference is not None:
+        from .perception import appearance
+        evidence = appearance(reference, output)
+        receipt["identity_reference"] = dict(seconds=anchor_time, **evidence)
+        if evidence["flagged"]:
+            receipt["quality"] = "needs_review"
     if spec.get("resume_from"):
         receipt["resumed_from"] = spec["resume_from"]
     if kind != "report":

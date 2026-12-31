@@ -35,6 +35,7 @@ def neural_steps(args, references, audio_take=None, footage=None):
     gate = ReviewOptions(motion="moving", require_audio=args.role == "sync-audio",
                          vision=args.vision, sharpness="required" if args.quality == "production" else "off")
     steps, shot_sources = [], []
+    anchors = {}
     for i, prompt in enumerate(prompts, 1):
         key = f"shot-{i:02}" if args.shot else "generate"
         if footage:
@@ -42,12 +43,20 @@ def neural_steps(args, references, audio_take=None, footage=None):
         else:
             source = StepInput(step=key)
         shot_sources.append(source)
-        op = Render(capability="video.animate" if references else "video.generate", slot=key,
-                    prompt=prompt, role=args.role, bits=args.bits, frames=args.frames,
+        refs = references[i-1:i]
+        if getattr(args, "identity_group", None):
+            group = args.identity_group[i-1]
+            if group != "-":
+                if group in anchors:
+                    refs = [StepInput(step=anchors[group])]
+                else:
+                    anchors[group] = key
+        op = Render(capability="video.animate" if refs else "video.generate", slot=key,
+                    prompt=prompt, role="image-to-video" if refs else args.role, bits=args.bits, frames=args.frames,
                     timeout_seconds=args.timeout, memory_wait_seconds=args.memory_wait,
                     generation=options, seed=41+i)
         if not footage:
-            steps.append(ProductionStep(id=key, operation=op, sources=references[i-1:i], attempts=getattr(args,"attempts",1)))
+            steps.append(ProductionStep(id=key, operation=op, sources=refs, attempts=getattr(args,"attempts",1)))
         if args.shot:
             steps.append(ProductionStep(id=f"qa-{i:02}", operation=Render(capability="video.review",
                 slot=f"review-{i:02}", prompt=prompt, review=gate), sources=[source]))
@@ -88,6 +97,9 @@ def main(argv=None):
     p.add_argument("--vision", choices=["off","optional","required"], default=None, help="Production defaults to required; off is an explicit human-review-only run")
     p.add_argument("--timeout", type=int, default=3600)
     p.add_argument("--memory-wait", type=int, help="Seconds to wait for memory (default: up to 600, bounded by job timeout)")
+    p.add_argument("--identity-group", action="append", help="One group per shot. Repeat to anchor to first take, - to skip")
+    p.add_argument("--auto-foley", choices=["mix", "replace"])
+    p.add_argument("--foley-beat", action="append", help="Sound description per equal-duration beat")
     args = p.parse_args(argv)
     board = None
     if args.brief is not None:
@@ -102,7 +114,21 @@ def main(argv=None):
             args.shot = [shot["prompt"] for shot in story_plan.sequence(board)["shots"]]
         except ValueError as exc:
             p.error(str(exc))
-    if args.remix and (args.neural or args.shot or args.footage or not args.sound_plan):
+    if args.identity_group and (not args.neural or not args.shot or args.shot_image or
+            len(args.identity_group) != len(args.shot) or args.role == "sync-audio"):
+        p.error("Use one --identity-group per neural shot without --shot-image or sync-audio")
+    if args.foley_beat and not args.auto_foley:
+        p.error("--foley-beat requires --auto-foley")
+    if args.auto_foley:
+        if args.track or args.sound_plan or args.audio_file or not (args.neural or args.remix or args.footage):
+            p.error("Automatic Foley requires a video source without manual audio options")
+        if args.remix and not args.foley_beat:
+            p.error("Describe the existing master with --foley-beat")
+        try:
+            sound = SoundOptions(mode=args.auto_foley, foley=args.foley_beat or args.shot or [args.prompt])
+        except ValueError as exc:
+            p.error(str(exc))
+    if args.remix and (args.neural or args.shot or args.footage or not (args.sound_plan or args.auto_foley)):
         p.error("--remix requires --sound-plan and replaces generation or shot assembly")
     if args.track or args.sound_plan:
         if not args.sound_plan or not args.track or args.audio_file or not (args.neural or args.footage or args.remix):
@@ -181,9 +207,9 @@ def main(argv=None):
             voice = s.import_asset("benchmark","test-tone",audio)
             steps.append(ProductionStep(id="mix",operation=Render(capability="video.sound",slot="mix"),
                                          sources=[StepInput(step="film"),StepInput(take=voice["id"])]))
-        if args.sound_plan:
+        if args.sound_plan or args.auto_foley:
             sources = [StepInput(take=original["id"]) if args.remix else StepInput(step=steps[-1].id)]
-            for i, path in enumerate(args.track):
+            for i, path in enumerate(args.track or []):
                 take = s.import_asset("benchmark", f"track-{i}", path)
                 sources.append(StepInput(take=take["id"]))
             steps.append(ProductionStep(id="mix", operation=Render(capability="video.sound",
@@ -193,7 +219,7 @@ def main(argv=None):
         steps.append(ProductionStep(id="qa",operation=Render(capability="video.review",slot="review",
             prompt="\n".join(args.shot or [args.prompt]) if args.neural or args.footage or args.remix else "Two moving synthetic test patterns",
             review=ReviewOptions(equal_shots=len(args.shot) if args.neural and args.shot else 1,
-                                 motion="auto" if args.remix else "moving",require_audio=bool(args.sound_plan or not (args.neural or args.footage) or args.audio_file or args.role=="sync-audio"),vision=args.vision,
+                                 motion="auto" if args.remix else "moving",require_audio=bool(args.auto_foley or args.sound_plan or not (args.neural or args.footage) or args.audio_file or args.role=="sync-audio"),vision=args.vision,
                                  sharpness="required" if args.quality=="production" else "off")),
             sources=[StepInput(step=last)]))
         plan = ProductionRun(title="Backend benchmark",expected_revision=0,policy="technical-preview",steps=steps)
@@ -213,7 +239,9 @@ def main(argv=None):
             if not step["take"]:
                 continue
             if step["id"].startswith("shot-") or step["id"] == "generate":
-                media(s, step["take"], out / (step["id"] + ".mp4"))
+                receipt = media(s, step["take"], out / (step["id"] + ".mp4"))
+                if "identity_reference" in receipt:
+                    summary.setdefault("identity", {})[step["id"]] = receipt["identity_reference"]
             elif step["id"].startswith("qa-"):
                 media(s, step["take"], out / (step["id"] + ".json"))
         candidate = next((r["take"] for r in row["steps"] if r["id"]==last),None)
@@ -225,9 +253,9 @@ def main(argv=None):
             shutil.copyfile(s.store.blobs/report["blob"],out/"visual-review.json")
             summary["review"] = json.loads((out/"visual-review.json").read_text(encoding="utf8"))
         summary["status"] = "technical_pass" if row["state"]=="completed_draft" else "needs_review" if row["state"]=="waiting_review" else "blocked"
-        if args.quality == "production" and args.vision == "off" and summary["status"] == "technical_pass":
+        if (args.auto_foley or args.identity_group or (args.quality == "production" and args.vision == "off")) and summary["status"] == "technical_pass":
             summary["status"] = "needs_review"
-            summary["note"] = "Production candidate requires human semantic review; no automated creative approval"
+            summary["note"] = "Inspect appearance, action and audio before creative approval"
         if summary["status"] == "blocked":
             summary["error"] = next((r["error"] for r in reversed(row["steps"]) if r.get("error")), None)
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:

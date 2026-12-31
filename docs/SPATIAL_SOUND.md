@@ -28,17 +28,36 @@ distance amplitude capped at unity within one metre. Omitted end values hold the
 start position. Trajectories are linear over the actual cue duration, before delay.
 The mixer retains its limiter and copies the compressed picture stream.
 
-This is deterministic stereo positioning, not physical acoustic simulation.
-It does not generate Foley, identify sound events from footage, perform source
-separation, model Doppler, HRTF or reverberation, or verify semantic audio quality.
-No new model or dependency is installed.
+## Offline Foley drafts
 
-Run the focused tests with `python -m unittest discover -s tests/backend -p test_spatial.py -v`.
-Full repository and live Apple Silicon validation remain necessary.
+Run on existing footage without a model, or add --auto-foley mix to a neural
+benchmark to use its prompts. Replace discards all original audio including
+dialogue in the new master. Keep the original. Mix retains it at source_gain.
+Use one description per equal-length beat, up to six, 0.35 seconds minimum
+each and 60 seconds maximum total. Use a manual plan for uneven cuts.
 
-Next: extend the existing project bible and immutable takes with named identity
-references and capability-aware conditioning; use approved references and explicit
-review uncertainty rather than assuming text consistency guarantees identity.
-For sound, add a typed event plan, licensed local asset resolution and a pluggable
-audio generation executor, with provenance and selective replacement. Do not
-silently substitute synthetic test tones for realistic Foley.
+    python -m studio_backend.benchmark --remix input.mp4 --out output/sound-test \
+      --auto-foley replace --foley-beat "Rain. Train approaches." \
+      --foley-beat "Rain. Door opens. Footsteps." --foley-beat "Rain. Train departs."
+
+The video.sound contract takes one video and sound={"foley":["wind","impact"],
+"mode":"mix"} instead of supplied layers. Inspect delivery.events in benchmark.json
+for timing, skipped cues and stereo estimates. Individual cue WAVs remain in
+the sound job folder. English keyword rules select synthesized rain, wind,
+rail, footsteps, door hiss and impacts. Avoid negated cues. Motion peaks at
+12 Hz approximate transient timing. Camera movement may confuse pan and range.
+Distance uses direction words or relative motion area, not measured depth.
+No source separation, neural sound generation, HRTF or Doppler.
+
+## Recurring subjects
+
+Supply one --identity-group per --shot in a neural benchmark. For example,
+use --identity-group hero --identity-group - --identity-group hero to reuse
+the first hero take for the third shot. Requires a pinned image-to-video
+runtime as well as the first generation role. Cannot combine with sync-audio
+or per-shot images. The video.animate input can be an earlier video take.
+A detailed middle frame becomes the opening image. Use for matching angles,
+since this can repeat framing. Review the anchor.png in the animation job.
+Active-region colour drift triggers the normal --attempts budget then manual
+review. This is not facial recognition or proof of identity. Both opt-in
+modes require human review (benchmark exit 2 with needs_review on success).

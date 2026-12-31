@@ -36,7 +36,7 @@ def sound(folder, spec, paths):
     source, *tracks = paths
     opt = SoundOptions.model_validate(spec["sound"] or {})
     layers = opt.layers or [SoundLayer(label="soundtrack")]
-    if len(layers) != len(tracks):
+    if not opt.foley and len(layers) != len(tracks):
         raise ValueError("Provide one audio take per sound layer")
     info = probe(source)
     streams = info["streams"]
@@ -44,6 +44,12 @@ def sound(folder, spec, paths):
     duration = float(video.get("duration") or info["format"].get("duration", 0))
     if not 0 < duration < float("inf"):
         raise ValueError("Missing video duration")
+    events = []
+    if opt.foley:
+        from .foley import design
+        if tracks or opt.layers:
+            raise ValueError("Automatic Foley takes only a video")
+        layers, tracks, events = design(folder, source, duration, opt.foley)
     inputs = ["-i", source]
     filters, labels = [], []
     if opt.mode == "mix" and any(s["codec_type"] == "audio" for s in streams):
@@ -84,6 +90,8 @@ def sound(folder, spec, paths):
         return int(result["streams"][0]["nb_read_frames"])
     if count(source) != count(folder/"generated.mp4"):
         raise ValueError("Sound mix changed the video frame count")
+    save(folder/"operation-report.json", dict(status="technical_pass", events=events,
+         limitations=["Procedural sound and motion-based stereo estimates require listening review"] if opt.foley else []))
 
 
 
