@@ -1,0 +1,237 @@
+# Headless production backend (B2–B7)
+
+No frontend server, Node build, cloud account or paid generation service is
+needed. Existing GPU/model environments and role pins remain independent of
+the backend. The backend is a modular Python service because the existing
+inference, finishing and native renderer integrations already work through
+Python; no rewrite in Rust or another runtime is required for these workflows.
+
+## 1. Verify the entire local production path
+
+macOS/Linux (run from the checkout):
+
+```sh
+python3.12 -m venv .cache/backend-venv
+source .cache/backend-venv/bin/activate
+python -m pip install -r requirements/production.txt
+python -m studio_backend discover
+python -m studio_backend.benchmark --out output/backend-baseline
+```
+
+Windows PowerShell:
+
+```powershell
+py -3.12 -m venv .cache/backend-venv
+. .cache/backend-venv/Scripts/Activate.ps1
+python -m pip install -r requirements/production.txt
+python -m studio_backend.benchmark --out output/backend-baseline
+```
+
+Install FFmpeg/FFprobe on PATH first. Choose a fresh output directory each run.
+The deterministic benchmark imports two moving test clips, creates a storyboard,
+runs the existing native film pipeline, attaches a test tone, executes actual
+video/audio review, and exports **master.mp4**, **visual-review.json**,
+**benchmark.json**, and the isolated SQLite/artifact store. These are synthetic
+test patterns, not an anime/film-quality demonstration.
+
+### Actual generation on your machine
+
+```sh
+python -m studio_backend models --role cinematic --check --bits 4
+python -m studio_backend.benchmark --neural --bits 4 --frames 49 --out output/backend-neural
+```
+
+The second command uses the existing local device/role pin. Omit `--bits` to
+use the pin's precision; optionally choose a role or use `--image ORIGINAL.png`
+for image-to-video, with an independently verified image-to-video role pin.
+The backend never installs a model in response to generation. Use the existing
+`video.py auto` setup only for the required role after reviewing model licences
+and the download plan. Native MLX on Apple Silicon and CUDA/CPU routes on Windows
+are determined by the established video runtime, not by backend hardcoding.
+
+Set `STUDIO_VISION_MODEL` to an installed local Ollama vision model and add
+`--vision required` for advisory semantic review. Missing/unverified vision
+is a review blocker, not a pass. Read the benchmark report for elapsed time,
+model revision, source/output resolution, cadence, audio presence and quality
+findings. Passing technical evidence does not establish professional visuals,
+sound, continuity or storytelling.
+
+## 2. One service for both modes
+
+```mermaid
+flowchart TD
+    A["CLI / REST / local MCP"] --> B["Project bible + scoped context"]
+    A --> C["Typed production plan"]
+    C --> D["Durable step/job scheduler"]
+    B --> D
+    D --> E["Existing engine adapters"]
+    E --> F["Verified artifacts + receipts"]
+    F --> G["Review and bounded retry"]
+    G --> D
+    G --> H["Selected takes / draft master"]
+```
+
+| Policy | Behavior |
+| --- | --- |
+| manual | Every step waits for owner review and selection. Agents can propose plans and record feedback, not approve. |
+| technical-preview | Owner explicitly authorizes an autonomous project to select technical-pass drafts and continue; no creative approval or publishing. |
+| local-vision | Owner explicitly authorizes autonomous drafts only after technical checks and an independently executed local vision pass on video; uncertainty, missing models, audio-only material, or flagged native quality pauses for human review. |
+
+Every run freezes the bible revision, sources, output slots, recipe, and per-step
+attempt budget. Dependencies must refer to earlier steps or immutable takes;
+cyclic, cross-project, stale or incompatible inputs fail before execution.
+Named inputs track selections. Changed Bible revisions or accepted dependencies
+block further work until the owner revises the plan. Multiple worker processes
+share the transactional queue; one active job per store prevents GPU races.
+Unsuccessful direct neural steps can retry with bounded seed variants; native
+production already applies its own shot/take review and regeneration limits.
+Deferred memory admission does not burn through seeds or busy-loop.
+
+The planning interface preserves requested actions and uses the existing story
+or episode planner. It does not magically write a professional screenplay from
+a single sentence. An agent can author a detailed production plan using
+`task_context`, canonical skills, and project continuity. The owner can edit that
+proposal before submission. The film/episode adapter verifies that its recipe
+matches the approved storyboard report before rendering; Bible context is
+included without splitting constraints into new action beats.
+
+## 3. Start a production without a frontend
+
+```sh
+python -m studio_backend new harbour --title "Harbour" --workflow fiction --mode autonomous
+python -m studio_backend draft-run harbour generation/examples/backend-run-request.json > run.json
+python -m studio_backend start-run harbour run.json
+python -m studio_backend work --loop
+```
+
+The example is an original two-beat scene requesting manual review by default.
+The draft is only structured JSON and does not enqueue or download anything.
+Use `--mode assisted` for an assisted project; use a manual policy for either mode.
+For unattended draft selection the owner must explicitly edit the request's
+`policy` to `technical-preview` or `local-vision` and create the project with
+`--mode autonomous`. Review the run's actual job budget and model prerequisites.
+
+In a separate terminal:
+
+```sh
+python -m studio_backend runs harbour
+python -m studio_backend run harbour RUN_ID
+python -m studio_backend jobs harbour
+python -m studio_backend log harbour JOB_ID
+python -m studio_backend takes harbour
+python -m studio_backend report harbour TAKE_ID
+```
+
+If a step is waiting for approval, save a decision JSON with its actual take ID:
+
+```json
+{"take":"REPLACE_WITH_ACTUAL_64_CHARACTER_TAKE_ID","action":"accept","note":"Reviewed the storyboard or actual take."}
+```
+
+```sh
+python -m studio_backend decide harbour RUN_ID STEP_ID decision.json
+python -m studio_backend export harbour TAKE_ID output/harbour-export
+```
+
+Export creates a fresh folder with the verified media/report bytes and a
+manifest, not an external upload. For stale historical preview export the owner
+must explicitly use `--allow-stale`. To produce an episode, set
+`production.format` to `episode` and provide a chapter/scene script in the prompt.
+Optional managed footage input refs can be mapped to global beat numbers via
+`production.clip_beats`; omitted mappings use input order. A managed opening
+image can be supplied if the first beat does not already have footage.
+
+## 4. Connected capabilities
+
+| Capability | Inputs and purpose |
+| --- | --- |
+| production.plan | Exact prompt/script, project context, studio, format and max-shot budget → storyboard report |
+| production.film | Prompt, matching optional storyboard, opening image and/or numbered footage → native resumable film |
+| production.episode | Script, matching optional storyboard and optional managed footage → native chapter/scene assembly and continuity |
+| video.generate / video.animate | Prompt or reference image plus prompt → device-role-pinned local video |
+| video.hold / video.compose | Image or ordered video takes, optional trims → conform/assembly |
+| video.finish | Video and optional reference → existing quality/fidelity finishing; explicit upscaler |
+| video.sound | Video + audio asset → synchronized replace or limited mix |
+| audio.speech | Explicit named aligned or local Qwen CustomVoice; existing local voice runtime |
+| character.performance | Typed motion/expression, optional image background and speech stem → procedural rig blocking |
+| video.lipsync | 24 fps video with audio mix, isolated speech stem, tracked face/mouth boxes; optional supplied mouth atlas or authorized SHA-pinned local ONNX model → review candidate |
+| video.native | Owner-trusted self-contained Blender scene or tracked Bloodshot source → optional native renderer |
+| video.review | Video → sampled technical and optional local vision report; checks actual audio amplitude when required |
+
+All capability input schemas are available from authenticated `GET /v1/schema`
+or in the MCP `enqueue`/run tool schemas. Discover distinguishes a configured
+adapter from real inference proof. No free-form shell arguments, external URLs,
+arbitrary agent disk paths, forced model names or paid calls are accepted.
+The backend's procedural character route is not a general automatic character
+rigging system. Lipsync uses explicit track boxes and returns needs-review even
+when technical processing completes.
+
+Native code and source files are sensitive: only the owner can register one
+using `python -m studio_backend import-scene PROJECT SLOT FILE --trusted`.
+Blender disables script autoexec; imported scenes must be self-contained.
+Bloodshot launcher must be explicitly trusted/configured and verifies the
+tracked source. A precompiled Bloodshot binary may be used only after setting its
+existing path plus `STUDIO_BLOODSHOT_BINARY_SHA256` and
+`STUDIO_BLOODSHOT_SOURCE_SHA256` to operator-verified digests. Neither renderer
+is required for core video production. Arbitrary executable web compositions
+(Remotion/HyperFrames/Three.js), model provisioning, and publishing stay
+operator-controlled legacy tools; import their rendered media into this graph.
+No untrusted project code is executed by the agent API.
+
+For local neural lipsync configure `STUDIO_LIPSYNC_MODEL` and
+`STUDIO_LIPSYNC_SHA256` after reviewing the model's licence; inference is in
+the existing isolated voice runtime. For an atlas, supply mouth images in
+`atlas_shapes` order and the exact per-frame viseme sequence. Audio packets in
+the original synchronized video are verified unchanged.
+
+## 5. Retry, cancel, inspect, recover
+
+- `cancel PROJECT JOB` cancels a queued job or requests cancellation of a running
+  job. The worker checks this request and terminates its subprocess tree; Windows
+  cleanup uses taskkill and is best effort. No cancelled result is selected.
+- On a failed/deferred standalone job use `retry PROJECT JOB` to create a new
+  attempt ID. On a blocked production run use `resume-run PROJECT RUN_ID`.
+  Native film/episode resumes its existing validated checkpoint when present.
+  Prior logs are retained. Successful take receipts and selected artifacts are
+  immutable. Use a new plan after a Bible revision or exhausted attempt budget.
+- After a worker crash, confirm all engine processes have stopped then
+  `recover PROJECT JOB --worker-stopped`. Automatic orphan termination is not
+  claimed. Retry or resume after recovery; a recovered job counts as an attempt.
+- `cancel-run PROJECT RUN_ID` cancels its outstanding work; completed proposals
+  and previously selected takes remain inspectable.
+- A native scene/episode blocked before a verified final delivery is not called
+  successful. Native checkpoints remain in the managed job folder for inspection.
+
+## 6. Binding to an agent
+
+Use the shared local API/CLI/MCP; see [agent entry point](../hub/AGENT_API.md)
+and [local setup](BACKEND.md). Tools expose draft_run, create_run, runs,
+run_status, job_status, job_log, report_page, and bounded task_context. The
+agent response should carry run/step/take identifiers plus evidence and review
+blockers, not dump repository contents. Local stdio MCP is intended for local
+clients (e.g. Claude Desktop or a coding agent). ChatGPT web or a remote agent
+needs a separately secured remote connector; this release does not expose a
+public endpoint or enable unauthenticated tunnels.
+
+## 7. Validation and remaining acceptance
+
+```sh
+python -m unittest discover -s tests/backend -t . -v
+python -m unittest tests.infrastructure.test_layout -v
+python tools/check_repository.py
+```
+
+The backend regression suite exercises actual FFmpeg footage, the existing film
+and episode integrations, procedural animation, atlas sync, sound, review,
+transactional run recovery, authority checks and draft selection.
+Run the neural benchmark separately on the actual Mac M4 and RTX 3050, with
+the installed model pins and available memory. Real MLX/CUDA, Qwen/Piper,
+local semantic vision, Blender/Bloodshot and ONNX lipsync inference require
+their own local verified runtimes and are not certified by CPU fixtures.
+
+The original project.json, episode manifests, canonical skills and legacy
+scripts stay intact. New backend projects can import existing rendered assets;
+a full lossless migration of arbitrary legacy editable projects or web code
+bundles is not implied. The frontend is intentionally untouched. Video quality
+is an empirical constraint, not a promise of professional film generation from
+every prompt on every device.

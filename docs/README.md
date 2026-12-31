@@ -4,7 +4,7 @@ To launch Rushes, follow the [repository quickstart](../README.md#launch-rushes)
 
 | Task | Guides |
 | --- | --- |
-| Work on the backend without a UI | [Backend](BACKEND.md) · [Repository structure](REPOSITORY.md) · [Tests](../tests/README.md) |
+| Work on the backend without a UI | [Headless production](BACKEND_PRODUCTION.md) · [Backend setup](BACKEND.md) · [Repository structure](REPOSITORY.md) · [Tests](../tests/README.md) |
 | Connect an agent and prepare a machine | [Agent setup](AGENTS_SETUP.md) · [Runtime setup](SETUP.md) |
 | Plan a production | [Video direction and offline Director’s desk](DIRECTOR.md) · [Workflow handoffs](../workflows/README.md) |
 | Find the right skill or tool | [Capabilities by purpose](CAPABILITIES.md) · [Skill catalogue and sources](SKILLS.md) |

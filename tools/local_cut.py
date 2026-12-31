@@ -156,7 +156,13 @@ class NoVisibleMotion(ValueError):
     """A valid encoded clip failed the motion requirement."""
 
 
-def verify(path, fps, count, moving=False, sound=False):
+def verify(path, fps, count, moving=False, sound=False, *, localized=False):
+    """Verify complete media and, optionally, spatially localized motion.
+
+    The default full-frame threshold is intentionally unchanged. A controlled
+    performance may move only a small limb against an otherwise still frame;
+    opt in to a higher-resolution tile check for that route.
+    """
     data = json.loads(run("ffprobe", "-count_frames", "-show_streams", "-of", "json", path))
     video = next((s for s in data["streams"] if s["codec_type"] == "video"), {})
     check(video.get("nb_read_frames") == str(count) and video.get("r_frame_rate") == str_rate(fps),
@@ -167,14 +173,40 @@ def verify(path, fps, count, moving=False, sound=False):
               "Audio mix does not cover the cut.")
     metrics = {"frames": count, "fps": str(fps)}
     if moving:
-        raw = run("ffmpeg", "-i", path, "-vf", "scale=48:27,format=gray", "-f", "rawvideo", "-")
-        pixels = 48 * 27
+        w, h = (96, 54) if localized else (48, 27)
+        raw = run("ffmpeg", "-i", path, "-map", "0:v:0", "-an",
+                  "-vf", f"scale={w}:{h},format=gray", "-fps_mode", "passthrough",
+                  "-c:v", "rawvideo", "-pix_fmt", "gray", "-threads", "1",
+                  "-f", "rawvideo", "-")
+        pixels = w * h
+        check(len(raw) == pixels * count, "Could not decode the complete video for motion verification.")
+        first = raw[:pixels]
         changes = [sum(abs(a-b) for a, b in zip(raw[i-pixels:i], raw[i:i+pixels])) / pixels
                    for i in range(pixels, len(raw), pixels)]
         metrics["changed_pairs"] = sum(d > 0.5 for d in changes)
         metrics["max_luma_step"] = round(max(changes, default=0), 3)
-        if not any(sum(abs(a-b) for a, b in zip(raw[:pixels], raw[i:i+pixels])) > pixels // 2
-                   for i in range(pixels, len(raw), pixels)):
+        global_change = any(sum(abs(a-b) for a, b in zip(first, raw[i:i+pixels])) > pixels // 2
+                            for i in range(pixels, len(raw), pixels))
+        local_change = False
+        if localized:
+            # At least eight appreciably changed pixels in an 8x9 tile over
+            # multiple frames. This admits a hand/face gesture, not single
+            # pixel noise or a single corrupt frame. It is not a pose check.
+            tile_w, tile_h = 8, 9
+            local_frames = 0
+            max_tile_pixels = 0
+            for i in range(pixels, len(raw), pixels):
+                tiles = [0] * (w // tile_w * (h // tile_h))
+                for j, (a, b) in enumerate(zip(first, raw[i:i+pixels])):
+                    if abs(a-b) >= 12:
+                        y, x = divmod(j, w)
+                        tiles[(y // tile_h) * (w // tile_w) + x // tile_w] += 1
+                peak = max(tiles)
+                max_tile_pixels = max(max_tile_pixels, peak)
+                local_frames += peak >= 8
+            metrics.update(local_motion_frames=local_frames, max_changed_tile_pixels=max_tile_pixels)
+            local_change = local_frames >= min(3, count-1) and count > 1
+        if not (global_change or local_change):
             raise NoVisibleMotion("No visible change in motion shot.")
     return metrics
 

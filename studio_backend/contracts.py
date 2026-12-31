@@ -1,4 +1,6 @@
 """Validated operation inputs, shared by HTTP, CLI and MCP."""
+from __future__ import annotations
+
 from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -35,10 +37,14 @@ class InputRef(Contract):
 
 
 class Render(Contract):
-    capability: Literal["video.hold", "video.compose", "video.generate", "video.animate"]
+    capability: Literal["video.hold", "video.compose", "video.generate", "video.animate",
+                        "video.finish", "video.sound", "video.review", "audio.speech",
+                        "production.plan", "production.film", "production.episode",
+                        "character.performance", "video.lipsync", "video.native"]
     slot: Slug
     inputs: list[InputRef] = Field(default_factory=list, max_length=64)
-    prompt: Annotated[str, Field(max_length=8000)] = ""
+    prompt: Annotated[str, Field(max_length=24000)] = ""
+    context: Annotated[str, Field(max_length=8000)] = ""
     role: Literal["cinematic", "animation", "preview", "sync-audio", "image-to-video"] | None = None
     frames: Annotated[int, Field(ge=9, le=241)] | None = None
     bits: Literal[4, 8, 16] | None = None
@@ -46,6 +52,13 @@ class Render(Contract):
     timeout_seconds: Annotated[int, Field(ge=15, le=86400)] = 3600
     # Optional frame ranges for each composition input, converted to 24 fps.
     trims: list[list[int]] = Field(default_factory=list, max_length=64)
+    production: ProductionOptions | None = None
+    voice: VoiceOptions | None = None
+    sound: SoundOptions | None = None
+    review: ReviewOptions | None = None
+    performance: PerformanceOptions | None = None
+    lipsync: LipsyncOptions | None = None
+    native: NativeOptions | None = None
 
 
 class Selection(Contract):
@@ -69,3 +82,117 @@ class Rederive(Contract):
     take: Digest
     seed: Annotated[int, Field(ge=0, lt=2**31)] | None = None
     prompt: Annotated[str, Field(min_length=1, max_length=8000)] | None = None
+
+
+class ProductionOptions(Contract):
+    studio: Slug | None = None
+    format: Literal["film", "episode"] = "film"
+    quality: Literal["preview", "production"] = "production"
+    upscaler: Literal["auto", "neural", "regional", "lanczos", "realesrgan"] = "auto"
+    vision: Literal["off", "auto", "advisory", "required"] = "auto"
+    audio: Literal["source", "auto", "narrate"] = "auto"
+    max_shots: Annotated[int, Field(ge=1, le=1000)] = 24
+    max_renders: Annotated[int, Field(ge=1, le=8)] = 1
+    scene_beats: Annotated[int, Field(ge=1, le=24)] = 4
+    # Clip input order can be mapped to explicitly numbered beats.
+    clip_beats: list[Annotated[int, Field(ge=1, le=1000)]] = Field(default_factory=list, max_length=64)
+    faces: Literal["auto", "required", "off"] = "auto"
+
+
+class VoiceOptions(Contract):
+    # Named, installed voice only; no remote model, reference cloning or arbitrary path.
+    name: Slug | None = None
+    engine: Literal["piper-aligned", "neural", "qwen"] = "piper-aligned"
+    speaker: Annotated[str, Field(min_length=1,max_length=100)] | None = None
+    language: Annotated[str, Field(min_length=1,max_length=100)] = "Auto"
+    delivery: Annotated[str, Field(max_length=400)] = ""
+    speed: Annotated[float, Field(ge=0.7, le=1.5, allow_inf_nan=False)] = 1.0
+
+
+class SoundOptions(Contract):
+    mode: Literal["mix", "replace"] = "mix"
+    source_gain: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)] = 0.65
+    added_gain: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)] = 1.0
+
+
+class ReviewOptions(Contract):
+    motion: Literal["auto", "hold", "moving"] = "auto"
+    require_audio: bool = False
+    vision: Literal["off", "optional", "required"] = "off"
+
+
+class PerformanceOptions(Contract):
+    motion: Literal["idle", "nod", "walk", "run", "wave", "reach", "point", "shrug", "dance", "think"] = "idle"
+    expression: Literal["neutral", "happy", "surprised", "angry", "worried", "tired", "focused"] = "neutral"
+    frames: Annotated[int, Field(ge=12, le=1440)] = 48
+    shell: Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")] = "#ff8060"
+    scale: Annotated[float, Field(ge=0.25, le=1.5, allow_inf_nan=False)] = 1.0
+
+
+class MouthKey(Contract):
+    frame: Annotated[int, Field(ge=0)]
+    box: list[Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]] = Field(min_length=4,max_length=4)
+
+
+class LipsyncOptions(Contract):
+    start_frame: Annotated[int, Field(ge=0)] = 0
+    frames: Annotated[int, Field(ge=1, le=1440)]
+    keys: list[MouthKey] = Field(min_length=1, max_length=1440)
+    # Optional user-supplied mouth atlas: one image per listed shape, in input order.
+    atlas_shapes: list[Literal["X","A","B","C","D","E","F","G","H"]] = Field(default_factory=list,max_length=9)
+    shapes: Annotated[str, Field(pattern=r"^[XABCDEFGH]*$",max_length=1440)] = ""
+
+
+class NativeOptions(Contract):
+    frames: Annotated[int, Field(ge=1, le=1440)] = 48
+    first: Annotated[int, Field(ge=0)] = 1
+    width: Annotated[int, Field(ge=64, le=3840)] = 960
+    height: Annotated[int, Field(ge=64, le=2160)] = 540
+    need: Literal["hold", "motion", "performance"] = "motion"
+    film: Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$")] | None = None
+
+
+class StepInput(Contract):
+    # Exactly one of an existing take or an earlier step; resolved in the service.
+    take: Digest | None = None
+    step: Slug | None = None
+    slot: Slug | None = None
+
+
+class ProductionStep(Contract):
+    id: Slug
+    operation: Render
+    sources: list[StepInput] = Field(default_factory=list, max_length=64)
+    attempts: Annotated[int, Field(ge=1, le=8)] = 1
+
+
+class ProductionRun(Contract):
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    expected_revision: Annotated[int, Field(ge=0)]
+    steps: list[ProductionStep] = Field(min_length=1, max_length=256)
+    # An owner must explicitly authorize unattended draft selection.
+    policy: Literal["manual", "technical-preview", "local-vision"] = "manual"
+
+
+class RunDraft(Contract):
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    prompt: Text
+    expected_revision: Annotated[int, Field(ge=0)]
+    production: ProductionOptions = Field(default_factory=ProductionOptions)
+    frames: Annotated[int, Field(ge=9, le=241)] | None = None
+    bits: Literal[4, 8, 16] | None = None
+    timeout_seconds: Annotated[int, Field(ge=15, le=86400)] = 3600
+    policy: Literal["manual", "technical-preview", "local-vision"] = "manual"
+    footage: list[InputRef] = Field(default_factory=list, max_length=64)
+
+
+class RunDecision(Contract):
+    take: Digest
+    action: Literal["accept", "reject"]
+    note: Annotated[str, Field(min_length=1, max_length=4000)]
+
+
+# Resolve shared option contracts after all declarations.
+Render.model_rebuild()
+ProductionStep.model_rebuild()
+ProductionRun.model_rebuild()

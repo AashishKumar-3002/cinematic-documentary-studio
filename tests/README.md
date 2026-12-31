@@ -5,12 +5,12 @@ All first-party Python tests live here. Run commands from the repository root.
 ## Backend only (no frontend, no neural inference)
 
 ```sh
-python -m pip install -r requirements/backend.txt
+python -m pip install -r requirements/production.txt
 python -m studio_backend.demo
 python -m unittest discover -s tests/backend -t . -v
 ```
 
-The demo and real media test require FFmpeg/FFprobe. They use temporary synthetic
+The demo, native film/episode fixtures and real media tests require FFmpeg/FFprobe. Use `python -m studio_backend.benchmark --out output/backend-baseline` for a persistent media and audit artifact. They use temporary synthetic
 media, not a professional-quality generation benchmark.
 
 ## Full offline regression suite

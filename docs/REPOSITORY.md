@@ -42,8 +42,7 @@ references, setup launchers, and Markdown links changed with the layout.
 This cleanup changes organization and validation rather than replacing engines,
 models or production formats. The legacy flat engine modules still exist under
 `tools/` because old scripts, skill references and model workers import them.
-The next backend orchestration work should migrate those modules with adapters
-and equivalence tests, not use a path alias hack or delete legacy functionality.
+The backend now routes core production through typed adapters and a durable run controller. Keep the legacy modules stable until domain migrations have equivalence tests; do not use path aliases or delete functionality merely to flatten the tree.
 No existing model cache, project data or local runtime environment needs moving.
 
 Backend-only validation: [test guide](../tests/README.md).

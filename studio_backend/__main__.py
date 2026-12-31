@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import time
 
-from .contracts import Bible, CreateProject, Feedback, Render, Selection, Rederive
+from .contracts import Bible, CreateProject, Feedback, Render, Selection, Rederive, RunDraft, ProductionRun, RunDecision
 from .service import Studio, DEFAULT_DATA
 
 
@@ -22,6 +22,9 @@ def main(argv=None):
     sub.add_parser("engines")
     models = sub.add_parser("models")
     models.add_argument("--role", default="cinematic")
+    models.add_argument("--check", action="store_true")
+    models.add_argument("--bits", type=int, choices=[4,8,16])
+    sub.add_parser("voices")
     serve = sub.add_parser("serve")
     serve.add_argument("--port", type=int, default=8787)
     sub.add_parser("mcp")
@@ -39,6 +42,7 @@ def main(argv=None):
     p.add_argument("project")
     p.add_argument("query")
     p.add_argument("--stage", default="brief")
+    p.add_argument("--budget", type=int, default=10000)
     for name in ("bible", "submit", "feedback", "rederive"):
         p = sub.add_parser(name)
         p.add_argument("project")
@@ -47,6 +51,11 @@ def main(argv=None):
     p.add_argument("project")
     p.add_argument("slot")
     p.add_argument("file", type=Path)
+    p = sub.add_parser("import-scene")
+    p.add_argument("project")
+    p.add_argument("slot")
+    p.add_argument("file", type=Path)
+    p.add_argument("--trusted", action="store_true", required=True, help="Confirm this source is trusted and self-contained")
     p = sub.add_parser("select")
     p.add_argument("project")
     p.add_argument("slot")
@@ -56,13 +65,38 @@ def main(argv=None):
     p.add_argument("project")
     p.add_argument("slot")
     p.add_argument("expected")
-    for name in ("job", "cancel", "recover"):
+    for name in ("job", "cancel", "recover", "retry", "log"):
         p = sub.add_parser(name)
         p.add_argument("project")
         p.add_argument("job")
         if name == "recover":
             p.add_argument("--worker-stopped", action="store_true", required=True,
                            help="Confirm all worker and engine processes are stopped")
+    for name in ("draft-run", "start-run"):
+        p = sub.add_parser(name)
+        p.add_argument("project")
+        p.add_argument("file", type=Path)
+    p = sub.add_parser("runs")
+    p.add_argument("project")
+    for name in ("run", "resume-run", "cancel-run", "decide"):
+        p = sub.add_parser(name)
+        p.add_argument("project")
+        p.add_argument("run")
+        if name == "run":
+            p.add_argument("--offset",type=int,default=0)
+        if name == "decide":
+            p.add_argument("step")
+            p.add_argument("file", type=Path)
+    p = sub.add_parser("report")
+    p.add_argument("project")
+    p.add_argument("take")
+    p.add_argument("--offset", type=int, default=0)
+    p.add_argument("--chars", type=int, default=8000)
+    p = sub.add_parser("export")
+    p.add_argument("project")
+    p.add_argument("take")
+    p.add_argument("directory", type=Path)
+    p.add_argument("--allow-stale", action="store_true")
     args = parser.parse_args(argv)
     s = Studio(args.data)
     c = args.command
@@ -90,13 +124,17 @@ def main(argv=None):
     elif c == "engines":
         result = s.engine_status()
     elif c == "models":
-        result = s.model_catalog(args.role)
+        result = s.model_status(args.role,args.bits) if args.check else s.model_catalog(args.role)
+    elif c == "voices":
+        result = s.voices()
     elif c == "new":
         result = s.create(CreateProject(project=args.project, title=args.title, workflow=args.workflow, mode=args.mode))
     elif c == "context":
-        result = s.context(args.project, args.query, args.stage)
+        result = s.context(args.project, args.query, args.stage, args.budget)
     elif c == "import":
         result = s.import_asset(args.project, args.slot, args.file)
+    elif c == "import-scene":
+        result = s.import_scene(args.project, args.slot, args.file)
     elif c == "bible":
         result = s.update_bible(args.project, load(args.file, Bible))
     elif c == "submit":
@@ -115,6 +153,28 @@ def main(argv=None):
         result = s.store.cancel(args.project, args.job, "owner")
     elif c == "job":
         result = s.store.job(args.project, args.job)
+    elif c == "retry":
+        result = s.store.retry(args.project, args.job)
+    elif c == "log":
+        result = s.job_log(args.project, args.job)
+    elif c == "export":
+        result = s.export(args.project,args.take,args.directory,args.allow_stale)
+    elif c == "report":
+        result = s.report_page(args.project, args.take, args.offset, args.chars)
+    elif c == "draft-run":
+        result = s.draft_run(args.project, load(args.file, RunDraft)).model_dump(mode="json")
+    elif c == "start-run":
+        result = s.pipeline.create(args.project, load(args.file, ProductionRun), "owner")
+    elif c == "runs":
+        result = s.pipeline.list(args.project)
+    elif c == "run":
+        result = s.pipeline.status(args.project, args.run,args.offset)
+    elif c == "resume-run":
+        result = s.pipeline.resume(args.project, args.run)
+    elif c == "cancel-run":
+        result = s.pipeline.cancel(args.project, args.run)
+    elif c == "decide":
+        result = s.pipeline.decide(args.project, args.run, args.step, load(args.file, RunDecision))
     else:
         fn = {"project": s.store.project, "takes": s.store.list_takes, "history": s.store.events,
               "selections": s.store.selections, "jobs": s.store.list_jobs}[c]

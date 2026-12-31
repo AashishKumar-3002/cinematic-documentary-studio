@@ -1,0 +1,17 @@
+{
+  "title": "Harbour at dawn",
+  "prompt": "A wide shot of an original coastal harbour at dawn, drifting mist and gentle water reflections.\nA closer view of a red sailboat moving past the stone pier, with consistent light and location.",
+  "expected_revision": 0,
+  "production": {
+    "format": "film",
+    "studio": "cinema",
+    "quality": "production",
+    "vision": "auto",
+    "audio": "auto",
+    "max_shots": 4,
+    "max_renders": 2
+  },
+  "frames": 49,
+  "policy": "manual",
+  "timeout_seconds": 3600
+}
