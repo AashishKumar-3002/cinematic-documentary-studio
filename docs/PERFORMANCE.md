@@ -190,3 +190,92 @@ selection pins one trusted local model. Use a local-only Ollama configuration.
 Review checks structured defect frame IDs and confidence ranges. Confidence
 is model-reported, not calibrated. Invalid responses trigger another candidate.
 When none succeeds the result is uncertain. Always inspect the samples.
+
+## Phase 2.7 · Local prompt and image generation
+
+The optional `ltx` route runs a standard Diffusers LTX-Video 0.9.x
+bundle using [LTXConditionPipeline](https://huggingface.co/docs/diffusers/v0.36.0/en/api/pipelines/ltx_video).
+Use a fresh Python 3.12 environment with FFmpeg and FFprobe. Install
+PyTorch for the intended hardware. The small CPU integration test used
+torch 2.8.0+cpu and these packages.
+
+```sh
+python -m pip install diffusers==0.36.0 transformers==4.57.3 accelerate==1.16.0 sentencepiece protobuf pillow 'numpy<2'
+mkdir -p .cache/ltx
+export STUDIO_LTX_ROOT="$PWD/.cache/ltx"
+python studio.py motion models
+```
+
+On PowerShell set `$env:STUDIO_LTX_ROOT` to the absolute model directory.
+Use a trusted root outside production projects. Each direct child holds a
+complete local Diffusers snapshot with a nonempty LICENSE, model_index.json,
+T5EncoderModel, T5TokenizerFast, FlowMatchEulerDiscreteScheduler,
+AutoencoderKLLTXVideo and LTXVideoTransformer3DModel components.
+Only use safetensors, with no symlinks or Python files. Standalone checkpoints,
+LTX-2 and custom classes are unsupported. Keep weights outside Git.
+
+To fetch a compatible snapshot explicitly, review its origin, storage and
+licence first. Set MODEL_REPO to owner/name and MODEL_REVISION to the full
+40-character commit. This installer needs network access and may require
+existing Hub authorization. It does not accept terms or verify usage rights.
+
+```sh
+python studio.py motion install-ltx lantern "$MODEL_REPO" --revision "$MODEL_REVISION" --license-file LICENSE
+python studio.py motion models
+python studio.py engines --verify --only ltx
+```
+
+The explicit engine check loads the smallest detected bundle for a tiny
+three-step render. Ordinary discovery never loads weights. For an offline
+integration check without pretrained weights use
+`STUDIO_TEST_LTX=1 python -m unittest tools.tests.test_local_video_ai`.
+The test constructs random weights and checks pipeline execution only.
+It does not demonstrate visual quality, prompt fidelity or production memory fit.
+
+### Generate a candidate
+
+Save the following as job.json. Set model to an installed folder name.
+Use `python studio.py motion generate job.json --output output/lantern`
+with a fresh destination. Inspect generated.mp4 and generation.json.
+
+```json
+{
+  "size": [512, 288],
+  "fps": "24",
+  "frames": 49,
+  "take": {
+    "route": "ltx",
+    "need": "motion",
+    "model": "lantern",
+    "prompt": "Locked camera. A blue paper lantern swings gently from a brass hook in a still courtyard. Its shadow travels across the plaster wall.",
+    "negative": "jump cut, text, flicker",
+    "seed": 14,
+    "steps": 30,
+    "chunk": 49,
+    "device": "auto"
+  }
+}
+```
+
+* For image guidance add `"first": "start.png"` or `"last": "end.png"` or both.
+  Stills are center-fitted and act as soft guidance. End conditioning needs
+  8k+1 total frames. A shared reference can drift across shots.
+* Alternatively set `"guide": "blocking.mp4"` for a single 8k+1 chunk of
+  matched-rate, matched-length RGB video guidance at strength 0.55.
+  Use matching aspect ratios. This is not dedicated skeleton control.
+* Use dimensions divisible by 32. The studio preserves the specified timeline.
+  Longer clips condition the next chunk on the last generated frame. One
+  overlap is removed and extra final frames are trimmed. Inspect joins.
+* Auto selects CUDA, then MPS, then CPU. CUDA uses CPU offload. An allocation
+  error triggers one retry with smaller chunks where possible and sequential
+  CUDA offload. A host memory estimate can reject an oversized model before
+  loading. It cannot prevent an OS kill. Optional `"int8": true` quantizes
+  CPU T5 linear layers after loading. The transformer and VAE remain unquantized.
+  Fit on a 16 GB Mac or 4 GB GPU has not been established.
+* For production copy the take into a shot, using project-relative paths.
+  Plan FPS, frame count and delivery size take precedence. Add separate
+  seeds or smaller models as prepared auto candidates with appropriate resource
+  minima. The visual_review policy compares these and can reject all of them.
+  Production receipts include model and condition fingerprints. Hashing large
+  bundles adds disk reads. Approved current takes can be reused. The standalone
+  command produces a candidate only and never grants editorial approval.

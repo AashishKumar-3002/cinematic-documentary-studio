@@ -60,6 +60,12 @@ def smoke(root, name, inventory, folder):
     tools = inventory["tools"]
     runtime = inventory["routes"][name]["runtime"]
     fps = Fraction(24)
+    if name == "ltx":
+        from tools import local_video_ai
+        model = min((m for m in local_video_ai.inventory() if "bytes" in m), key=lambda m: m["bytes"])
+        take = dict(model=model["name"], prompt="A blue ball rolls across a wooden floor", steps=3)
+        path, metrics = local_video_ai.generate(folder, take, folder, [256, 160], 9, fps)
+        return {**metrics, "bytes": path.stat().st_size}
     if name == "bloodshot":
         check(runtime == tools["bloodshot_launcher"], "Use a trusted checkout to run the Copper Relay proof.")
         src = Path(runtime).parent.parent / "src/examples/flagship/copper_relay.blood"
@@ -82,6 +88,9 @@ def verify(root, inventory, selected=None, benchmark=False):
     report = {}
     for name, route in inventory["routes"].items():
         if selected and name not in selected:
+            continue
+        if name == "ltx" and not selected:
+            report[name] = dict(state="skipped", reason="Run explicitly with --only ltx to load weights.")
             continue
         if not route["available"]:
             report[name] = dict(state="skipped", reason=route["reason"])

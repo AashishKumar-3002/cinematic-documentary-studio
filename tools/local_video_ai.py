@@ -1,0 +1,367 @@
+"""Local Diffusers LTX-Video 0.9.x. No provider, network or implicit model installs."""
+
+import gc
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import tempfile
+import time
+from tools.director import rate
+
+from tools.director import check, filled
+from tools import local_cut, shot_engines
+
+COMPONENTS = {
+    "scheduler": ["diffusers", "FlowMatchEulerDiscreteScheduler"],
+    "text_encoder": ["transformers", "T5EncoderModel"],
+    "tokenizer": ["transformers", "T5TokenizerFast"],
+    "transformer": ["diffusers", "LTXVideoTransformer3DModel"],
+    "vae": ["diffusers", "AutoencoderKLLTXVideo"],
+}
+
+
+def model_root():
+    root = os.getenv("STUDIO_LTX_ROOT")
+    check(filled(root), "Set STUDIO_LTX_ROOT to a trusted directory of local LTX models.")
+    path = Path(root).expanduser().resolve()
+    check(path.is_dir(), "Missing STUDIO_LTX_ROOT directory.")
+    return path
+
+
+def metadata(name, digest=False):
+    check(filled(name) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", name), "Select a local model name.")
+    root = model_root()
+    directory = (root / name).resolve()
+    check(directory.parent == root and directory.is_dir(), "Unknown local model.")
+    return inspect_directory(directory, name, digest)
+
+
+def inspect_directory(directory, name, digest):
+    index = json.loads((directory / "model_index.json").read_text(encoding="utf8"))
+    check(
+        isinstance(index, dict) and all(index.get(k) == v for k, v in COMPONENTS.items()),
+        "Expected standard LTX Diffusers components.",
+    )
+    license_file = directory / "LICENSE"
+    check(license_file.is_file() and license_file.stat().st_size > 0, "Keep the model licence in LICENSE.")
+    for name_in_bundle in (
+        "scheduler/scheduler_config.json",
+        "tokenizer/tokenizer_config.json",
+        "vae/config.json",
+        "text_encoder/config.json",
+        "transformer/config.json",
+    ):
+        check((directory / name_in_bundle).is_file(), f"Missing {name_in_bundle}")
+    for component in ("vae", "text_encoder", "transformer"):
+        check(any((directory / component).glob("*.safetensors")), f"Missing {component} safetensors.")
+    size = 0
+    sha = hashlib.sha256()
+    for p in sorted(directory.rglob("*")):
+        check(not p.is_symlink(), "Use a self-contained model directory.")
+        if not p.is_file():
+            continue
+        check(
+            p.suffix.lower() not in {".bin", ".pt", ".pth", ".pkl", ".ckpt", ".py"}, "Use safetensors only."
+        )
+        stat = p.stat()
+        size += stat.st_size
+        if digest:
+            sha.update(json.dumps([p.relative_to(directory).as_posix(), stat.st_size]).encode())
+            with p.open("rb") as f:
+                for block in iter(lambda: f.read(4 * 1024 * 1024), b""):
+                    sha.update(block)
+    return dict(
+        name=name, bytes=size, sha256=sha.hexdigest() if digest else None, license=str(license_file)
+    )
+
+
+def inventory():
+    root = model_root()
+    rows = []
+    for path in sorted(root.iterdir()):
+        if path.is_dir() and not path.name.startswith("."):
+            try:
+                rows.append(metadata(path.name))
+            except (ValueError, OSError) as e:
+                rows.append(dict(name=path.name, error=str(e)))
+    return rows
+
+
+def inputs(take):
+    check(filled(take.get("prompt")), "Missing generation prompt.")
+    check(filled(take.get("model")), "Choose an installed model.")
+    for key, default, low, high in (
+        ("seed", 0, 0, 2**31 - 1),
+        ("steps", 30, 1, 200),
+        ("chunk", 81, 9, 257),
+    ):
+        value = take.get(key, default)
+        check(type(value) is int and low <= value <= high, f"Invalid {key}.")
+    check(take.get("chunk", 81) % 8 == 1, "Chunk length must be 8k+1.")
+    check(take.get("device", "auto") in ("auto", "cpu", "cuda", "mps"), "Unsupported device.")
+    check(type(take.get("int8", False)) is bool, "Specify int8 as a boolean.")
+    check(isinstance(take.get("negative", ""), str), "Invalid negative prompt.")
+    check(not ({"start", "src"} & take.keys()), "Use first, last or guide for LTX conditioning.")
+    check("guide" not in take or not {"first", "last"} & take.keys(), "Use a guide or still keyframes.")
+    paths = [take[k] for k in ("first", "last", "guide") if k in take]
+    check(all(filled(p) for p in paths), "Missing condition path.")
+    return paths
+
+
+def schedule(count, chunk):
+    """Only the first chunk owns its first exposure. Trim padding from the final chunk."""
+    check(type(count) is int and count >= 2, "Need at least two frames.")
+    start = 0
+    while start < count - 1:
+        stop = min(start + chunk, count)
+        yield start, stop, 8 * math.ceil((stop - start - 1) / 8) + 1
+        start = stop - 1
+
+
+def load_model(take, info, low_memory):
+    os.environ.update(HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", TRANSFORMERS_OFFLINE="1")
+    import torch
+    from diffusers import LTXConditionPipeline
+
+    device = take.get("device", "auto")
+    if device == "auto":
+        device = (
+            "cpu"
+            if take.get("int8")
+            else (
+                "cuda"
+                if torch.cuda.is_available()
+                else "mps" if torch.backends.mps.is_available() else "cpu"
+            )
+        )
+    check(device != "cuda" or torch.cuda.is_available(), "CUDA unavailable.")
+    check(device != "mps" or torch.backends.mps.is_available(), "MPS unavailable.")
+    check(not take.get("int8") or device == "cpu", "Dynamic INT8 requires CPU.")
+    hw = shot_engines.hardware(model_root())
+    free = hw.get("available_mb")
+    dtype = (
+        torch.float32
+        if device == "cpu"
+        else torch.bfloat16 if device == "cuda" and torch.cuda.is_bf16_supported() else torch.float16
+    )
+    if free is not None and device in ("cpu", "mps"):
+        check(
+            info["bytes"] < free * 1048576 * 0.85,
+            "Model on disk exceeds the host memory budget. Select a smaller candidate.",
+        )
+    pipe = LTXConditionPipeline.from_pretrained(
+        str(model_root() / info["name"]), local_files_only=True, use_safetensors=True, torch_dtype=dtype
+    )
+    pipe.vae.enable_tiling()
+    if take.get("int8"):
+        torch.ao.quantization.quantize_dynamic(
+            pipe.text_encoder, {torch.nn.Linear}, dtype=torch.qint8, inplace=True
+        )
+        check(
+            any(isinstance(m, torch.ao.nn.quantized.dynamic.Linear) for m in pipe.text_encoder.modules()),
+            "INT8 conversion failed.",
+        )
+    if device == "cuda":
+        if low_memory:
+            pipe.enable_sequential_cpu_offload()
+        else:
+            pipe.enable_model_cpu_offload()
+    else:
+        pipe.to(device)
+    return pipe, device
+
+
+def infer(take, info, folder, temp, size, count, fps, low_memory):
+    pipe, device = load_model(take, info, low_memory)
+    import torch
+    from PIL import Image, ImageOps
+    from diffusers.pipelines.ltx.pipeline_ltx_condition import LTXVideoCondition
+
+    def still(key):
+        with Image.open(local_cut.inside(folder, take[key])) as source:
+            return ImageOps.fit(source.convert("RGB"), tuple(size))
+
+    chunk = take.get("chunk", 81)
+    if low_memory and "guide" not in take:
+        chunk = max(9, ((chunk - 1) // 16) * 8 + 1)
+    previous = None
+    spans = []
+    for start, stop, n in schedule(count, chunk):
+        conditions = []
+        if previous is not None or "first" in take:
+            conditions.append(
+                LTXVideoCondition(image=previous if previous is not None else still("first"), frame_index=0)
+            )
+        if stop == count and "last" in take:
+            conditions.append(LTXVideoCondition(image=still("last"), frame_index=n - 1))
+        if "guide" in take:
+            guide = local_cut.inside(folder, take["guide"])
+            local_cut.verify(guide, fps, count)
+            local_cut.run(
+                "ffmpeg",
+                "-protocol_whitelist",
+                "file",
+                "-i",
+                guide,
+                "-vf",
+                f"scale={size[0]}:{size[1]}",
+                "-start_number",
+                "0",
+                temp / "guide-%08d.png",
+            )
+            frames = []
+            for i in range(count):
+                with Image.open(temp / f"guide-{i:08}.png") as frame:
+                    frames.append(frame.convert("RGB"))
+            conditions.append(LTXVideoCondition(video=frames, frame_index=0, strength=0.55))
+        seed = take.get("seed", 0) + start
+        with torch.inference_mode():
+            result = pipe(
+                prompt=take["prompt"],
+                negative_prompt=take.get("negative", ""),
+                conditions=conditions or None,
+                width=size[0],
+                height=size[1],
+                num_frames=n,
+                frame_rate=float(fps),
+                num_inference_steps=take.get("steps", 30),
+                generator=torch.Generator(device="cpu").manual_seed(seed),
+            ).frames[0]
+        check(
+            len(result) == n and all(im.size == tuple(size) for im in result),
+            "Unexpected generated geometry.",
+        )
+        for i in range(start + int(start > 0), stop):
+            result[i - start].save(temp / f"{i:08}.png")
+        previous = result[-1]
+        del result
+        spans.append(dict(start=start, stop=stop, generated=n, seed=seed))
+    import diffusers, transformers
+
+    return dict(
+        device=device,
+        chunks=spans,
+        torch=str(torch.__version__),
+        diffusers=diffusers.__version__,
+        transformers=transformers.__version__,
+        low_memory=low_memory,
+    )
+
+
+def generate(folder, take, work, size, count, fps):
+    inputs(take)
+    check(type(count) is int and count >= 2, "Need at least two frames.")
+    check(
+        len(size) == 2 and all(type(x) is int and x >= 32 and x % 32 == 0 for x in size),
+        "LTX dimensions must be multiples of 32.",
+    )
+    check("last" not in take or count % 8 == 1, "End conditioning needs 8k+1 frames.")
+    check(
+        "guide" not in take or count % 8 == 1 and count <= take.get("chunk", 81),
+        "Guide requires a single 8k+1 chunk.",
+    )
+    info = metadata(take["model"], True)
+    started = time.monotonic()
+    for retry in (False, True):
+        try:
+            with tempfile.TemporaryDirectory(dir=work) as tmp:
+                temp = Path(tmp)
+                metrics = infer(take, info, folder, temp, size, count, fps, retry)
+                path = work / "generated.mp4"
+                local_cut.run(
+                    "ffmpeg",
+                    "-framerate",
+                    str(fps),
+                    "-i",
+                    temp / "%08d.png",
+                    "-c:v",
+                    "libx264",
+                    "-crf",
+                    "14",
+                    "-pix_fmt",
+                    "yuv420p",
+                    path,
+                )
+                local_cut.verify(path, fps, count, True)
+                return path, dict(metrics, model=info, seconds=round(time.monotonic() - started, 3))
+        except (ImportError, AttributeError, TypeError, KeyError, NotImplementedError) as exc:
+            raise ValueError(f"Check LTX dependencies and model compatibility: {exc}") from exc
+        except (RuntimeError, MemoryError) as exc:
+            if retry or not (isinstance(exc, MemoryError) or "out of memory" in str(exc).lower()):
+                raise ValueError(f"LTX inference failed: {exc}") from exc
+        gc.collect()
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        if torch.backends.mps.is_available():
+            torch.mps.empty_cache()
+
+
+def standalone(job, output):
+    job = job.resolve()
+    data = json.loads(job.read_text(encoding="utf8"))
+    check(isinstance(data, dict) and isinstance(data.get("take"), dict), "Provide a job with a take.")
+    take = data["take"]
+    check(take.get("route") == "ltx", "Choose the ltx route.")
+    check(isinstance(data.get("size"), list), "Provide size [width,height].")
+    fps = rate(data["fps"])
+    check(0 < fps <= 240, "Invalid FPS.")
+    check(type(data["frames"]) is int and data["frames"] >= 2, "Use an integer frame count.")
+    names = inputs(take)
+    for name in names:
+        check(local_cut.inside(job.parent, name).is_file(), f"Missing condition {name}")
+    before = local_cut.engine.fingerprint(job.parent, [job.name, *names])
+    check(not output.exists(), "Choose a new output directory.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        work = Path(tmp) / "result"
+        work.mkdir()
+        path, receipt = generate(job.parent, take, work, data["size"], data["frames"], fps)
+        check(
+            before == local_cut.engine.fingerprint(job.parent, before), "Inputs changed while generating."
+        )
+        receipt.update(job=data, inputs=before, output=local_cut.engine.fingerprint(work, [path.name]))
+        local_cut.engine.save_manifest(work / "generation.json", receipt)
+        work.rename(output)
+    return dict(
+        video=str(output / path.name), receipt=str(output / "generation.json"), seconds=receipt["seconds"]
+    )
+
+
+def install(name, repo, revision, license_name):
+    """Explicit online provisioning only. Never called by the renderer."""
+    check(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name), "Use a simple local name.")
+    check(re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", repo), "Use owner/repository.")
+    check(re.fullmatch(r"[a-f0-9]{40}", revision), "Pin the full model commit SHA.")
+    check(license_name in ("LICENSE", "LICENSE.md", "LICENSE.txt"), "Choose a supported licence filename.")
+    root = model_root()
+    target = root / name
+    check(not target.exists(), "Model already installed. Use a new name.")
+    try:
+        from huggingface_hub import snapshot_download
+    except ImportError as exc:
+        raise ValueError("Install huggingface_hub for model provisioning.") from exc
+    with tempfile.TemporaryDirectory(dir=root, prefix=".staging-") as temp:
+        stage = Path(temp)
+        patterns = ["model_index.json", license_name]
+        for component in COMPONENTS:
+            patterns.extend(f"{component}/*.{ext}" for ext in ("safetensors", "json", "model", "txt"))
+        try:
+            snapshot_download(repo_id=repo, revision=revision, allow_patterns=patterns, local_dir=stage)
+        except Exception as exc:
+            raise ValueError("Model download failed. Check access, revision and disk space.") from exc
+        if license_name != "LICENSE":
+            (stage / license_name).rename(stage / "LICENSE")
+        import shutil
+
+        shutil.rmtree(stage / ".cache", ignore_errors=True)
+        (stage / "studio-origin.json").write_text(
+            json.dumps(dict(repo=repo, revision=revision)), encoding="utf8"
+        )
+        inspect_directory(stage, name, False)
+        stage.rename(target)
+    return metadata(name, True)
