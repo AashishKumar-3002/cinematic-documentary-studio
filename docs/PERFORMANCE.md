@@ -6,6 +6,76 @@ Use Python 3.10+, Pillow, FFmpeg and FFprobe for the included 6.25-second shot. 
 python studio.py motion preview --scene tools/character-demo/acting/acting.json --cast tools/character-demo/acting/cast.json --speaker Sol --cues tools/character-demo/acting/timing.json --count 150 --output output/acting.mp4
 ```
 
+## Phase 2.6 character motion
+
+Try the four-second **Lantern Keeper** study from the repository root with Python, NumPy, Pillow, FFmpeg and FFprobe. Choose a fresh folder. It needs no GPU, account, weights or Bloodshot.
+
+```sh
+python -m tools.character_study output/keeper
+```
+
+Watch `output/keeper/lantern-keeper.mp4` at 24 fps. The keeper lifts a hand, opens the fingers, releases a butterfly and lowers the arm. The feet stay planted while the head, shoulder, elbow, hair and scarf respond. The renderer also writes `first.png` and `sequence.json` for an optional image-to-video pass. This is an original procedural animation. The scene and cast are in `tools/character_study.py`.
+
+### Guide the middle of a generated shot
+
+With an existing local video environment and compatible image-to-video pin, try a dry run before inference.
+
+```sh
+python video.py sequence output/keeper/sequence.json --out output/keeper-ai --dry-run
+```
+
+Remove `--dry-run` to generate. The 97-frame example costs more memory than the 49-frame test. The guide video must match the frame count and run at 24 fps. Keep framing and aspect consistent with the opening image. Each guide is centre-cropped to the pinned resolution. Its colours, style and background can influence the result. For motion from another performer, first retarget to the intended character and render that performance.
+
+Use an optional shot field such as `"guidance": {"video":"acting.mp4","every":8,"strength":0.55}`. Paths are relative to the plan. The interval must be a positive multiple of eight strictly inside the shot, and the weight must be above zero and at most one. Omit the video only with a locked camera to reintroduce the opening image. A moving guide defaults to an open ending. Supply an explicit end image when the last pose matters.
+
+For the existing breeze test, substitute the actual source video path below. The preset keeps seed 46 and the original review boxes. It uses weights 1, 0.4, 0.4 and 1 at frames 0, 16, 32 and 48. Those boxes apply to that composition only.
+
+```sh
+python video.py sequence generation/breeze.guided.json --video SOURCE.mp4 --at 1.6 --bits 4 --out output/phase26 --max-renders 1 --wait 3600
+```
+
+Native MLX and Diffusers LTX accept the interior image conditions. Other adapters stop before rendering the shot. No regions are pasted from a still. Guidance and region compositing are mutually exclusive. Guided jobs skip strategy history and fingerprint the source, settings and extracted inputs for review. A changed guide gets a separate cache. Use `--review-only` to check an existing guided job again. Image guidance cannot guarantee joint positions. Check the full take, even when automatic review passes.
+
+### Direct and check joint motion
+
+A pose check normally limits the change in relative position. To direct a reach, add a `path` to the pair in `checks.pose`. Define both boxes in `checks.regions`. For a 49-frame shot, the following example moves the wrist right by 10% of output width and up by 8% of output height relative to the shoulder, then returns.
+
+```json
+{"part":"wrist","anchor":"shoulder","limit":0.04,"coupled":true,
+ "path":[[0,0,0],[24,0.10,-0.08],[48,0,0]]}
+```
+
+Keys use zero-based frame numbers and eased interpolation. Start at zero displacement and end at the final frame. The reviewer compares both axes on every decoded frame and flags three consecutive out-of-tolerance frames as `pose_path`. It records the largest error, frame, target and measured displacement. The existing stuck-region and travel checks remain independent. Leave room for intentional travel. These are small patch trackers and can lose the subject when it turns or is obscured.
+
+### Capture depth for Blender
+
+Use a local MediaPipe Pose Landmarker task, MediaPipe, OpenCV and a clear constant-rate full-body recording. Use the count printed by track in the second command. The example assumes 97 frames.
+
+```sh
+python studio.py motion track take.mp4 --world --model pose.task --actor Lead --fps 24 --output tracked.json
+python studio.py motion bind body.glb --scene tracked.json --actor Lead --count 97 --fps 24 --output performance.blend
+```
+
+Use the existing upright, unrigged T-pose GLB facing negative Y. The extra worldPose keys preserve hip-relative 3D landmark directions. Blender bakes pelvis yaw and parent-relative bone rotations, checks alignment and keeps destination bone lengths. Translation remains in the screen plane. Occluded or degenerate landmarks can stop capture or binding. The capture does not recover absolute depth, axial limb twist or finger articulation.
+
+### Add constraints to a 2D scene
+
+For the built-in puppet, actor `fingers` keys set five curls from thumb to little finger, each from 0 (open) to 1 (closed). Use `hand` or `back`. Actor `wind` drives fixed-length hair and scarf chains with values from -4 to 4. These drawing controls are separate from custom sprite artwork and Blender. Foot plants lock the first position in the interval and solve the knee again. Scene contacts check distances in stage pixels after grips and foot plants. They report violations without moving the actors. The second endpoint can also be another actor or `["props","name"]`.
+
+```json
+{
+  "actors": {
+    "Lead": {
+      "origin": [400,436],
+      "fingers": {"hand": [[0,1,1,1,1,1],[24,0,0,0.1,0.2,0.3]]},
+      "wind": [[0,0],[12,1.5],[24,0.2]],
+      "plants": [{"foot":"near","from":0,"to":24,"blend":4}]
+    }
+  },
+  "contacts": [{"a":["Lead","nearFoot"],"b":["Lead","farFoot"],"min":20}]
+}
+```
+
 ## Direct the actor
 
 Set a single motion or schedule gestures with inclusive frame numbers. Leave enough time for the hands to settle. The first and last frames return to rest. Overlaps fail validation. Explicit joint keys take priority, then prop grips lock the hands.

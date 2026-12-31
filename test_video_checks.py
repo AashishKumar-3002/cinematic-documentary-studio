@@ -40,6 +40,30 @@ class RelativePose(unittest.TestCase):
             tracker.update(rgb, i, lambda p, f, x, y, r: (0, x, y+2 if x < 30 else y))
         flag.assert_called_once_with("pose_change:wrist:shoulder", 10)
 
+    def test_intentional_reach_and_return(self):
+        import numpy as np
+        from unittest.mock import Mock
+        path = [[0,0,0], [8,.125,0], [16,0,0]]
+        policy = dict(regions={"wrist": {"box": [0,0,.2,.2]}, "shoulder": {"box": [.5,0,.7,.2]}},
+                      pose=[dict(part="wrist", anchor="shoulder", limit=.02, path=path)])
+        with self.assertRaises(ValueError):
+            video_checks.validate(policy, 19)
+        rgb = np.zeros((54,96,3))
+        for stuck in (True, False):
+            flag = Mock()
+            tracks = video_checks.Tracks(video_checks.validate(policy,17), rgb, flag)
+            for i in range(17):
+                pos = [0,1,2,4,6,8,10,11,12][min(i,16-i)]
+                tracks.update(rgb, i, lambda p,f,x,y,r: (0, x if x>=48 or stuck else pos, y))
+            row = tracks.pose["wrist:shoulder"]
+            if stuck:
+                flag.assert_any_call("pose_path:wrist:shoulder", 8)
+                self.assertEqual(row["path_peak_frame"], 8)
+            else:
+                flag.assert_not_called()
+                self.assertLess(row["max_path_error"], .01)
+                self.assertEqual(row["max_change"], .125)
+
     def test_invalid_pair(self):
         with self.assertRaises(ValueError):
             video_checks.validate(dict(pose=[dict(part="hand", anchor="torso", limit=.1)]))

@@ -174,6 +174,7 @@ def examine(video, *, reference=None, end=None, region=None, direction=None, exp
             if appearance:
                 appearance.update(rgb, tracks, i)
             previous = rgb
+    video_checks.validate(checks, count)
     if count < 2 or (expected and count != expected["frames"]):
         raise ValueError(f"Unexpected frame count {count}")
     if appearance:

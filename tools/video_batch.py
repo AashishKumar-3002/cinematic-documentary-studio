@@ -9,10 +9,10 @@ import tempfile
 
 from tools import local_cut, video_characters as assets, video_continuity as continuity
 from tools import video_semantics, video_checks, video_direction, video_keyframes, video_reference
-from tools import video_regions, video_strategy as strategy
+from tools import video_guidance, video_regions, video_strategy as strategy
 from tools.video_registry import linked
 
-OPTIONS = {"image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
+OPTIONS = {"guidance", "image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
            "camera", "end", "region", "travel", "frames", "seed", "retries", "checks", "takes", "continuity", "anchors", "motion_regions"}
 
 
@@ -128,10 +128,21 @@ def prepare(item, parent, root, fallback):
         raise ValueError("travel requires a region and a fraction from 0 to 1")
     direction = video_direction.prepare(prompt, style=item.get("style"), look=files.get("look"),
         pose=item.get("pose"), motion=item.get("motion"), camera=item.get("camera"))
-    checks = video_checks.validate(item.get("checks", {}))
+    checks = video_checks.validate(item.get("checks", {}), frames)
     group = video_checks.continuity_policy(item["continuity"], checks) if "continuity" in item else None
     anchors = strategy.validate_anchor(item.get("anchors", "auto"), direction, "end" in files)
     regions = video_regions.validate(item.get("motion_regions", []), direction, "end" in files)
+    if "guidance" in item:
+        config = item["guidance"]
+        video_guidance.schedule(config, frames)
+        if regions:
+            raise ValueError("Use guidance without motion region compositing")
+        if "video" in config:
+            files["performance"] = input_path(parent, config["video"])
+            local_cut.verify(files["performance"], 24, frames)
+        elif direction.get("camera") != "locked":
+            raise ValueError("Repeating the opening image requires a locked camera")
+        source["guidance"] = config
     return Shot(name, direction, source, files, frames, seed, retries, region, travel, checks,
                 takes, group, anchors, regions)
 
@@ -231,6 +242,8 @@ def pending_video(trial, shot, pin, seed, ref):
         return None
     if end:
         names.append("end.png")
+    keys = video_guidance.schedule(shot.source["guidance"], shot.frames) if "guidance" in shot.source else []
+    names.extend(k["image"] for k in keys if k["image"] != "reference.png")
     paths = [trial, work, render, video, receipt, *(work / name for name in names)]
     if any(linked(path) for path in paths) or not video.is_file() or not receipt.is_file():
         return None
@@ -242,6 +255,7 @@ def pending_video(trial, shot, pin, seed, ref):
                 or spec["fps"] != "24" or take["role"] != "image-to-video"
                 or take["prompt"] != prompt or take["seed"] != seed
                 or take["bits"] != pin["bits"] or take["first"] != "reference.png"
+                or take.get("keyframes", []) != keys
                 or take.get("hold_frame") != plan.get("hold_frame")
                 or take.get("last") != ("end.png" if end else None)
                 or data["model"]["name"] != pin["model"] or data["model"]["sha256"] != pin["sha256"]
@@ -315,6 +329,8 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
     pins = {role: {k: v for k, v in pin.items() if k not in ("seconds", "peak_mib")}
             for role, pin in pins.items()}
     pin = pins["image-to-video"]
+    if "guidance" in shot.source and pin.get("backend") not in strategy.DUAL:
+        raise ValueError("Interior guidance requires a native MLX or Diffusers LTX pin")
     initial_plan = strategy.plan(shot, pin)
     ref = reference(shot, out, renderer, pins, review_only)
     size = pins["image-to-video"]["size"]
@@ -423,7 +439,7 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
 
     # A composite passing checks does not establish that the raw generation
     # strategy worked. Never use those results for future generation.
-    learn = history and not review_only and not shot.motion_regions
+    learn = history and not review_only and not shot.motion_regions and "guidance" not in shot.source
     key = feedback_key(shot, pin, policy) if learn else None
     if learn and not attempts:
         initial_plan = feedback(out, key, shot, pin) or initial_plan
@@ -440,6 +456,8 @@ def render_shot(shot, out, renderer, redo, review_only=False, vision=None, ancho
         if plan.get("corrections"):
             print("Adjusting", ", ".join(plan["corrections"]), flush=True)
         controls = {}
+        if "guidance" in shot.source:
+            controls["guidance"] = (shot.source["guidance"], shot.files.get("performance"))
         if "hold_frame" in plan:
             controls["hold_frame"] = plan["hold_frame"]
             print("Holding the reference at frame", plan["hold_frame"], flush=True)

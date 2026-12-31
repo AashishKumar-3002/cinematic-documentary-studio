@@ -132,6 +132,20 @@ def draw(frame, cast, background, size, skins=None, objects=None):
             f,
         )
 
+    def digits(pose, key, color):
+        curls = pose.get("fingers", {}).get(key)
+        if curls is None:
+            return
+        x, y = pose["joints"][key]
+        for i, (k, length) in enumerate(zip(curls, (16, 24, 26, 23, 18))):
+            start = (x+10*f*s, y+(i-2)*6*s)
+            for bend, ratio in ((.65,.47), (1.75,.31), (2.6,.22)):
+                theta = (i-2)*.13 + bend*k
+                end = (start[0]+math.cos(theta)*length*ratio*s*f,
+                       start[1]+math.sin(theta)*length*ratio*s)
+                limb(start, end, 5*s, color)
+                start = end
+
     hands = []
     custom_hands = []
     for name, p in frame["actors"].items():
@@ -161,6 +175,10 @@ def draw(frame, cast, background, size, skins=None, objects=None):
         primary, shade, light = (
             skin.get(k, v) for k, v in (("shell", "#e88945"), ("shade", "#853f41"), ("light", "#ffedac"))
         )
+        for key, color, width in (("scarf", shade, 16), ("hair", INK, 12)):
+            points = p.get(key, [])
+            for idx, (a, b) in enumerate(zip(points, points[1:])):
+                limb(a, b, (width-idx)*s, color)
         x, y = j["hip"]
         oval(x, j["nearFoot"][1] + 14 * s, 84 * s, 10 * s, INK)
         for side in ("far", "near"):
@@ -183,6 +201,7 @@ def draw(frame, cast, background, size, skins=None, objects=None):
         sh = j["shoulder"]
         limb(sh, j["rear"], 21 * s, shade)
         limb(j["rear"], j["back"], 22 * s, "#3d5069")
+        digits(p, "back", shade)
         oval(*j["back"], 15 * s, 15 * s, shade, INK, 3)
         limb(j["hip"], sh, 64 * s, shade)
         limb([x, y - 7 * s], sh, 51 * s, primary)
@@ -220,7 +239,8 @@ def draw(frame, cast, background, size, skins=None, objects=None):
         oval(hx - 57 * f * s, hy + 3 * s, 10 * s, 15 * s, primary, INK)
         # Flexible neck wrap trails the head on the change of direction.
         tip = (sh[0] - 68 * f * s + p["lag"], sh[1] + 42 * s)
-        line(sh, tip, 14 * s, shade)
+        if "scarf" not in p:
+            line(sh, tip, 14 * s, shade)
         box(*sh, 100 * s, 23 * s, 9 * s, shade, INK, 3)
         limb(sh, j["elbow"], 26 * s, "#364962")
         oval(*sh, 21 * s, 21 * s, primary, INK, 3)
@@ -228,7 +248,7 @@ def draw(frame, cast, background, size, skins=None, objects=None):
         limb(j["elbow"], j["hand"], 25 * s, primary)
         oval(*j["elbow"], 12 * s, 12 * s, shade, INK, 3)
         oval(*j["elbow"], 5 * s, 5 * s, light)
-        hands.append((j["hand"], s, primary, shade, p["curl"], f))
+        hands.append((j["hand"], s, primary, shade, p["curl"], f, p))
     for key, (x, y) in frame["props"].items():
         if objects and key in objects:
             tile(objects[key], (x, y), 86)
@@ -240,8 +260,10 @@ def draw(frame, cast, background, size, skins=None, objects=None):
             box(x, y + sign * 35, 70, 16, 6, "#38435a", INK, 3)
             box(x, y + sign * 35, 32, 4, 2, "#f4c870")
         box(x - 20, y - 4, 4, 35, 2, "#fffedc")
-    for (x, y), s, c, b, curl, f in hands:
-        if curl < 1:
+    for (x, y), s, c, b, curl, f, p in hands:
+        if "hand" in p.get("fingers", {}):
+            digits(p, "hand", c)
+        elif curl < 1:
             for i, length in enumerate((17, 22, 19, 13)):
                 start = (x + 9 * s * f, y + (i - 1.5) * 7 * s)
                 end = (start[0] + length * f * s * (1 - curl), start[1] + curl * 7 * s)
