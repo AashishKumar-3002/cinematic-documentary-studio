@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "lead": "scout",
+  "voices": {
+    "control": {"pitch": 0.88, "speed": 0.96},
+    "scout": {"pitch": 1.10, "speed": 1.02}
+  },
+  "lines": [
+    {"shot": "shot-001", "at": 5, "speaker": "control", "text": "Scout, do you read me?", "emotion": "focused"},
+    {"shot": "shot-002", "at": 6, "speaker": "scout", "text": "Wait!", "emotion": "surprised"},
+    {"shot": "shot-003", "speaker": "scout", "text": "There's the last train.", "emotion": "happy"},
+    {"shot": "shot-004", "speaker": "scout", "text": "I'm coming home.", "emotion": "focused"}
+  ],
+  "tracks": [
+    {"bus": "ambience", "effect": "rain", "db": -17},
+    {"bus": "effect", "shot": "shot-001", "at": 2, "effect": "click", "frames": 5, "db": -8},
+    {"bus": "effect", "shot": "shot-002", "effect": "train", "frames": 72, "db": -9},
+    {"bus": "effect", "shot": "shot-004", "at": 24, "effect": "click", "frames": 5, "db": -10}
+  ]
+}

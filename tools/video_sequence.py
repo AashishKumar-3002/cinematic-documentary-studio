@@ -138,6 +138,8 @@ def main(ready, argv):
         command.add_argument("--checks", type=Path, help="JSON review policy with named regions")
     sequence.add_argument("--assemble", type=Path, metavar="FOLDER",
                           help="Export passing shots to a fresh folder, retaining available audio")
+    sequence.add_argument("--audio", type=Path, metavar="FOLDER",
+                          help="Use prepared dialogue and tracks from direct with --assemble")
     runtime_options(sequence)
     args = parser.parse_args(argv)
     if getattr(args, "wait", 0) < 0:
@@ -183,6 +185,16 @@ def main(ready, argv):
                 ("image", args.image, None) if args.image else None)
             if args.assemble and not args.dry_run and (args.assemble.exists() or args.assemble.resolve() == args.out.resolve()):
                 raise ValueError("Choose a new, separate folder for --assemble")
+            if args.audio:
+                if not args.assemble or not args.audio.is_dir():
+                    raise ValueError("Use --audio with a prepared audio folder and --assemble")
+                # Catch timing or asset changes before loading the video model.
+                from tools import story_plan, video_batch, video_mix
+                planned = video_batch.parse(args.plan, ready.ROOT, source)
+                layout = dict(shots=[dict(id=s.name, frames=s.frames, follow="continue_from" in s.source)
+                                     for s in planned.values()])
+                story_plan.timing(layout)
+                video_mix.inspect(args.audio.absolute(), layout["shots"])
             status = run(args.plan, args.out, renderer, ready.ROOT, fallback=source,
                        redo=args.redo, dry_run=args.dry_run, region=args.region, travel=args.travel,
                        review_only=args.review_only, checks=checks, vision=args.vision, takes=args.takes,
@@ -190,7 +202,7 @@ def main(ready, argv):
                        history=not args.no_history)
             if status == 0 and args.assemble and not args.dry_run:
                 from tools.video_assembly import assemble
-                return assemble(args.out, args.assemble)
+                return assemble(args.out, args.assemble, audio=args.audio)
             return status
         if args.style or args.look:
             if not args.prompt:
@@ -203,6 +215,6 @@ def main(ready, argv):
     except MemoryDeferred as exc:
         print(exc, file=sys.stderr)
         return 75
-    except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
+    except (ValueError, TypeError, OSError, KeyError, subprocess.SubprocessError) as exc:
         print(exc, file=sys.stderr)
         return 1

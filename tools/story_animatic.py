@@ -76,7 +76,18 @@ def actor(board):
         lead["expressions"].append([a,row["expression"]])
         lead["blink"].append(a+max(1,(b-a)//6))
         lead["eyes"].extend([[a,1,0], [a+(b-a)//3,6,-3 if j%2 else 2], [b,3,0]])
-    return character_motion.solve({"actors":{"lead":lead}}, CAST, board["frames"])
+    expressions = dict(lead["expressions"])
+    lines = [line for row in board["shots"] for line in row.get("dialogue", []) if line["lead"]]
+    for line in lines:
+        expressions[line["start"]] = line["emotion"]
+    lead["expressions"] = [[frame, face] for frame, face in sorted(expressions.items())]
+    frames = character_motion.solve({"actors":{"lead":lead}}, CAST, board["frames"])
+    for line in lines:
+        for t, shape in enumerate(line["shapes"], line["start"]):
+            pose = frames[t]["actors"]["lead"]
+            pose["viseme"] = shape
+            pose["mouth"] = (performance.SHAPES[shape][1] - 2) / 14
+    return frames
 
 
 def viewport(row, fraction, previous):
