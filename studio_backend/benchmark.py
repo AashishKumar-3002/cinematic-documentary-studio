@@ -81,6 +81,12 @@ def main(argv=None):
     p.add_argument("--timeout", type=int, default=3600)
     p.add_argument("--memory-wait", type=int, help="Seconds to wait for memory (default: up to 600, bounded by job timeout)")
     args = p.parse_args(argv)
+    if args.image:
+        if not args.neural or args.role == "sync-audio":
+            p.error("--image requires --neural and an image-capable role. Joint image/audio is unavailable")
+        args.role = "image-to-video"
+    elif args.role == "image-to-video" and not args.footage:
+        p.error("Provide --image for image-to-video")
     if (args.quality == "production" or args.shot or args.audio_file or args.negative_prompt is not None or args.steps is not None) and not (args.neural or args.footage):
         p.error("Generation profiles, shot prompts and audio import require --neural or --footage")
     if args.footage and (args.neural or args.image or not args.shot or len(args.footage)!=len(args.shot) or args.negative_prompt is not None or args.steps is not None or args.bits is not None):

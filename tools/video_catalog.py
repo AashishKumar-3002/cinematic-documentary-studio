@@ -3,6 +3,7 @@ import importlib.util
 from datetime import datetime, timezone
 import hashlib
 import tempfile
+from tools import pipeline_contracts
 import json
 import os
 from pathlib import Path
@@ -41,6 +42,8 @@ def load(path=None, *, root=None):
         if saved:
             existing = {m["id"] for m in data["models"]}
             data["models"].extend(m for m in saved["models"] if m["id"] not in existing)
+            validate(data)
+            data["models"] = [pipeline_contracts.upgrade(m, index_path(root).parent) for m in data["models"]]
     return validate(data)
 
 
@@ -201,6 +204,8 @@ def persist(data, report, draft, root=None):
     for model in draft["models"]:
         if model.get("source") == "huggingface-index":
             if model["id"] in models and model != models[model["id"]]:
+                if model == pipeline_contracts.upgrade(models[model["id"]], path.parent):
+                    continue
                 raise ValueError("Indexed recipe identity changed; use a new revision ID")
             models[model["id"]] = model
     inventory = {row["repo"]: row for row in previous.get("index", [])}
@@ -311,7 +316,6 @@ def propose(meta, tasks, policy, read_json):
     Hub popularity is not a quality score. Unknown variants, samplers, gated
     access and non-permissive licences are index-only until explicitly supported.
     """
-    from tools import local_video_ai, video_models
     from tools.video_download import selected
     parts = meta.id.split("/")
     if (len(parts) != 2 or not all(ID.fullmatch(p) for p in parts)
@@ -322,17 +326,8 @@ def propose(meta, tasks, policy, read_json):
     if not 0 < (files.get("model_index.json") or 0) <= 16384:
         return None
     index = read_json(meta.id, meta.sha, "model_index.json")
-    adapters = {"WanPipeline": ("wan", video_models.WAN), "LTXPipeline": ("ltx", local_video_ai.COMPONENTS)}
-    if index.get("_class_name") not in adapters:
-        return None
-    adapter, expected = adapters[index["_class_name"]]
-    if any(index.get(key) != layout for key, layout in expected.items()):
-        return None
-    # All component imports must be known; second diffusion transformer and
-    # custom image encoders are not supported by this download/render contract.
-    if any(isinstance(v, (list, dict)) and k not in expected and
-           not (adapter == "wan" and k == "transformer_2" and v == [None, None])
-           for k, v in index.items()):
+    adapter, modes = pipeline_contracts.routes(index)
+    if not modes:
         return None
     if any(token in meta.id.lower() for token in ("distill", "quant", "gguf", "fp8", "4bit", "lora")):
         return None
@@ -362,7 +357,7 @@ def propose(meta, tasks, policy, read_json):
         return None
     total = (sum(weights.values()) + (1 << 20) - 1) >> 20
     profile = policy["profiles"][adapter]
-    tasks = sorted(tasks & set(profile["tasks"]))
+    tasks = sorted(set(modes) & set(profile["tasks"]))
     # TI2V model cards are not proof that this particular exported pipeline
     # implements first-image conditioning. Only advertise actual adapter tasks.
     modern_wan = adapter == "wan" and index.get("expand_timesteps") is True

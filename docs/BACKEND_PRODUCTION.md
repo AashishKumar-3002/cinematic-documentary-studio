@@ -267,3 +267,26 @@ burning a generation retry. Receipts retain generation profiles and review
 signals. The production benchmark supports bounded multi-shot tests, external
 footage, optional supplied audio, and evidence retention (see
 [LTX-COMPACT.md](LTX-COMPACT.md#production-quality-validation-after-the-compatibility-pin)).
+
+### Verify a shared installation
+
+The Hub index lists provider claims. Rushes derives candidate tasks from known
+Diffusers component layouts. Expanded single-transformer Wan can qualify for
+both text and opening-image input. Each role keeps its own benchmark pin.
+For a managed installation with a matching revision receipt, use the existing
+model ID from the cinematic benchmark in MODEL.
+
+```bash
+python video.py benchmark --role image-to-video --model "$MODEL" --pin --wait 120
+python -m studio_backend.benchmark --neural --image references/tram.png \
+  --quality production --frames 49 --vision off --out output/validation/tram-reference \
+  --prompt "A red tram approaches the fixed camera. The bridge remains stationary."
+```
+
+Use a fresh output directory. An image selects the image-to-video pin.
+A moving shot with at least four sampled intervals is flagged for review if fewer
+than a quarter show a luma change of 12 or more in at least 0.1% of the 96×54
+proxy. This can miss very small movements or count camera shake as activity.
+Check actual direction, subject identity and timing manually. Test two shots
+with repeated --shot prompts and separately test --role sync-audio on a
+qualified joint audio/video runtime. Listen for alignment with visible events.

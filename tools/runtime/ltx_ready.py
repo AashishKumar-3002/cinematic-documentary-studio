@@ -202,6 +202,15 @@ def install(name, **options):
     return video_download.install(ROOT, model, data, **options)
 
 
+def local_supports(name, backend, spec):
+    from tools.pipeline_contracts import installed
+    if spec.get("audio"):
+        return False
+    if backend == "wan":
+        return spec["task"] in installed(video_models.locate(ROOT, name), backend)
+    return True
+
+
 def configure(row, role, bits):
     data = catalog.load()
     recipe = catalog.entry(row["model"], data)
@@ -215,8 +224,7 @@ def configure(row, role, bits):
         if problem:
             raise ValueError(problem)
         row.update(bits=bits or recipe["bits"], priority=recipe["rank"][role])
-    elif bits or data["roles"][role].get("audio") or (
-            data["roles"][role]["task"] == "image-to-video" and row.get("backend") == "wan"):
+    elif bits or not local_supports(row["model"], row.get("backend"), data["roles"][role]):
         raise ValueError("Local model does not advertise this capability")
 
 
@@ -416,8 +424,7 @@ def auto(report, folder, reviewed, refresh, deadline=None, role=catalog.DEFAULT_
         if recipe and "recommendations" in report and name not in priorities:
             report["skipped"].append(dict(name=name, reason="Outside task, precision or capacity profile"))
             continue
-        if not recipe and (bits or data["roles"][role].get("audio") or
-                (item.get("backend") == "wan" and data["roles"][role]["task"] == "image-to-video")):
+        if not recipe and (bits or not local_supports(name, item.get("backend"), data["roles"][role])):
             report["skipped"].append(dict(name=name, reason="Unverified capability"))
             continue
         names.append(name)

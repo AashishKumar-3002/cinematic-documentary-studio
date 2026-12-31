@@ -411,7 +411,7 @@ def generate(folder, take, work, size, count, fps):
                 path = video_models.render_mlx(directory,take,folder,work,size,count,fps)
                 device = "mps"
             else:
-                path = video_models.render_wan(directory,take,work,size,count,fps)
+                path = video_models.render_wan(directory,take,work,size,count,fps,folder)
                 device = take.get("device","auto")
         except (RuntimeError, ImportError, subprocess.SubprocessError, TypeError) as e:
             raise ValueError(f"{backend} generation failed: {e}") from e

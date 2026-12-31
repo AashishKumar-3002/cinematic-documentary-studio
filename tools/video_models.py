@@ -152,20 +152,31 @@ def render_mlx(directory, take, folder, work, size, count, fps):
     return dest
 
 
-def render_wan(directory, take, work, size, count, fps):
+def render_wan(directory, take, work, size, count, fps, folder=None):
     from tools import ltx_resources, local_cut
-    if any(k in take for k in ("first","last","guide")) or take.get("int8") or count % 4 != 1:
-        raise ValueError("Wan T2V requires text only, 4k+1 frames, no dynamic INT8")
+    from tools import pipeline_contracts as contracts
+    modes = contracts.installed(directory, "wan")
+    task = contracts.IMAGE if "first" in take else contracts.TEXT
+    if task not in modes:
+        raise ValueError("Unsupported Wan layout or conditioning (legacy Wan supports text only)")
+    if any(k in take for k in ("last", "guide", "keyframes")) or take.get("int8") or count % 4 != 1:
+        raise ValueError("Wan supports an optional opening frame, 4k+1 frames and no dynamic INT8")
+    inputs = {}
+    if task == contracts.IMAGE:
+        from PIL import Image, ImageOps
+        with Image.open(local_cut.inside(folder, take["first"])) as source:
+            inputs["image"] = ImageOps.fit(source.convert("RGB"), tuple(size))
+
     os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
     import torch
-    from diffusers import WanPipeline
+    import diffusers
     import ftfy  # required by the Wan prompt cleaner
     device = take.get("device","auto")
     if device=="auto":
         device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     ltx_resources.guard(directory, device, False)
     dtype = torch.float32 if device=="cpu" else torch.bfloat16 if device=="cuda" and torch.cuda.is_bf16_supported() else torch.float16
-    pipe = WanPipeline.from_pretrained(str(directory), local_files_only=True, use_safetensors=True,
+    pipe = getattr(diffusers, modes[task]).from_pretrained(str(directory), local_files_only=True, use_safetensors=True,
                                        torch_dtype=dtype, low_cpu_mem_usage=True)
     pipe.vae.to(dtype=torch.float32)
     pipe.vae.enable_tiling()
@@ -178,7 +189,7 @@ def render_wan(directory, take, work, size, count, fps):
         frames = pipe(prompt=take["prompt"], negative_prompt=take.get("negative",""),
                       width=size[0],height=size[1],num_frames=count,num_inference_steps=take.get("steps",30),
                       generator=torch.Generator(device="cpu").manual_seed(take.get("seed",0)),
-                      output_type="pil", **sampler).frames[0]
+                      output_type="pil", **inputs, **sampler).frames[0]
     if len(frames)!=count or any(list(im.size)!=list(size) for im in frames):
         raise ValueError("Wan output geometry mismatch")
     import tempfile

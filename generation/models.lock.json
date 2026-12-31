@@ -8,7 +8,7 @@
       "inspect_limit": 12, "priority": 50,
       "licenses": ["license:apache-2.0", "license:mit"],
       "profiles": {
-        "wan": {"tasks": ["text-to-video"], "steps": 30, "trial_priority": 92, "preview_size": [832, 480]},
+        "wan": {"tasks": ["text-to-video","image-to-video"], "steps": 30, "trial_priority": 92, "preview_size": [832, 480]},
         "ltx": {"tasks": ["text-to-video","image-to-video"], "steps": 30}
       }
     }
