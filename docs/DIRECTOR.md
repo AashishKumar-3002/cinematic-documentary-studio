@@ -188,7 +188,7 @@ The second command reuses the measured voices. To replace them, pass a new audio
 | Choose a technique | [Craft library](../hub/director/craft.tsv) groups shot size, angle, lens, focus, movement, composition, blocking, light, exposure, scene, genre, style, color, tempo, acting, animation, edit, sound and delivery. Search by category, ID or a word in the guidance. |
 | Adapt and produce | [Directed workflow](../workflows/directed.md) covers story, cast, set, props, performance, lighting, coverage, taking notes and finishing. Use [anime fiction](../workflows/anime-fiction.md) for animation paths. |
 | Choose an engine | [Capability map](CAPABILITIES.md) and [runtime setup](SETUP.md). Use cinematic-film for documentaries. Keep video-director for the creative handoffs. |
-| Inspect the contract | [Worked plan](../hub/director/example.json), [CLI implementation](../tools/director.py) and [regression tests](../tools/tests/test_director.py). |
+| Inspect the contract | [Worked plan](../hub/director/example.json), [CLI implementation](../tools/director.py) and [regression tests](../tests/production/test_director.py). |
 
 Studios combine. For a vertical anime ghost series start with anime, borrow drama's knowledge gap and use shorts for the phone check. For an archival documentary, preserve evidence rules even when animating a reconstruction. Specialist skills are candidates selected by the agent. A recipe never launches them all.
 
@@ -246,4 +246,4 @@ These are design references, with original guidance and code in this repo. No ex
 
 ## Maintaining the library
 
-Add a studio with defaults, a question, options, beats, proof, an existing workflow and known skill IDs. Add techniques as one TSV row with a unique category and ID pair and an actionable direction. Run `python studio.py doctor`, `python -m unittest tools.tests.test_director` and rebuild the desk. For the complete suite use the project virtual environment and `python -m unittest discover -s tools/tests`.
+Add a studio with defaults, a question, options, beats, proof, an existing workflow and known skill IDs. Add techniques as one TSV row with a unique category and ID pair and an actionable direction. Run `python studio.py doctor`, `python -m unittest tests.production.test_director` and rebuild the desk. For the complete suite use the project virtual environment and `python -m unittest discover -s tests -t .`.

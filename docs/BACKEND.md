@@ -42,7 +42,7 @@ macOS/Linux:
 ```sh
 python3.12 -m venv .cache/backend-venv
 source .cache/backend-venv/bin/activate
-python -m pip install -r studio_backend/requirements.txt
+python -m pip install -r requirements/backend.txt
 python -m studio_backend discover
 ```
 
@@ -51,7 +51,7 @@ Windows PowerShell:
 ```powershell
 py -3.12 -m venv .cache/backend-venv
 . .cache/backend-venv/Scripts/Activate.ps1
-python -m pip install -r studio_backend/requirements.txt
+python -m pip install -r requirements/backend.txt
 python -m studio_backend discover
 ```
 
@@ -59,7 +59,7 @@ python -m studio_backend discover
 
 ```sh
 python -m studio_backend.demo
-python -m unittest discover -s tests/backend -v
+python -m unittest discover -s tests/backend -t . -v
 ```
 
 The smoke demo creates its **own** isolated store beneath
@@ -241,7 +241,7 @@ upscaling or motion. Existing higher-quality finishing paths have not been migra
   changes propagate staleness. Automatic semantic invalidation from changing
   arbitrary bible fields is future work.
 
-## Remaining migration (before another frontend redesign)
+## Backend-only roadmap (frontend frozen for now)
 
 1. **B2 — Production orchestration:** adapt story/director, episode/continuity, native
    image models, sound/voice, animation and existing production jobs into the
@@ -254,11 +254,14 @@ upscaling or motion. Existing higher-quality finishing paths have not been migra
 3. **B4 — Autonomous controller:** create goal-directed plans, checkpointed
    execution, bounded retries, explicit review gates and budget policies.
    Agent-assisted and autonomous operation share the same API and graph.
-4. **B5 — UI and distribution:** wire the Phase 8 frontend to the API, add desktop
-   and browser same-origin access, authentication for external/cloud agents, and
-   packaging. Once legacy routes have parity, move modules gradually by domain
+4. **B5 — Backend packaging and operational reliability:** make the CLI, worker,
+   local API and MCP reproducibly installable and testable on both platforms.
+   Once legacy routes have parity, migrate remaining engine modules by domain
    behind stable entry points. No model re-downloads or breaking script moves.
 
-See `tests/backend/test_backend.py` for the regression suite. Existing scripts,
+Frontend integration is explicitly deferred. All backend milestones must be
+usable and verifiable from the CLI, API or local MCP without a UI.
+
+See [the consolidated tests](../tests/README.md) and the [repository layout](REPOSITORY.md) for validation. Existing scripts,
 skills, editor and project manifests remain available; they are not silently
 rewritten by this release.

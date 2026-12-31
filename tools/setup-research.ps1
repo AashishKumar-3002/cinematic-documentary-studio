@@ -9,6 +9,6 @@ if (-not (Test-Path $researchExecutable)) {
 }
 & $researchExecutable -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,12) else 1)'
 if ($LASTEXITCODE -ne 0) { throw 'The research environment requires Python 3.12+.' }
-& $researchExecutable -m pip install -r (Join-Path $studioRoot 'requirements-research-lock.txt')
+& $researchExecutable -m pip install -r (Join-Path $studioRoot 'requirements/research.lock.txt')
 if ($LASTEXITCODE -ne 0) { throw 'Research dependency installation failed.' }
 Write-Output 'Research environment ready. Use tools/last30days.ps1 --help.'

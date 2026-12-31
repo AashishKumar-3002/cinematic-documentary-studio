@@ -4,6 +4,10 @@ on:
     paths:
       - 'studio_backend/**'
       - 'tests/backend/**'
+      - 'tests/fixtures/**'
+      - 'tests/infrastructure/test_layout.py'
+      - 'tools/runtime/**'
+      - 'requirements/**'
       - 'tools/cut_room.py'
       - 'hub/**'
       - '.agents/skills/**'
@@ -24,9 +28,11 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install backend dependencies
-        run: python -m pip install -r studio_backend/requirements.txt httpx
+        run: python -m pip install -r requirements/backend.txt httpx
       - name: Install deterministic media runtime
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Backend regression suite
-        run: python -m unittest discover -s tests/backend -v
+        run: python -m unittest discover -s tests/backend -t . -v
+      - name: Verify shared runtime and repository layout
+        run: python -m unittest tests.infrastructure.test_layout -v

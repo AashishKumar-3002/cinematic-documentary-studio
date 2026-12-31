@@ -1,1 +1,1 @@
-[Dashboard design system](../../DESIGN.md)
+[Dashboard design system](../../docs/DESIGN.md)

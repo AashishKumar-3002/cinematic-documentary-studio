@@ -1,1 +1,1 @@
-[Product and feature inventory](../../PRODUCT.md)
+[Product and feature inventory](../../docs/PRODUCT.md)

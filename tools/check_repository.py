@@ -17,6 +17,12 @@ def main():
     for rel in paths:
         path=ROOT/rel;parts=Path(rel).parts
         if not path.is_file():continue
+        # First-party layout: only small public launchers belong at root, and
+        # all regression tests have one discovery tree. Vendor skills are exempt.
+        if len(parts)==1 and path.suffix=='.py' and path.name not in {'studio.py','video.py','ltx_ready.py'}:
+            errors.append(f'Move Python implementation/test out of repository root: {rel}')
+        if parts[0] in {'tools','studio_backend'} and path.name.startswith('test_') and path.suffix=='.py':
+            errors.append(f'First-party regression tests belong under tests/: {rel}')
         if forbidden.intersection(parts) or (parts[0]=='projects' and {'audio','out','assets','fonts','release'}.intersection(parts)):
             errors.append(f'Excluded runtime/private directory in publication set: {rel}')
         if path.suffix.lower() in {'.mp4','.wav','.m4a','.onnx','.bin','.exe','.dll','.pdf','.pyc'}:

@@ -80,4 +80,4 @@ python3.12 video.py longform next.json --previous output/crossing --out output/c
 
 ## Verify locally
 
-Run `python3.12 -m unittest test_episode`. Set the environment variable `STUDIO_TEST_LONGFORM=1` to include a five-minute synthetic three-chapter test with generated test patterns and noise. It checks 7,200 frames and 14,400,000 samples per channel without model downloads.
+Run `python3.12 -m unittest tests.production.test_episode`. Set the environment variable `STUDIO_TEST_LONGFORM=1` to include a five-minute synthetic three-chapter test with generated test patterns and noise. It checks 7,200 frames and 14,400,000 samples per channel without model downloads.

@@ -80,9 +80,9 @@ def setup_audio(python: str | None) -> None:
                 break
         else:
             raise ValueError('Supply an existing Python 3.12+ interpreter with setup audio --python PATH.')
-    lock = ROOT / 'requirements-audio-lock.txt'
+    lock = ROOT / 'requirements/audio.lock.txt'
     motion.run([audio_python(), '-m', 'pip', 'install', '--disable-pip-version-check',
-                '-r', lock if lock.is_file() else ROOT / 'requirements-audio.txt'])
+                '-r', lock if lock.is_file() else ROOT / 'requirements/audio.txt'])
 
 
 def setup(kind: str, python: str | None) -> None:

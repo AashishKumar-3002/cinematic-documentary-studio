@@ -23,7 +23,7 @@ Useful checks after cloning and installing:
 
 ```powershell
 ./tools/motion.ps1 doctor
-./.venv/Scripts/python.exe -m unittest discover -s tools/tests -v
+./.venv/Scripts/python.exe -m unittest discover -s tests -t . -v
 ./.research-venv/Scripts/python.exe tools/check_repository.py
 ```
 

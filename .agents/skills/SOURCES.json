@@ -256,7 +256,7 @@
       "skill": "content-studio",
       "source": "Original studio workflow router",
       "license": "MIT for original studio contributions",
-      "skill_sha256": "b696a646a4732e9750882ec98425cab780d51cb627779f6b16d3351ad935e4b4"
+      "skill_sha256": "ea9c67f7551f3726d46eb367dc3473d92e8861bec12a5902ca52d0bd647dd693"
     },
     {
       "skill": "find-skills",

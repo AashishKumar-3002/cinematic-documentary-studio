@@ -15,5 +15,5 @@ if [ ! -x "$STUDIO_ROOT/.research-venv/bin/python" ]; then
     "$research_python" -m venv "$STUDIO_ROOT/.research-venv"
 fi
 "$STUDIO_ROOT/.research-venv/bin/python" -c 'import sys; assert sys.version_info >= (3,12), "Python 3.12+ required"'
-"$STUDIO_ROOT/.research-venv/bin/python" -m pip install -r "$STUDIO_ROOT/requirements-research-lock.txt"
+"$STUDIO_ROOT/.research-venv/bin/python" -m pip install -r "$STUDIO_ROOT/requirements/research.lock.txt"
 printf '%s\n' 'Research environment ready. Use bash tools/last30days.sh --help.'

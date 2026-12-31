@@ -298,7 +298,7 @@ python studio.py engines --verify --only ltx
 The explicit engine check loads the smallest detected bundle for a tiny
 three-step render. Ordinary discovery never loads weights. For an offline
 integration check without pretrained weights use
-`STUDIO_TEST_LTX=1 python -m unittest tools.tests.test_local_video_ai`.
+`STUDIO_TEST_LTX=1 python -m unittest tests.engines.test_local_video_ai`.
 The test constructs random weights and checks pipeline execution only.
 It does not demonstrate visual quality, prompt fidelity or production memory fit.
 
