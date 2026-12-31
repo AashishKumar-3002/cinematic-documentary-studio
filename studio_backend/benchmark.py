@@ -8,7 +8,7 @@ import time
 
 from .service import Studio
 from .contracts import (CreateProject, Render, InputRef, ReviewOptions, ProductionOptions,
-                        ProductionStep, StepInput, RunDraft, ProductionRun, GenerationOptions)
+                        ProductionStep, StepInput, RunDraft, ProductionRun, GenerationOptions, SoundOptions)
 from tools.studio_runtime import find_tool
 
 
@@ -71,8 +71,13 @@ def main(argv=None):
     p.add_argument("--shot-image", type=Path, action="append", help="One opening image per --shot")
     p.add_argument("--image", type=Path, help="Optional original opening image for neural image-to-video")
     p.add_argument("--prompt", default="Original cinematic scene: a sailboat glides past a quiet stone harbour at dawn, with moving mist and reflections.")
+    p.add_argument("--brief", help="Plan 2–6 action beats with the local rule-based director")
+    p.add_argument("--continuity", help="Shared visual constraints for generation and review of all shots")
     p.add_argument("--shot", action="append", help="Repeat 2–6 times for a multi-shot edit; each prompt is a separate shot")
     p.add_argument("--footage", type=Path, action="append", help="Repeat with matching --shot prompts to review and assemble externally generated clips")
+    p.add_argument("--remix", type=Path, help="Copy an existing master and rebuild its audio only")
+    p.add_argument("--sound-plan", type=Path, help="SoundOptions JSON in layer order, without paths")
+    p.add_argument("--track", type=Path, action="append", help="One local audio file per sound-plan layer")
     p.add_argument("--audio-file", type=Path, help="Optional user-provided audio mixed after assembly")
     p.add_argument("--quality", choices=["preview","production"], default="preview")
     p.add_argument("--negative-prompt", help="Modern Wan negative prompt override")
@@ -84,6 +89,30 @@ def main(argv=None):
     p.add_argument("--timeout", type=int, default=3600)
     p.add_argument("--memory-wait", type=int, help="Seconds to wait for memory (default: up to 600, bounded by job timeout)")
     args = p.parse_args(argv)
+    board = None
+    if args.brief is not None:
+        if not args.neural or args.shot or args.image:
+            p.error("--brief requires --neural without --shot or --image")
+        from tools import story_plan
+        try:
+            if not 2 <= len(story_plan.split_story(args.brief)) <= 6:
+                p.error("Use 2–6 action lines or sentences for the benchmark")
+            board = story_plan.compile_story(args.brief, frames=args.frames, transition="cuts",
+                                             studio="animation" if args.role == "animation" else "cinema")
+            args.shot = [shot["prompt"] for shot in story_plan.sequence(board)["shots"]]
+        except ValueError as exc:
+            p.error(str(exc))
+    if args.remix and (args.neural or args.shot or args.footage or not args.sound_plan):
+        p.error("--remix requires --sound-plan and replaces generation or shot assembly")
+    if args.track or args.sound_plan:
+        if not args.sound_plan or not args.track or args.audio_file or not (args.neural or args.footage or args.remix):
+            p.error("Use --sound-plan with --track files and a video source, without --audio-file")
+        try:
+            sound = SoundOptions.model_validate_json(args.sound_plan.read_text(encoding="utf8"))
+        except (ValueError, OSError) as exc:
+            p.error(str(exc))
+        if len(sound.layers) != len(args.track):
+            p.error("Supply exactly one --track per layer")
     if (args.workflow or args.attempts > 1) and not args.neural:
         p.error("--workflow and retries require --neural")
     if args.shot_image and (args.image or not args.shot or len(args.shot_image) != len(args.shot)):
@@ -94,7 +123,7 @@ def main(argv=None):
         args.role = "image-to-video"
     elif args.role == "image-to-video" and not args.footage:
         p.error("Provide --image for image-to-video")
-    if (args.quality == "production" or args.shot or args.audio_file or args.negative_prompt is not None or args.steps is not None) and not (args.neural or args.footage):
+    if (args.quality == "production" or args.shot or args.audio_file or args.negative_prompt is not None or args.steps is not None) and not (args.neural or args.footage or args.remix):
         p.error("Generation profiles, shot prompts and audio import require --neural or --footage")
     if args.footage and (args.neural or args.image or not args.shot or len(args.footage)!=len(args.shot) or args.negative_prompt is not None or args.steps is not None or args.bits is not None):
         p.error("Use one --footage per --shot, without neural generation, image or sampler overrides")
@@ -102,16 +131,29 @@ def main(argv=None):
         p.error("Use 2–6 --shot prompts without --image")
     if args.quality == "production" and args.vision == "optional":
         p.error("Production review requires vision or explicit --vision off for human review")
+    if args.continuity:
+        if not args.shot:
+            p.error("--continuity requires --shot prompts")
+        args.shot = [f"{prompt}\nShared continuity: {args.continuity}" for prompt in args.shot]
+    if args.shot and len("\n".join(args.shot)) > 24000:
+        p.error("Combined shot and continuity text exceeds the review prompt limit")
     args.vision = args.vision or ("required" if args.quality == "production" else "off")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
+    if board:
+        save(out/"storyboard.json", {"board": board, "render_prompts": args.shot})
     s = Studio(out/"state")
     s.create(CreateProject(project="benchmark",title="Local production baseline",mode="autonomous"))
     summary = {"mode":"neural" if args.neural else "external footage" if args.footage else "synthetic integration", "hardware":s.engine_status()["hardware"],
                "creative_review":"pending", "generation_quality":args.quality, "vision":args.vision, "runs":[], "note":"Technical evidence only, not a professional-quality certification"}
     start = time.monotonic()
     try:
-        if args.neural or args.footage:
+        if args.remix:
+            original = s.import_asset("benchmark", "original", args.remix)
+            steps = []
+            args.prompt = "Preserve the supplied video during audio replacement."
+            summary["mode"] = "remix"
+        elif args.neural or args.footage:
             references = []
             if args.image:
                 image = s.import_asset("benchmark","reference",args.image)
@@ -139,10 +181,19 @@ def main(argv=None):
             voice = s.import_asset("benchmark","test-tone",audio)
             steps.append(ProductionStep(id="mix",operation=Render(capability="video.sound",slot="mix"),
                                          sources=[StepInput(step="film"),StepInput(take=voice["id"])]))
+        if args.sound_plan:
+            sources = [StepInput(take=original["id"]) if args.remix else StepInput(step=steps[-1].id)]
+            for i, path in enumerate(args.track):
+                take = s.import_asset("benchmark", f"track-{i}", path)
+                sources.append(StepInput(take=take["id"]))
+            steps.append(ProductionStep(id="mix", operation=Render(capability="video.sound",
+                slot="mix", sound=sound), sources=sources))
+            summary["mix"] = sound.model_dump()
         last = steps[-1].id
         steps.append(ProductionStep(id="qa",operation=Render(capability="video.review",slot="review",
-            prompt="\n".join(args.shot or [args.prompt]) if args.neural or args.footage else "Two moving synthetic test patterns",
-            review=ReviewOptions(motion="moving",require_audio=bool(not (args.neural or args.footage) or args.audio_file or args.role=="sync-audio"),vision=args.vision,
+            prompt="\n".join(args.shot or [args.prompt]) if args.neural or args.footage or args.remix else "Two moving synthetic test patterns",
+            review=ReviewOptions(equal_shots=len(args.shot) if args.neural and args.shot else 1,
+                                 motion="auto" if args.remix else "moving",require_audio=bool(args.sound_plan or not (args.neural or args.footage) or args.audio_file or args.role=="sync-audio"),vision=args.vision,
                                  sharpness="required" if args.quality=="production" else "off")),
             sources=[StepInput(step=last)]))
         plan = ProductionRun(title="Backend benchmark",expected_revision=0,policy="technical-preview",steps=steps)

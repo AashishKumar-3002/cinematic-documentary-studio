@@ -7,7 +7,7 @@ import shutil
 import os
 
 from tools.studio_runtime import find_tool
-from .contracts import CreateProject, Bible, Render, Selection, Feedback, Slug, Rederive, RunDraft, ProductionRun, ProductionStep, StepInput
+from .contracts import CreateProject, Bible, Render, Selection, Feedback, Slug, Rederive, RunDraft, ProductionRun, ProductionStep, StepInput, ReviewOptions
 from .knowledge import Knowledge
 from .store import Store, Conflict
 from .adapters import registry
@@ -212,10 +212,22 @@ class Studio:
         common = dict(prompt=request.prompt, production=request.production, frames=request.frames,
                       bits=request.bits, timeout_seconds=request.timeout_seconds)
         cap = "production.episode" if request.production.format == "episode" else "production.film"
-        return ProductionRun(title=request.title, expected_revision=request.expected_revision, policy=request.policy,
-            steps=[ProductionStep(id="plan", operation=Render(capability="production.plan", slot="storyboard", **common)),
-                   ProductionStep(id="film", operation=Render(capability=cap, slot="master", **common),
-                                  sources=[StepInput(step="plan"), *[StepInput(take=r.take, slot=r.slot) for r in request.footage]])])
+        steps = [
+            ProductionStep(id="plan", operation=Render(capability="production.plan", slot="storyboard", **common)),
+            ProductionStep(id="film", operation=Render(capability=cap, slot="picture" if request.tracks else "master", **common),
+                           sources=[StepInput(step="plan"), *[StepInput(take=r.take, slot=r.slot) for r in request.footage]])
+        ]
+        if request.sound or request.tracks:
+            if not request.sound or len(request.tracks) != (len(request.sound.layers) or 1):
+                raise ValueError("Provide sound options and one managed track per layer")
+            steps.append(ProductionStep(id="mix", operation=Render(capability="video.sound", slot="master",
+                sound=request.sound), sources=[StepInput(step="film"),
+                *[StepInput(take=r.take, slot=r.slot) for r in request.tracks]]))
+            steps.append(ProductionStep(id="mix-review", operation=Render(capability="video.review",
+                slot="mix-review", prompt=request.prompt, review=ReviewOptions(require_audio=True)),
+                sources=[StepInput(step="mix")]))
+        return ProductionRun(title=request.title, expected_revision=request.expected_revision,
+                             policy=request.policy, steps=steps)
 
     def work_once(self):
         self.pipeline.advance_all()

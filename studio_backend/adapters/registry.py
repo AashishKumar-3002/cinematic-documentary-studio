@@ -269,7 +269,7 @@ def validate(spec: Render, kinds):
         "video.generate": not kinds and bool(spec.prompt) and spec.role != "image-to-video",
         "video.animate": kinds == ["image"] and bool(spec.prompt) and spec.role in (None, "image-to-video"),
         "video.finish": kinds in (["video"], ["video", "image"]),
-        "video.sound": kinds == ["video", "audio"],
+        "video.sound": kinds == ["video"] + ["audio"] * (len(spec.sound.layers) if spec.sound and spec.sound.layers else 1),
         "video.review": kinds == ["video"],
         "audio.speech": not kinds and bool(spec.prompt) and spec.voice is not None,
         "production.plan": not kinds and bool(spec.prompt),

@@ -119,13 +119,24 @@ class VoiceOptions(Contract):
     speed: Annotated[float, Field(ge=0.7, le=1.5, allow_inf_nan=False)] = 1.0
 
 
+class SoundLayer(Contract):
+    label: Slug
+    start: float = Field(default=0, ge=0, le=86400, allow_inf_nan=False)
+    duration: float | None = Field(default=None, gt=0, le=86400, allow_inf_nan=False)
+    gain: float = Field(default=1, ge=0, le=1, allow_inf_nan=False)
+    loop: bool = False
+    fade: float = Field(default=0, ge=0, le=10, allow_inf_nan=False)
+
+
 class SoundOptions(Contract):
+    layers: list[SoundLayer] = Field(default_factory=list, max_length=16)
     mode: Literal["mix", "replace"] = "mix"
     source_gain: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)] = 0.65
     added_gain: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)] = 1.0
 
 
 class ReviewOptions(Contract):
+    equal_shots: int = Field(default=1, ge=1, le=6)
     motion: Literal["auto", "hold", "moving"] = "auto"
     require_audio: bool = False
     sharpness: Literal["off", "advisory", "required"] = "off"
@@ -194,6 +205,8 @@ class RunDraft(Contract):
     bits: Literal[4, 8, 16] | None = None
     timeout_seconds: Annotated[int, Field(ge=15, le=86400)] = 3600
     policy: Literal["manual", "technical-preview", "local-vision"] = "manual"
+    sound: SoundOptions | None = None
+    tracks: list[InputRef] = Field(default_factory=list, max_length=16)
     footage: list[InputRef] = Field(default_factory=list, max_length=64)
 
 

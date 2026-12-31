@@ -27,7 +27,9 @@ def correction(evidence):
     fixes = [message for key, message in advice.items() if key in events]
     semantic = evidence.get("semantic") or {}
     if semantic.get("verdict") == "revise":
-        fixes.append(str(semantic.get("evidence", ""))[:400])
+        for defect in semantic.get("defects", [])[:3]:
+            fixes.append(f"Sample {defect['frame']}: {defect['issue'][:120]}")
+        fixes.append(str(semantic.get("evidence", ""))[:300])
     return "Visual revision: " + (" ".join(fixes) or "Review the action and composition.")
 
 
