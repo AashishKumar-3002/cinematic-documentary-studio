@@ -524,6 +524,7 @@ def main():
     parser.add_argument("--pin", action="store_true", help="Save a successful benchmark as the local default")
     parser.add_argument("--model", help="Installed LTX bundle to benchmark")
     parser.add_argument("--prompt", help="Generate a preview using the saved default")
+    parser.add_argument("--report-dir", type=Path, help="Write a new report directory at an explicit local path")
     parser.add_argument("--frames", type=int, help="Defaults to the pinned preview length, 8k+1 for LTX")
     args = parser.parse_args()
     import re
@@ -605,7 +606,11 @@ def main():
 
     ROOT.mkdir(parents=True, exist_ok=True)
     os.environ.update(STUDIO_LTX_ROOT=str(ROOT), HF_HUB_DISABLE_TELEMETRY="1")
-    folder = Path(tempfile.mkdtemp(prefix="ltx-report-", dir=BASE))
+    if args.report_dir is not None:
+        folder = args.report_dir.expanduser().resolve()
+        folder.mkdir(exist_ok=False)
+    else:
+        folder = Path(tempfile.mkdtemp(prefix="ltx-report-", dir=BASE))
     report = dict(action=args.action, role=args.role, requested_bits=args.bits)
     if character:
         report["character"] = character
