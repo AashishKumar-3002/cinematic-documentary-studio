@@ -582,6 +582,20 @@ function capabilities() {
         <button aria-label="Add to brief · ${escapeText(s.key)}" data-skill="${escapeText(s.key)}">Add to brief</button></article>`).join(''),
         'What do you want to make?',s=>s.packs,true);
     }},
+    engines:{name:'Render engines', render(){
+      const hw = data.hardware;
+      const memory = n => n == null ? 'unknown' : (n/1024).toFixed(1)+' GiB';
+      const gpu = hw.gpu.map(g => g.name + (g.unified_memory ? ' (shared)' :
+        g.free_mb != null ? ' · '+memory(g.free_mb)+' free' : '')).join(', ');
+      $('collection').innerHTML = `<p>${escapeText(hw.os)} · ${hw.threads || '?'} threads ·
+        ${memory(hw.ram_mb)} RAM · ${memory(hw.disk_mb)} disk free<br>
+        GPU · ${escapeText(gpu || 'Unknown')}</p>
+        <p>Run a shot benchmark to verify detected engines.</p>`;
+      searchable(Object.entries(data.routing), items=>items.map(([name,route])=>
+        `<article><span class="stamp runtime ${route.available?'ready':''}">${route.available?'Detected':'Unavailable'}</span>
+        <h3>${escapeText(name)}</h3><p>${escapeText(route.reason || 'Ready for a test render.')}</p></article>`).join(''),
+        'Search render engines', ([,r])=>r.available?'Detected':'Unavailable',true);
+    }},
     tools:{name:'Local tools ('+tools.length+')', render(){
       $('collection').innerHTML='<p>Detection checks local files. Verify model readiness and account access separately.</p>';
       searchable(tools,items=>items.map(([name,tool])=>

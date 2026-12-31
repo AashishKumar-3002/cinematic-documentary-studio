@@ -4,6 +4,8 @@ Rushes is the local creative workspace in this repository. Bring a chapter, scri
 
 ## Produce a video locally
 
+Choose [Phase 1 engine routing](docs/PHASE1.md) to benchmark alternatives, inspect hardware and enable optional local visual review.
+
 Run `python studio.py engines` to see available tools. The [offline production guide](docs/LOCAL_CUT.md) covers mixed footage, cutout animation, drawings, stills and sound across all director studios. Render the hardest shot first, then reuse unchanged takes across revisions. No provider account, usage meter or generation cap is built into this path.
 
 ## Launch Rushes
