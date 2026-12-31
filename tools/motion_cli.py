@@ -54,10 +54,23 @@ def register(subs):
             command.add_argument("--count", type=int, default=144)
         if task in ("track", "face", "bind"):
             command.add_argument("--fps", default="24")
+    pair = actions.add_parser("compare", help="Make a silent left/right motion comparison")
+    pair.add_argument("source", type=Path)
+    pair.add_argument("candidate", type=Path)
+    pair.add_argument("--output", type=Path, required=True)
+    smooth = actions.add_parser("smooth", help="Preserve video duration and protect holds and cuts")
+    smooth.add_argument("source", type=Path)
+    smooth.add_argument("--output", type=Path, required=True)
+    smooth.add_argument("--engine", choices=("auto", "flow", "cpu", "gpu"), default="auto")
+    smooth.add_argument("--fps", default="auto")
+    smooth.add_argument("--fresh", action="store_true")
+    smooth.add_argument("--style", choices=("anime", "natural"), default="natural")
     bridge = actions.add_parser("bridge", help="Generate a video between two or more local keyframes")
     bridge.add_argument("keys", nargs="+", type=Path)
-    bridge.add_argument("--factor", type=int, choices=(2, 4, 8, 16), default=4)
-    bridge.add_argument("--fps", default="24")
+    bridge.add_argument("--factor", type=int, choices=(2, 4, 8, 16))
+    bridge.add_argument("--fps", default=None)
+    bridge.add_argument("--source-fps", help="Frame rate of uniformly spaced key exposures")
+    bridge.add_argument("--style", choices=("anime", "natural"), default="natural")
     bridge.add_argument("--engine", choices=("auto", "cpu", "gpu", "flow"), default="auto")
     bridge.add_argument("--weights", choices=("rife-v4.6", "rife-anime", "rife"), default="rife-v4.6")
     bridge.add_argument("--fresh", action="store_true")
@@ -311,7 +324,24 @@ def execute(root, args):
                     ],
                     temp,
                 )
+        elif args.task == "compare":
+            from tools.motion_quality import compare
+
+            report = compare(args, target)
+        elif args.task == "smooth":
+            from tools.motion_quality import smooth
+
+            report = smooth(root, args, temp, target)
         elif args.task == "bridge":
+            if args.source_fps:
+                from tools.motion_quality import cadence
+
+                check(not (args.factor and args.fps), "Choose --fps or --factor with --source-fps.")
+                requested = rate(args.source_fps) * args.factor if args.factor else (args.fps or "auto")
+                args.fps, args.factor = cadence(args.source_fps, requested)
+            else:
+                args.factor = args.factor or 4
+                args.fps = args.fps or "24"
             from tools.keyframes import generate
 
             report = generate(root, args, temp, target)
