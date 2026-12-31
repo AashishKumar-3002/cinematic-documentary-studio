@@ -58,6 +58,7 @@ def resolve(shot, ref, strategy):
 # Only known event categories become instructions. Never copy a vision model's
 # free-form text, or append a previous correction to the original prompt.
 CUES = {
+    "tracking": "Dolly sideways at walking speed. Keep the walker centred as the background visibly scrolls past.",
     "world": "Keep the specified faces, proportions, wardrobe, props and setting consistent "
              "as the subjects move naturally. Preserve the requested changes of pose and expression.",
     "path": "Follow the directed movement smoothly, with natural joint articulation and follow-through.",
@@ -74,6 +75,7 @@ CUES = {
     "end": "Ease into the supplied final composition and settle there.",
 }
 EVENTS = {
+    "tracking_static": "tracking",
     "world_drift": "world", "region_travel": "pose", "subject_travel": "pose", "pose_change": "pose",
     "camera_drift": "framing", "region_drift": "appearance", "subject_drift": "appearance",
     "continuity_drift": "appearance", "luma_jump": "light", "palette_drift": "light",

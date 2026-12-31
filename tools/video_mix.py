@@ -13,7 +13,7 @@ from tools.video_speech import RATE, STEP, number
 
 def effect(kind, frames, path, seed):
     """A small palette of non-musical foley. No external sample library."""
-    check(kind in ("rain", "train", "click"), "Available effects are rain, train and click")
+    check(kind in ("rain", "train", "click", "footstep", "shore", "wind"), "Unknown local effect")
     random = np.random.default_rng(seed)
     with wave.open(str(path), "wb") as wav:
         wav.setparams((2, 2, RATE, 0, "NONE", ""))
@@ -28,6 +28,23 @@ def effect(kind, frames, path, seed):
                 hits = np.stack([np.convolve(d.astype(float), np.exp(-np.arange(120)/24))[:STEP]
                                  for d in drops.T], axis=1)
                 sound = noise*(.118 + .42*hits)
+            elif kind in ("footstep", "wind", "shore"):
+                # Overlap the moving-average windows across video frames.
+                joined = np.concatenate([previous, noise])
+                previous = joined[-256:]
+                sums = joined.cumsum(axis=0)
+                def band(width):
+                    return (sums[256:] - sums[256-width:-width])/math.sqrt(width)
+                if kind == "footstep":
+                    # A heel transient, low impact, then a softer scuff at toe roll.
+                    thump = np.sin(2*np.pi*(118*t-100*t*t))*np.exp(-32*t)
+                    sound = (.44*thump + .2*band(32)*np.exp(-40*t)
+                             + .13*noise*np.exp(-150*t) + .06*band(5)*np.exp(-48*abs(t-.115)))
+                elif kind == "wind":
+                    sound = (.14*band(180)+.04*band(28))*(.7+.3*np.sin(t*3+seed))
+                else:
+                    swell = (.5+.5*np.sin(t*1.9+seed))**2
+                    sound = (.11*band(66)+.055*band(6)+.018*noise)*(.42+.58*swell)
             elif kind == "click":
                 sound = noise*(np.exp(-t*95)+.55*np.exp(-abs(t-.046)*170))*.28
             else:

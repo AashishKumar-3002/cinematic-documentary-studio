@@ -8,10 +8,12 @@ import sys
 from tools import cine_edit, hybrid_art, hybrid_routes, shot_engines, story_direct, story_plan
 from tools import local_cut, video_batch, video_checks, video_reference, video_semantics
 from tools.director import check
+from tools import production
 from tools.video_characters import digest
 
 
 def flags(parser):
+    production.flags(parser)
     parser.add_argument("--art",action="append",default=[],metavar="N=FILE",
                         help="Supply an opening image on any new shot")
     parser.add_argument("--scene",action="append",default=[],metavar="N=FILE",
@@ -86,6 +88,15 @@ def materialize(root,plan,rows,paths,inventory,args):
             s["image"] = path.relative_to(root).as_posix()
         if s.get("image"):
             row["reference_sha256"] = digest(root/s["image"])
+    if args.quality == "production":
+        from tools import production_motion
+        for shot, row, beat in zip(plan["shots"], rows, args.beats, strict=True):
+            production_motion.guide(root,shot,beat,row,args)
+            if row.get("gait"):
+                print(row["id"], "walk guidance", row["gait"], flush=True)
+        for row in rows:
+            if row["id"] in args.walk_bounds:
+                check(row.get("gait")=="kinematic","Walk bounds need a side tracking walk with opening art and no guide")
     path = root/"plan.json"
     video_batch.write(path,plan)
     video_batch.parse(path,root)
@@ -114,6 +125,18 @@ def produce(args,root,board,plan,report):
     import ltx_ready
     inventory = shot_engines.registry(story_plan.ROOT)
     size = len(plan["shots"])
+    args.beats = board["shots"]
+    if args.auto_sound:
+        report["planned_tracks"] = video_batch.read(root/"auto-audio.json")["tracks"]
+        print("Auto sound:", len(report["planned_tracks"]), "planned cues plus available source sound", flush=True)
+    args.walk_bounds = {}
+    for entry in args.walk_box:
+        from tools.video_characters import box
+        n, _, coords = entry.partition("=")
+        check(args.quality=="production" and n.isdecimal() and 1<=int(n)<=size, "Use --walk-box N=L,T,R,B in production")
+        name = args.beats[int(n)-1]["id"]
+        check(name not in args.walk_bounds, "Duplicate walk bounds")
+        args.walk_bounds[name] = box([float(v) for v in coords.split(",")])
     scenes = hybrid_routes.numbered(args.scene,size)
     guides = hybrid_routes.numbered(args.guide,size)
     overlays = hybrid_routes.numbered(args.overlay,size)
@@ -149,6 +172,14 @@ def produce(args,root,board,plan,report):
               row["motion"],"—",row["reason"],flush=True)
     report.update(look=args.look,scale=args.scale,restore=args.restore,vision_requested=args.vision,
                   guide_strength=args.guide_strength,bits=args.bits,art_variants=args.art_variants)
+    for row,beat in zip(rows,args.beats,strict=True):
+        if row["id"] in args.walk_bounds:
+            import re
+            from tools.production_motion import contacts
+            check(row["art"] in ("reference","diffusion") and not row.get("guide") and
+                  beat["camera"]=="track" and contacts(beat) and beat["frames"]>=17 and
+                  re.search(r"\b(left|right)\b",beat["action"],re.I),
+                  "Walk bounds require a side tracking walk with opening art and no other guide")
     if args.plan_only:
         report.update(status="planned")
         return 0
@@ -170,6 +201,14 @@ def produce(args,root,board,plan,report):
     video_batch.write(root/"hybrid.json",report)
     status = story_direct.render(args,root,board,plan)
     record_takes(root,rows)
+    if args.auto_sound:
+        timing = root/"audio"/"contacts.json"
+        planned = {}
+        for track in report["planned_tracks"]:
+            if track["effect"]=="footstep":
+                cue = planned.setdefault(track["shot"],dict(method="planned",frames=[]))
+                cue["frames"].append(track["at"])
+        report["footstep_timing"] = video_batch.read(timing) if timing.exists() else planned
     if status:
         report["status"] = "needs_review" if status==2 else "interrupted"
         return status
@@ -178,7 +217,12 @@ def produce(args,root,board,plan,report):
     status = cine_edit.export(args,overlays=overlays)
     final = video_batch.read(args.out/"cinema.json")
     report.update(status=final["status"],output="finish/master.mp4",sha256=final["sha256"],
-                  creative_review="pending")
+                  creative_review="pending",events=final["events"],source_size=final["source_size"],
+                  output_size=final["size"],scaling=final["scaling"],sound=final.get("sound"),
+                  cadence=final.get("cadence"),performance=final.get("performance"))
+    print("Delivery",final["source_size"],"->",final["size"],final["scaling"],flush=True)
+    if final["events"]:
+        print("Inspect",", ".join(final["events"]),flush=True)
     return status
 
 
@@ -192,6 +236,8 @@ def main(argv):
     report = dict(format="studio-hybrid-v1",status="planning")
     root = None
     try:
+        production.configure(args)
+        report.update(quality=args.quality, audio="auto" if args.auto_sound else "directed" if args.audio else "source")
         check(not args.plan_only or not args.audio,"Omit --audio when planning without synthesis")
         check(0<args.guide_strength<=1,"Guide strength must be above 0 and at most 1")
         check(-3<=args.exposure<=3 and 0<=args.bloom<=1,"Invalid exposure or bloom")

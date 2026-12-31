@@ -23,7 +23,7 @@ def arguments(argv, *, hybrid=False):
     p.add_argument("--style",choices=sorted(video_direction.styles()))
     if not hybrid:
         p.add_argument("--cinema", action="store_true",help="Add photographic guidance to the board and prompts")
-    p.add_argument("--audio",type=Path,help="Local dialogue, voices, music and effects JSON")
+    p.add_argument("--audio",type=Path,help="Audio direction JSON" + (" or auto / source" if hybrid else ""))
     p.add_argument("--world",type=Path,help="Local cast, locations, props and feature references")
     p.add_argument("--context",default="",help="Shared cast, geography or design details")
     p.add_argument("--transition",choices=("auto","cuts","follow"),default="auto")
@@ -107,6 +107,12 @@ def prepare(args):
                 if "match_from" in row["world"]:
                     check(not args.animatic, "Use a generated shot to match a previous cut")
                     check(not row["follow"], "Use a cut for match_from, or pass --transition cuts")
+        if getattr(args,"auto_sound",False):
+            from tools import production_sound
+            sound_spec = production_sound.direction(board)
+            video_batch.write(folder/"auto-audio.json", sound_spec)
+            if sound_spec["tracks"] and not args.plan_only:
+                args.audio = folder/"auto-audio.json"
         if args.audio:
             from tools import video_score
             video_score.prepare(args.audio, folder/"audio", board, fixed=args.frames is not None)
@@ -116,6 +122,9 @@ def prepare(args):
         plan = story_plan.sequence(board)
         if args.audio:
             video_score.direct_motion(board, plan)
+        if getattr(args, "quality", None) == "production":
+            from tools import production_motion
+            production_motion.direct(board, plan)
         if args.world:
             plan["world"] = spec
             for shot in plan["shots"]:
@@ -131,6 +140,8 @@ def prepare(args):
         (folder/"storyboard.html").write_text(html,encoding="utf8")
         check(not out.exists() and not linked(out),"Destination appeared during planning")
         folder.rename(out)
+    if getattr(args,"auto_sound",False) and args.audio:
+        args.audio = out/"auto-audio.json"
     return out,board,plan
 
 
@@ -148,16 +159,23 @@ def render(args, root, board, plan):
     else:
         path = root/"plan.json"
     footage = all("clip" in shot for shot in plan["shots"])
+    sync_steps = (getattr(args,"quality",None)=="production" and args.auto_sound
+                  and args.audio and args.pose_model and any(
+                      t["effect"]=="footstep" for t in video_batch.read(root/"auto-audio.json")["tracks"]))
     if footage:
         status = video_batch.run(path,root/"takes",None,root,vision=args.vision)
     else:
         # The existing sequence CLI owns the private runtime, pin resolution,
         # resource checks, retries, review-only recovery and final publication.
         cmd = [sys.executable, str(story_plan.ROOT/"video.py"), "sequence", str(path),
-               "--out",str(root/"takes"),"--assemble",str(root/"edit"),
+               "--out",str(root/"takes"),
                "--max-renders",str(args.max_renders),"--wait",str(args.wait)]
-        if args.audio:
-            cmd.extend(["--audio",str(root/"audio")])
+        if getattr(args, "quality", None) == "production" and args.native == "auto":
+            cmd.append("--production-size")
+        if not sync_steps:
+            cmd.extend(["--assemble",str(root/"edit")])
+            if args.audio:
+                cmd.extend(["--audio",str(root/"audio")])
         if args.bits:
             cmd.extend(["--bits",str(args.bits)])
         if args.vision:
@@ -166,7 +184,10 @@ def render(args, root, board, plan):
     if status:
         print("No master exported. Saved plan:",path,file=sys.stderr)
         return status
-    if footage:
+    if sync_steps:
+        from tools import production_sound
+        production_sound.sync_steps(root,args.pose_model)
+    if footage or sync_steps:
         video_assembly.assemble(root/"takes", root/"edit", audio=root/"audio" if args.audio else None)
     report = video_batch.read(root/"takes"/"sequence.json")
     title = "Blocking rehearsal" if args.animatic else "Selected takes"

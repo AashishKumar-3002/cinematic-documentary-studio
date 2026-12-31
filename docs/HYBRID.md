@@ -48,3 +48,36 @@ python3.12 video.py hybrid --studio ad --prompt "Camera orbit around a turning m
 ## Read the result
 
 Inspect hybrid.json for requested routes, actual pins, source hashes, shot scores and vision status. `planned` only records the proposed routes. Check takes/sequence.json for rejected attempts, contact-sheet.html for selected shots and finish/review.html for final playback. The assembled edit stays in edit/. The finished video is finish/master.mp4. A flagged final encode stays available for inspection. A rejected source shot blocks assembly. A technical pass still requires human review of poses, feet, hands, motion, lighting, scene continuity and audio.
+
+## Phase 6.2 production delivery
+
+The default is `--quality preview`. For a new take on Apple Silicon with a working 4-bit MLX installation, run
+
+```sh
+python3.12 video.py hybrid --studio anime --file generation/examples/rain-walker.txt --image references/rain-walker.png --frames 49 --bits 4 --quality production --audio auto --max-renders 2 --wait 3600 --out output/anime62
+```
+
+To finish an existing 24 fps clip without rerunning inference, use
+
+```sh
+python3.12 video.py hybrid --studio anime --file generation/examples/rain-walker.txt --clip 1=output/anime61/finish/master.mp4 --quality production --audio auto --out output/refinish62
+```
+
+On Windows use `py -3.12` and omit `--bits 4` unless the installed backend supports it. Choose a fresh destination for each run. Use the original take to avoid grading an already finished clip twice.
+
+### Picture and motion
+
+- Production fits the whole frame into 1920×1080 or 1080×1920 at 24 fps. Different aspect ratios have black borders. Compare `source_size` and `output_size` in hybrid.json. Upscaling cannot recover missing anatomy or guarantee native HD detail.
+- `--native auto` can try a larger inference size for short generations when memory allows. For example, a 16 GiB MLX device may try 640×384 with 3 GiB of additional headroom. A 4 GiB CUDA device retains its measured size. The benchmark stays unchanged. Use `--native pinned` if the larger render runs out of memory.
+- For optional tiled restoration, put a working realesrgan-ncnn-vulkan with its realesrgan-x4plus weights on PATH or set STUDIO_REALESRGAN to the executable. Automatic mode uses Lanczos when the executable is absent. Use `--upscaler lanczos` to bypass a broken installation or `--upscaler realesrgan` to require it.
+- `--cadence auto` looks for regular two- or three-frame holds and attempts FFmpeg motion interpolation separately within each shot. Check hands, feet and occlusions for ghosting. Set `--cadence preserve` for deliberate holds or if interpolation introduces artifacts.
+- For a side view with a left or right tracking walk and an opening image, optionally pass `--walk-box '1=.18,.02,.54,.94'`. Use your actual full-body bounds as fractions of image width and height in left, top, right, bottom order. This experimental guide uses a simple leg rig at low strength. It needs at least 17 frames and a compatible conditioning backend. A separate guide takes precedence over automatic pose guidance. Omit manual bounds when using a separate guide.
+- Optional heel tracking needs MediaPipe in the active Python environment and a local Pose Landmarker task via `--pose-model PATH` or STUDIO_POSE_MODEL. A usable opening pose can also supply bounds. Stylized characters and occlusions can defeat detection. Check the feet manually when tracking is unverified.
+
+### Sound and review
+
+Production defaults to `--audio auto`. Scene words can add local rain, wind, shore, train and footstep effects to the available source sound. Review `auto-audio.json` for planned cues. Footsteps follow estimated beats unless the optional pose analysis finds a matching set of separated contacts. See `footstep_timing` for the actual method and zero-based frames per shot. For exact timing, edit a copy of the planned score and supply it with `--audio PATH`. Existing dialogue and local voice scores also work. Automatic sound adds no speech or music. Use `--audio source` to skip additional effects.
+
+The production mix targets −21 dBFS RMS with peak headroom and a gain limit. It checks the final encoded audio for silence, quiet shots, peaks and timeline mismatch. Timing checks cannot prove that a footfall or a spoken word matches the picture.
+
+Read `hybrid.json` and watch `finish/review.html`. A static background during a requested lateral tracking walk can trigger a generated take retry within `--max-renders`. Imported clips are never regenerated. Exit code 2 requests review. If the final encode was flagged, the master remains available. Inspect the events before accepting it. A technical pass alone does not establish creative quality.

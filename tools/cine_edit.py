@@ -129,16 +129,21 @@ def existing(root):
     return movie,data
 
 
-def master_frames(movie,info,overlays=None):
+def master_frames(movie,info,overlays=None,repairs=None):
     size = tuple(info["size"])
     with reader(movie,size,info["frames"]) as read:
         for index,row in enumerate(info["shots"],1):
             plate = (overlays or {}).get(index)
             count = row["end"]-row["start"]
             clip = reader(plate,size,count) if plate else nullcontext()
-            with clip as overlay:
-                for _ in range(count):
-                    frame = read().convert("RGB")
+            path, offset = (repairs or {}).get(index,(None,0))
+            alternate = reader(path,size,count-offset) if path else nullcontext()
+            with clip as overlay, alternate as repaired:
+                for frame_index in range(count):
+                    image = read()
+                    if repaired and frame_index >= offset:
+                        image = repaired()
+                    frame = image.convert("RGB")
                     if overlay:
                         top = overlay()
                         alpha = top.getchannel("A")
@@ -188,7 +193,12 @@ def export(args,*,overlays=None):
             original,info = existing(root)
             rows,size = info["shots"],tuple(info["size"])
             overlay_hashes = {i:digest(path) for i,path in (overlays or {}).items()}
-            images = master_frames(original,info,overlays)
+            motion = {}
+            repairs = None
+            if getattr(args,"quality",None)=="production":
+                from tools import production_cadence
+                repairs = production_cadence.repair(original,info,stage,motion,args.cadence)
+            images = master_frames(original,info,overlays,repairs)
             if info["audio"]!="silent":
                 audio = original
             if (root/"captions.srt").exists():
@@ -210,13 +220,44 @@ def export(args,*,overlays=None):
         bounded(args.bloom,0,1)
         movie = result/"master.mp4"
         output_size,filters = polish(size,args.scale,args.restore)
-        encode(images,movie,size,audio,bool(args.edit),settings,filters)
+        production_mode = getattr(args, "quality", None) == "production"
+        render_size = size
+        scaling = "lanczos" if args.scale == 2 else "native"
+        if production_mode:
+            from tools import production, production_scale
+            output_size, fit = production.geometry(size)
+            filters = fit + ["unsharp=5:5:0.35:5:5:0"]
+            if args.restore:
+                filters.insert(0, "hqdn3d=1.3:1.0:1.8:1.4")
+            scaling = "lanczos"
+            if args.sr and max(size) < max(output_size) and min(size) < min(output_size):
+                scaling = "realesrgan-x4plus"
+                render_size = tuple(x*4 for x in size)
+                images = production_scale.upscale(images, size, stage, args.sr)
+        sound = {}
+        if production_mode or getattr(args,"auto_sound",False):
+            from tools import production_sound
+            if audio:
+                audio = production_sound.normalize(audio,rows,stage,sound)
+        encode(images,movie,render_size,audio,bool(args.edit and audio == original),settings,filters)
         if args.edit:
             check(digest(original)==info["sha256"],"Master changed during export")
             check(all(digest(overlays[i])==sha for i,sha in overlay_hashes.items()),
                   "Overlay changed during export")
         report = cine_review.inspect(movie,rows,output_size,bool(audio))
-        report.update(size=output_size,filters=filters,origin=origin,shots=rows,grade=settings,sha256=digest(movie))
+        if production_mode:
+            from tools import production_motion
+            report["size"] = output_size
+            production_motion.review(movie,rows,args,report)
+            report.update(motion)
+            for row,entry in zip(rows,motion["cadence"],strict=True):
+                if entry["detected"] and args.cadence == "auto" and not entry["interpolated"]:
+                    report["events"]["cadence_"+row["id"]] = dict(first_frame=row["start"],count=1)
+        if production_mode or getattr(args,"auto_sound",False):
+            production_sound.review(movie,rows,audio,report["events"],sound)
+            report["sound"] = sound
+        report["status"] = "needs_review" if report["events"] else "technical_pass"
+        report.update(size=output_size,source_size=size,scaling=scaling,filters=filters,origin=origin,shots=rows,grade=settings,sha256=digest(movie))
         (result/"cinema.json").write_text(json.dumps(report,indent=2),encoding="utf8")
         (result/"review.html").write_text(cine_review.page(report),encoding="utf8")
         check(not out.exists() and not linked(out),"Output appeared during export")

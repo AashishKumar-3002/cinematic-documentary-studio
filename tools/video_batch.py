@@ -12,7 +12,7 @@ from tools import video_semantics, video_checks, video_direction, video_keyframe
 from tools import video_world, video_scene, video_guidance, video_regions, video_strategy as strategy
 from tools.video_registry import linked
 
-OPTIONS = {"clip", "continue_from", "guidance", "image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
+OPTIONS = {"track_walk", "clip", "continue_from", "guidance", "image", "video", "at", "keyframe", "character", "style", "look", "pose", "motion",
            "camera", "end", "region", "travel", "frames", "seed", "retries", "checks", "takes", "continuity", "anchors", "motion_regions"}
 
 
@@ -155,6 +155,11 @@ def prepare(item, parent, root, fallback, world=None):
     checks = video_checks.validate(item.get("checks", {}), frames)
     group = video_checks.continuity_policy(item["continuity"], checks) if "continuity" in item else None
     anchors = strategy.validate_anchor(item.get("anchors", "auto"), direction, "end" in files)
+    if "track_walk" in item:
+        if item["track_walk"] is not True or direction.get("camera") != "track":
+            raise ValueError("Use track_walk only for a lateral tracking shot")
+        if not imported:
+            direction["track_walk"] = True
     regions = video_regions.validate(item.get("motion_regions", []), direction, "end" in files)
     if "guidance" in item:
         config = item["guidance"]
