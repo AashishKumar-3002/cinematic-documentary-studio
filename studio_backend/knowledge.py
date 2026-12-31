@@ -27,6 +27,7 @@ class Knowledge:
     def __init__(self, root: Path):
         self.root = root.resolve()
         self.data = json.loads((root / "hub/catalog.json").read_text(encoding="utf-8"))
+        self._entries = {}
 
     def path(self, skill: str) -> Path:
         if skill not in self.data["skills"]:
@@ -37,10 +38,19 @@ class Knowledge:
         return path
 
     def entries(self):
+        # Read each canonical header only when its file changes. No embeddings,
+        # network requests or token-heavy indexing of vendored source trees.
         for name, item in self.data["skills"].items():
-            description = ""
+            description, available = "", False
             try:
-                with self.path(name).open(encoding="utf-8-sig") as f:
+                path = self.path(name)
+                stat = path.stat()
+                signature = (stat.st_mtime_ns, stat.st_size)
+                cached = self._entries.get(name)
+                if cached and cached[0] == signature:
+                    yield dict(cached[1])
+                    continue
+                with path.open(encoding="utf-8-sig") as f:
                     header = f.read(8192)
                 if header.startswith("---"):
                     front = header.split("---", 2)[1]
@@ -49,9 +59,26 @@ class Knowledge:
                         description = " ".join(match[1].split()).strip("'\"")
                 available = True
             except (KeyError, OSError, UnicodeError):
-                available = False
-            yield {"id": name, "description": description[:600], "type": item["type"],
-                   "available": available}
+                signature = None
+            row = {"id": name, "description": description[:600], "type": item["type"], "available": available}
+            self._entries[name] = (signature, row)
+            yield dict(row)
+
+    def resources(self, skill, query="", limit=12):
+        base = self.path(skill).parent
+        terms = set(re.findall(r"[a-z0-9]+", query.lower())) - STOP
+        rows = []
+        # Only Markdown/text references. Never enumerate source code, assets or third-party binaries.
+        for path in base.rglob("*"):
+            if path.suffix.lower() not in (".md", ".txt") or not path.is_file() or path.is_symlink():
+                continue
+            if not path.resolve().is_relative_to(base) or path.stat().st_size > 2_000_000:
+                continue
+            name = path.relative_to(base).as_posix()
+            score = len(terms & set(re.findall(r"[a-z0-9]+", name.lower())))
+            if name == "SKILL.md" or not terms or score:
+                rows.append((score + (100 if name == "SKILL.md" else 0), name))
+        return [name for _, name in sorted(rows, key=lambda x: (-x[0], x[1]))[:max(1, min(limit, 40))]]
 
     def search(self, query: str, workflow: str | None = None, stage: str | None = None,
                limit: int = 5):
@@ -148,6 +175,7 @@ class Knowledge:
                 "required_artifacts": row["artifacts"], "review": row["review"],
                 "lead_skill": skills[0]["id"] if skills else None, "skills": skills,
                 "guides": self.guides(guide_query, 4),
+                "lead_resources": self.resources(skills[0]["id"], query, 6) if skills else [],
                 "policy": ["Read selected lead skill and necessary references only.",
                            "Local execution by default; no automatic downloads or paid calls.",
                            "Review proposals against the brief and evidence before selection.",

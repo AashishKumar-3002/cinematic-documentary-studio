@@ -4,7 +4,8 @@ Use separate environments where the engines require incompatible packages.
 
 | Manifest | Purpose |
 | --- | --- |
-| backend.txt | Backend API, MCP and persistent state |
+| backend.txt | Minimal backend API, MCP and persistent state |
+| production.txt | Backend plus CPU-side production, vision and procedural adapters |
 | test.txt | Backend plus offline legacy regression dependencies; no neural runtime or model downloads |
 | core.txt | Existing native film runtime |
 | core.lock.txt | Original captured workstation environment (reference only) |

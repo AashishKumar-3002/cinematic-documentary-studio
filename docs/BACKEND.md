@@ -1,17 +1,16 @@
-# Backend foundation (B1)
+# Local backend — shared services and production runs
 
 Rushes now has a local server, a typed operation boundary, an immutable take graph,
-a durable queue and a scoped knowledge interface. This is a migration slice, not a
-claim that the entire legacy production system or its quality issues are solved.
+a durable queue and a scoped knowledge interface. This release includes durable production plans and connected native production, audio, rendering and review adapters. For the full headless workflow and benchmark, see [backend production](BACKEND_PRODUCTION.md).
 
 ## Architecture
 
 | Layer | New home / responsibility | Existing infrastructure |
 | --- | --- | --- |
 | Creative intelligence | `studio_backend/knowledge.py`, project bible, task context | All 40 canonical skills, hub catalog, production guides |
-| Production orchestration | `contracts.py`, `service.py`, `store.py` | Existing story, production and episode planners (not yet migrated) |
+| Production orchestration | `contracts.py`, `service.py`, `store.py` | Existing story, production and episode planners through registered adapters |
 | Execution | `adapters/` registry and isolated worker | FFmpeg cut room; local video role pins; other engine discovery |
-| Post-production | Hold/conform, trim, cuts, proposal/feedback records | Existing editor, shot review, sound, enhancement, RIFE and longform tools remain |
+| Post-production | Hold/conform, trim, cuts, proposal/feedback records | Existing shot review, sound, enhancement and longform engines; editor remains frozen |
 | Interface | `api.py`, `mcp_server.py`, `__main__.py` | Phase 8 frontend is unchanged |
 
 The single shared backend accepts requests from the owner CLI, HTTP clients, and
@@ -209,8 +208,7 @@ after inspecting its download plan and licences. The backend **never** runs
 setup, install, auto or model downloads on behalf of a render request.
 `configured` means the runtime was found, not that its models fit memory or passed
 inference. LTX inference was not tested on the user's Mac or Windows GPU in B1.
-The deterministic conform is intended to verify connected execution, not production-quality
-upscaling or motion. Existing higher-quality finishing paths have not been migrated.
+The deterministic conform is intended to verify connected execution, not production-quality upscaling or motion. Higher-quality finishing uses the registered native production adapter.
 
 ## Data and guarantees
 
@@ -223,9 +221,7 @@ upscaling or motion. Existing higher-quality finishing paths have not been migra
   not arbitrary database edits. A stale take remains inspectable.
 - A single worker job runs per store; the pending queue has backpressure at 32
   jobs, not a generation quota. Jobs have bounded wall-clock timeouts, local logs
-  and explicit failure/deferred states. Queued jobs can be cancelled. Running
-  cancellation and unattended crash recovery are not implemented; after verifying
-  that all worker/engine processes stopped, use `recover PROJECT JOB --worker-stopped`.
+  and explicit failure/deferred states. Queued and running jobs can be cancelled; running cancellation is worker-controlled process-tree cleanup. After verifying that all worker/engine processes stopped following a crash, use `recover PROJECT JOB --worker-stopped`.
   Raw files and receipts are retained; no automatic garbage collection.
 - The backend has no payment, publishing, user-account, arbitrary command or
   arbitrary disk-read API. Owner imports are available via CLI; the local process
@@ -235,33 +231,19 @@ upscaling or motion. Existing higher-quality finishing paths have not been migra
   returns at most five default descriptors and no full skill bodies until asked.
   Guide pages and skill pages are bounded by character count, not a guaranteed
   tokenizer-specific budget. All 40 original skills and upstream resources remain.
-- Both modes use the same take model; autonomous scheduling is not implemented
-  beyond the manually started job worker. Owner selection and approval are distinct
-  from technical checks. The bible revision is attached to a render recipe; slot
-  changes propagate staleness. Automatic semantic invalidation from changing
-  arbitrary bible fields is future work.
+- Both modes use the same take graph and durable run controller. Owner review is
+  the default; explicit autonomous draft policies are described in [backend production](BACKEND_PRODUCTION.md).
+  Bible revisions and slot changes propagate staleness; technical and local semantic
+  evidence are not creative approval.
 
-## Backend-only roadmap (frontend frozen for now)
+## Backend roadmap status (frontend frozen)
 
-1. **B2 — Production orchestration:** adapt story/director, episode/continuity, native
-   image models, sound/voice, animation and existing production jobs into the
-   registered operation API; align old project.json/episode.json with a reversible
-   importer. Migrate legacy state writers only after equivalence tests.
-2. **B3 — Production quality:** register neutral quality checks, semantic vision,
-   temporal consistency and corrective strategies; verify actual footage on
-   Apple M4 and Windows RTX 3050. Implement selection/re-derivation with actual
-   character images and multi-shot video, not just synthetic media.
-3. **B4 — Autonomous controller:** create goal-directed plans, checkpointed
-   execution, bounded retries, explicit review gates and budget policies.
-   Agent-assisted and autonomous operation share the same API and graph.
-4. **B5 — Backend packaging and operational reliability:** make the CLI, worker,
-   local API and MCP reproducibly installable and testable on both platforms.
-   Once legacy routes have parity, migrate remaining engine modules by domain
-   behind stable entry points. No model re-downloads or breaking script moves.
+The registered adapters, run orchestration, task-scoped context, agent interfaces,
+local draft autonomy and repeatable backend benchmark are now implemented.
+See [backend production](BACKEND_PRODUCTION.md) for the exact supported capabilities,
+commands, policies, and remaining device-specific acceptance tests. Arbitrary legacy
+editable project imports, executable web compositions, remote agent tunneling and
+professional-quality model validation remain outside the verified backend path.
 
-Frontend integration is explicitly deferred. All backend milestones must be
-usable and verifiable from the CLI, API or local MCP without a UI.
-
-See [the consolidated tests](../tests/README.md) and the [repository layout](REPOSITORY.md) for validation. Existing scripts,
-skills, editor and project manifests remain available; they are not silently
-rewritten by this release.
+See [the consolidated tests](../tests/README.md) and [repository layout](REPOSITORY.md).
+Original scripts, skills, editor and production manifests are retained.

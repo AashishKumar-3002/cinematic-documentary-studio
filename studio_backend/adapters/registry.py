@@ -9,12 +9,18 @@ import shutil
 import subprocess
 import sys
 import signal
+import time
+from importlib.util import find_spec
 
 from tools.studio_runtime import find_tool
 from ..contracts import Render
 
 
 class Deferred(ValueError):
+    pass
+
+
+class Cancelled(ValueError):
     pass
 
 
@@ -56,7 +62,7 @@ def video_build(root, folder, spec, inputs):
     report = folder / "engine-report"
     role = spec["role"] or ("image-to-video" if inputs else "cinematic")
     args = [str(video_python(root)), "-Es", str(root / "video.py"), "generate", "--role", role,
-            "--prompt=" + spec["prompt"], "--seed", str(spec["seed"]), "--report-dir", str(report)]
+            "--prompt=" + (spec["prompt"] + ("\nProject continuity: " + spec["context"] if spec.get("context") else "")), "--seed", str(spec["seed"]), "--report-dir", str(report)]
     if spec["frames"] is not None:
         args.extend(["--frames", str(spec["frames"])])
     if spec["bits"] is not None:
@@ -66,50 +72,268 @@ def video_build(root, folder, spec, inputs):
     return args, report / "render/generated.mp4", report / "report.json"
 
 
+def production_python(root):
+    return video_python(root) or (Path(sys.executable) if all(find_spec(x) for x in ("numpy", "PIL")) else None)
+
+
+def production_ready(root):
+    ready, message = media_ready(root)
+    available = ready and production_python(root) is not None
+    return available, "Local production runtime; individual model/vision prerequisites verified by the engine" if available else (
+        message if not ready else "Install the existing video runtime or requirements/production.txt")
+
+
+def voice_ready(root):
+    from tools import neural_voice
+    ready = neural_voice.qwen_ready() or (neural_voice.runtime().is_file() and any(
+        (neural_voice.home()/name/"model.onnx").is_file() for name in neural_voice.CATALOG["voices"]))
+    return ready, "Local voice runtime and weights found; hash verified at execution" if ready else (
+        "Run video.py voices setup --reviewed-licenses explicitly")
+
+
+def puppet_ready(root):
+    ok, reason = media_ready(root)
+    return (True, "Procedural character rig; Pillow available") if ok and find_spec("PIL") else (
+        False, "Install FFmpeg and requirements/production.txt")
+
+
+def lipsync_ready(root):
+    ok, reason = puppet_ready(root)
+    return ok, "Atlas sync available; neural route requires operator-pinned ONNX and voice runtime" if ok else reason
+
+
+def native_ready(root):
+    from tools.engine_runtime import discover
+    tools = discover(root)
+    ok = bool(tools["ffmpeg"] and tools["ffprobe"] and (tools["blender"] or (
+        tools["bloodshot_launcher"] and tools["blood_compiler"] and (
+            os.getenv("STUDIO_BLOODSHOT_ROOT") or os.getenv("STUDIO_TRUST_BLOODSHOT") == "1")) or (
+        tools["bloodshot_binary"] and os.getenv("STUDIO_BLOODSHOT_BINARY_SHA256") and os.getenv("STUDIO_BLOODSHOT_SOURCE_SHA256"))))
+    return ok, "Local trusted renderer; exact route checked for the imported scene" if ok else "Configure Blender or an explicitly trusted Bloodshot checkout"
+
+
+def operation_build(root, folder, spec, inputs):
+    (folder / "operation.json").write_text(json.dumps({"spec": spec, "inputs": inputs}), encoding="utf8")
+    cap = spec["capability"]
+    name = {"video.sound": "generated.mp4", "audio.speech": "voice.wav",
+            "video.review": "review.json", "production.plan": "plan.json",
+            "character.performance": "generated.mp4", "video.lipsync": "preview.mp4", "video.native": "generated.mp4"}[cap]
+    report = folder / ("review.json" if cap == "video.review" else "operation-report.json")
+    return [sys.executable, "-m", "studio_backend.adapters.operations", str(folder)], folder / name, report if cap in (
+        "audio.speech", "video.review", "character.performance", "video.lipsync", "video.native") else None
+
+
+def production_build(root, folder, spec, inputs):
+    cap = spec["capability"]
+    opt = spec["production"] or {}
+    output = folder / "engine-report"
+    cmd = [str(production_python(root)), "-Es", str(root / "video.py")]
+    if cap == "video.finish":
+        cmd += ["enhance", str(folder / inputs[0]["file"]), "--out", str(output),
+                "--upscaler", opt.get("upscaler", "neural"), "--faces", opt.get("faces", "auto")]
+        if len(inputs) == 2:
+            cmd += ["--reference", str(folder / inputs[1]["file"])]
+        return cmd, output / "master.mp4", output / "cinema.json"
+    from .operations import build_plan
+    expected_plan = build_plan(spec)
+    planned = [i for i in inputs if i["kind"] == "report"]
+    if planned and json.loads((folder / planned[0]["file"]).read_text(encoding="utf8")) != expected_plan:
+        raise ValueError("Production does not match the approved storyboard; submit a revised plan")
+    source = folder / "story.txt"
+    source.write_text(spec["prompt"], encoding="utf8")
+    if cap == "production.episode":
+        from tools.story_plan import split_story
+        board = json.loads(json.dumps(expected_plan["board"]))
+        videos = [i for i in inputs if i["kind"]=="video"]
+        clips = dict(zip(opt.get("clip_beats") or range(1,len(videos)+1),[i["file"] for i in videos]))
+        images = [i["file"] for i in inputs if i["kind"]=="image"]
+        if any(n > expected_plan["shot_count"] for n in clips):
+            raise ValueError("Footage beat exceeds the approved episode plan")
+        if images and 1 in clips:
+            raise ValueError("Choose opening art or opening footage, not both")
+        offset = 0
+        for chapter in board["chapters"]:
+            for scene in chapter["scenes"]:
+                count = len(split_story(scene["text"]))
+                scene["clips"] = {str(n-offset):file for n,file in clips.items() if offset < n <= offset+count}
+                if offset == 0 and images:
+                    scene["image"] = images[0]
+                scene["audio"] = "auto"
+                offset += count
+        source = folder/"episode-script.json"
+        source.write_text(json.dumps(board,ensure_ascii=False),encoding="utf8")
+        cmd += ["longform", str(source), "--out", str(output), "--scene-beats", str(opt.get("scene_beats", 4))]
+        expected = output / "episode.json"
+        video = None  # edition is resolved from the verified native delivery receipt
+    else:
+        cmd += ["produce", "--file", str(source), "--out", str(output), "--max-shots", str(opt.get("max_shots", 24)),
+                "--faces", opt.get("faces", "auto")]
+        if opt.get("audio") == "narrate":
+            cmd += ["--narrate"]
+        else:
+            cmd += ["--audio", opt.get("audio", "auto")]
+        videos = [i for i in inputs if i["kind"] == "video"]
+        for n, entry in zip(opt.get("clip_beats") or range(1, len(videos)+1), videos):
+            cmd += ["--clip", f"{n}={folder / entry['file']}"]
+        images = [i for i in inputs if i["kind"] == "image"]
+        if images:
+            cmd += ["--image", str(folder / images[0]["file"])]
+        if spec.get("context"):
+            cmd += ["--context="+spec["context"]]
+        expected, video = output / "delivery.json", output / "project/finish/master.mp4"
+    cmd += ["--quality", opt.get("quality", "production"), "--upscaler", opt.get("upscaler", "auto"),
+            "--vision", opt.get("vision", "auto"), "--seed", str(spec["seed"]),
+            "--max-renders", str(opt.get("max_renders", 1)), "--wait", "0"]
+    if opt.get("studio"):
+        cmd += ["--studio", opt["studio"]]
+    for flag in ("bits", "frames"):
+        if spec[flag] is not None:
+            cmd += ["--"+flag, str(spec[flag])]
+    if spec.get("resume_from"):
+        # Only an internal, validated failed/deferred job can supply a checkpoint path.
+        old = folder.parent / spec["resume_from"] / "engine-report"
+        checkpoint = old / ("episode.json" if cap == "production.episode" else "job.json")
+        if checkpoint.is_file():
+            # Native checkpoints refer to staged absolute paths. Keep that checkpoint in
+            # place; the new job owns its own log and records its provenance.
+            output = old
+            cmd = [str(production_python(root)), "-Es", str(root / "video.py"),
+                   "longform" if cap == "production.episode" else "produce", "--resume", str(old), "--wait", "0"]
+            expected = old / ("episode.json" if cap == "production.episode" else "delivery.json")
+            video = None if cap == "production.episode" else old / "project/finish/master.mp4"
+    return cmd, video, expected
+
+
 ADAPTERS = {
     a.id: a for a in [
         Adapter("cut-room", ("video.hold", "video.compose"), media_ready, media_build),
         Adapter("local-video", ("video.generate", "video.animate"), video_ready, video_build),
+        Adapter("media-operations", ("video.sound", "video.review"), media_ready, operation_build),
+        Adapter("procedural-rig", ("character.performance",), puppet_ready, operation_build),
+        Adapter("local-lipsync", ("video.lipsync",), lipsync_ready, operation_build),
+        Adapter("trusted-native", ("video.native",), native_ready, operation_build),
+        Adapter("local-voice", ("audio.speech",), voice_ready, operation_build),
+        Adapter("story-planner", ("production.plan",), lambda root: (True, "Local story planner"), operation_build),
+        Adapter("production", ("production.film", "production.episode", "video.finish"), production_ready, production_build),
     ]
 }
 
+DOMAINS = {
+    "video.hold": "assembly", "video.compose": "assembly", "video.generate": "visuals", "video.animate": "visuals",
+    "video.finish": "finishing", "video.sound": "audio", "video.review": "review", "audio.speech": "audio",
+    "production.plan": "direction", "production.film": "production", "production.episode": "production",
+    "character.performance": "visuals", "video.lipsync": "audio", "video.native": "visuals",
+}
 
-def capability_list(root):
+
+def capability_list(root, domains=None):
     answer = []
     for a in ADAPTERS.values():
+        caps = [cap for cap in a.capabilities if domains is None or DOMAINS[cap] in domains]
+        if not caps:
+            continue
         ready, reason = a.ready(root)
-        answer.extend({"id": capability, "executor": a.id, "configured": ready, "reason": reason,
-                       "local": True, "review": "proposal"} for capability in a.capabilities)
-    # Expose other existing engines as legacy references, not callable capabilities.
-    return {"operations": answer, "legacy": [
-        {"operation": "model.catalog", "command": "python video.py catalog", "api_connected": False},
-        {"operation": "engine.discovery", "command": "python studio.py engines", "api_connected": False},
-        {"operation": "film.production", "command": "python video.py produce", "api_connected": False},
-        {"operation": "longform.production", "command": "python video.py longform", "api_connected": False},
-        {"operation": "character.performance", "command": "python studio.py motion", "api_connected": False},
+        answer.extend({"id": capability, "executor": a.id, "domain": DOMAINS[capability], "configured": ready,
+                       "reason": reason, "local": True, "review": "proposal"} for capability in caps)
+    return {"operations": answer, "schema": "Render", "legacy": [
+        {"operation": "web.compositions", "command": "python studio.py motion", "api_connected": False},
+        {"operation": "engine.provision", "command": "python video.py auto", "api_connected": False},
     ]}
 
 
-def choose(root, spec: Render, kinds):
+def validate(spec: Render, kinds):
     cap = spec.capability
-    if cap == "video.hold":
-        valid = kinds == ["image"]
-    elif cap == "video.compose":
-        valid = bool(kinds) and all(k == "video" for k in kinds)
-    elif cap == "video.generate":
-        valid = not kinds and bool(spec.prompt) and spec.role != "image-to-video"
-    else:
-        valid = kinds == ["image"] and bool(spec.prompt) and spec.role in (None, "image-to-video")
+    kinds = list(kinds)
+    p = spec.production
+    valid = {
+        "video.hold": kinds == ["image"],
+        "video.compose": bool(kinds) and all(k == "video" for k in kinds),
+        "video.generate": not kinds and bool(spec.prompt) and spec.role != "image-to-video",
+        "video.animate": kinds == ["image"] and bool(spec.prompt) and spec.role in (None, "image-to-video"),
+        "video.finish": kinds in (["video"], ["video", "image"]),
+        "video.sound": kinds == ["video", "audio"],
+        "video.review": kinds == ["video"],
+        "audio.speech": not kinds and bool(spec.prompt) and spec.voice is not None,
+        "production.plan": not kinds and bool(spec.prompt),
+        "production.film": bool(spec.prompt) and kinds.count("image") <= 1 and kinds.count("report") <= 1 and all(k in ("image", "video", "report") for k in kinds),
+        "production.episode": bool(spec.prompt) and kinds.count("image") <= 1 and kinds.count("report") <= 1 and all(k in ("image","video","report") for k in kinds),
+        "character.performance": kinds in ([], ["image"], ["audio"], ["image","audio"], ["audio","image"]) and spec.performance is not None,
+        "video.lipsync": len(kinds)>=2 and kinds[:2]==["video","audio"] and all(k=="image" for k in kinds[2:]) and spec.lipsync is not None,
+        "video.native": kinds in (["scene.blender"], ["scene.bloodshot"]) and spec.native is not None,
+    }[cap]
     if not valid:
         raise ValueError("Inputs or prompt do not match the capability")
     if spec.trims and (cap != "video.compose" or len(spec.trims) != len(kinds) or
                        any(len(x) != 2 or not 0 <= x[0] < x[1] for x in spec.trims)):
         raise ValueError("Provide one valid [start,end] frame range per composition input")
-    if cap in ("video.hold", "video.compose"):
-        if spec.prompt or spec.role or spec.frames or spec.bits or spec.seed != 42:
-            raise ValueError("Neural generation parameters do not apply to deterministic conform")
-    elif spec.frames is not None and spec.frames % 8 != 1:
+    neural = cap in ("video.generate", "video.animate", "production.film", "production.episode", "production.plan")
+    if not neural and (spec.role or spec.frames or spec.bits or spec.seed != 42):
+        raise ValueError("Neural generation parameters do not apply to this operation")
+    if spec.frames is not None and spec.frames % 8 != 1:
         raise ValueError("Use 8k+1 frames")
+    if spec.context and cap not in ("video.generate","video.animate","production.plan","production.film","production.episode"):
+        raise ValueError("Creative context does not apply to this operation")
+    if spec.role and cap not in ("video.generate", "video.animate"):
+        raise ValueError("Only direct video generation accepts a model role")
+    if spec.prompt and cap not in ("video.generate", "video.animate", "production.plan", "production.film",
+                                  "production.episode", "audio.speech", "video.review"):
+        raise ValueError("Prompt does not apply to this operation")
+    for name, allowed in (("production", {"production.plan", "production.film", "production.episode", "video.finish"}),
+                          ("voice", {"audio.speech"}), ("sound", {"video.sound"}), ("review", {"video.review"}),
+                          ("performance", {"character.performance"}), ("lipsync", {"video.lipsync"}), ("native", {"video.native"})):
+        if getattr(spec, name) is not None and cap not in allowed:
+            raise ValueError(f"{name} options do not apply to this operation")
+    if cap == "audio.speech":
+        if spec.voice.engine == "qwen" and not spec.voice.speaker:
+            raise ValueError("Choose an installed Qwen CustomVoice speaker")
+        if spec.voice.speaker and spec.voice.engine in ("neural","qwen") and spec.voice.speed != 1:
+            raise ValueError("Qwen CustomVoice does not support the aligned-voice speed parameter")
+        if spec.voice.engine != "qwen" and not spec.voice.name:
+            raise ValueError("Choose a pinned aligned voice as the fallback")
+    if cap == "video.lipsync":
+        opt = spec.lipsync
+        if opt.keys[0].frame != 0 or any(k.frame >= opt.frames for k in opt.keys) or any(
+            a.frame >= b.frame for a,b in zip(opt.keys,opt.keys[1:])):
+            raise ValueError("Use increasing mouth keyframe indices starting at zero")
+        for key in opt.keys:
+            l,t,r,b = key.box
+            if min(r-l,b-t) < .01:
+                raise ValueError("Invalid normalized mouth or face box")
+        if opt.atlas_shapes:
+            if len(set(opt.atlas_shapes)) != len(opt.atlas_shapes) or len(kinds)-2 != len(opt.atlas_shapes) or (
+                    len(opt.shapes) != opt.frames or not set(opt.shapes) <= set(opt.atlas_shapes)):
+                raise ValueError("Atlas images and frame shapes must match")
+        elif len(kinds) != 2 or opt.shapes:
+            raise ValueError("Neural lipsync uses two inputs and no atlas shapes")
+    if cap == "video.native":
+        if spec.native.width % 2 or spec.native.height % 2:
+            raise ValueError("Native video dimensions must be even")
+        if (kinds == ["scene.bloodshot"]) != bool(spec.native.film):
+            raise ValueError("Bloodshot requires the registered film ID; Blender does not")
+    if cap == "video.finish" and p and p.upscaler not in ("neural", "regional", "lanczos"):
+        raise ValueError("Finishing requires explicit neural, regional or lanczos upscaler")
+    if p and p.clip_beats:
+        if cap not in ("production.plan","production.film","production.episode") or len(set(p.clip_beats)) != len(p.clip_beats):
+            raise ValueError("Map unique numbered beats")
+        if cap != "production.plan" and len(p.clip_beats) != kinds.count("video"):
+            raise ValueError("Map one numbered beat per footage input")
+    if p and p.quality == "preview" and p.upscaler != "auto" and cap != "video.finish":
+        raise ValueError("Preview uses automatic scaling")
+    if cap in ("video.generate", "video.animate") and len(spec.prompt) > 8000:
+        raise ValueError("Direct generation prompt exceeds 8000 characters")
+    if cap in ("production.film", "production.episode") and ((p.format if p else "film") != ("episode" if cap == "production.episode" else "film")):
+        raise ValueError("Production format must match the capability")
+    if cap == "production.episode" and p and (p.audio != "auto" or p.faces != "auto"):
+        raise ValueError("Episode uses its own per-scene audio and face policies")
+    return cap
+
+
+def output_kind(cap):
+    return "audio" if cap == "audio.speech" else "report" if cap in ("video.review", "production.plan") else "video"
+
+
+def choose(root, spec: Render, kinds):
+    cap = validate(spec, kinds)
     for a in ADAPTERS.values():
         if cap in a.capabilities:
             ready, reason = a.ready(root)
@@ -117,6 +341,10 @@ def choose(root, spec: Render, kinds):
                 return a.id
             raise ValueError(reason)
     raise ValueError("Capability unavailable")
+
+def _digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def execute(root, store, job):
@@ -135,56 +363,104 @@ def execute(root, store, job):
     command, output, report = adapter.build(root, folder, spec, inputs)
     env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                PATH=str(root / "tools/bin")+os.pathsep+os.environ.get("PATH", ""))
-    # No shell, arbitrary user flags, model download or remote provider.
     with (folder / "engine.log").open("wb") as log:
         options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
         process = subprocess.Popen(command, cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT, **options)
+        deadline = time.monotonic() + spec["timeout_seconds"]
         try:
-            code = process.wait(timeout=spec["timeout_seconds"])
-        except (subprocess.TimeoutExpired, KeyboardInterrupt):
-            if os.name == "nt":
-                # Best-effort native process-tree cleanup.
-                subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], stdout=log, stderr=log, check=False)
-                if process.poll() is None:
-                    process.kill()
-            else:
+            while process.poll() is None:
+                if store.job(job["project"], job["id"])["state"] == "cancelling":
+                    raise Cancelled("Cancelled by operator")
+                if time.monotonic() >= deadline:
+                    raise ValueError("Job timed out; inspect engine.log")
                 try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
+                    process.wait(timeout=min(.5, max(.01, deadline-time.monotonic())))
+                except subprocess.TimeoutExpired:
                     pass
-            process.wait()
-            raise ValueError("Job interrupted or timed out; inspect engine.log")
+            code = process.returncode
+        except BaseException:
+            if process.poll() is None:
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], stdout=log, stderr=log, check=False)
+                    if process.poll() is None:
+                        process.kill()
+                else:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                process.wait()
+            raise
     if code == 75:
-        raise Deferred("Runtime deferred generation; inspect engine.log and submit when ready")
-    if code != 0 or not output.is_file():
+        raise Deferred("Runtime deferred generation; inspect engine.log and resume when ready")
+    cap = spec["capability"]
+    acceptable = (0, 2) if cap in ("production.film", "production.episode", "video.finish") else (0,)
+    if code not in acceptable:
         raise ValueError(f"Engine failed (exit {code}); inspect engine.log")
-    # Probe generated output, not just process exit.
-    probe = subprocess.run([find_tool("ffprobe"), "-v", "error", "-show_streams", "-of", "json", str(output)],
-                           capture_output=True, text=True, timeout=30, check=True)
-    streams = json.loads(probe.stdout)["streams"]
-    video = next((s for s in streams if s["codec_type"] == "video"), None)
-    if not video or not video.get("width") or not video.get("height"):
-        raise ValueError("Missing video stream")
-    receipt = {"executor": adapter.id, "size": [video["width"], video["height"]],
-               "fps": video.get("avg_frame_rate"), "frames": video.get("nb_frames"),
-               "audio": any(s["codec_type"] == "audio" for s in streams),
-               "log": f"jobs/{job['id']}/engine.log", "quality": "technical only"}
-    if report:
+    if report and not report.is_file():
+        raise ValueError("Engine did not deliver its required verification receipt; inspect checkpoint and logs")
+    detail = json.loads(report.read_text(encoding="utf8")) if report else {}
+    if cap == "production.episode":
+        delivery = detail.get("delivery")
+        if not delivery:
+            raise ValueError("Episode not complete; inspect native checkpoint and logs")
+        edition = delivery.get("edition", "")
+        if not edition or Path(edition).name != edition or edition in (".", ".."):
+            raise ValueError("Invalid native episode edition")
+        # The native receipt owns the edition location and its file hashes.
+        output = report.parent / "edits" / edition / "master.mp4"
+        report = output.parent / "cinema.json"
+        if not output.is_file() or not report.is_file():
+            raise ValueError("Episode delivery missing")
+        if delivery.get("files", {}).get("master.mp4") != _digest(output):
+            raise ValueError("Episode delivery hash mismatch")
         detail = json.loads(report.read_text(encoding="utf8"))
-        if detail.get("status") != "passed":
-            raise ValueError("Video runtime did not pass its verification")
-        receipt.update({k:detail[k] for k in ("model", "backend", "hardware", "render_seconds", "continuity") if k in detail})
-        receipt["report"] = f"jobs/{job['id']}/engine-report/report.json"
-        receipt["report_sha256"] = hashlib.sha256(report.read_bytes()).hexdigest()
+    if not output or not output.is_file() or not output.resolve().is_relative_to(store.jobs.resolve()):
+        raise ValueError("Engine has no completed artifact; inspect retained native checkpoint")
+    kind = output_kind(cap)
+    quality = detail.get("status", "technical_pass")
+    if cap in ("video.generate", "video.animate") and quality != "passed":
+        raise ValueError("Video runtime did not pass its verification")
+    if cap in ("production.film", "production.episode", "video.finish", "character.performance", "video.lipsync", "video.native", "video.review", "audio.speech") and quality not in ("technical_pass", "needs_review"):
+        raise ValueError("Native delivery is not verified")
+    if cap == "production.film" and detail.get("files", {}).get("master.mp4") != _digest(output):
+        raise ValueError("Film delivery hash mismatch")
+    if cap == "video.finish" and detail.get("sha256") != _digest(output):
+        raise ValueError("Finishing delivery hash mismatch")
+    if code == 2:
+        quality = "needs_review"
+    receipt = {"executor": adapter.id, "log": f"jobs/{job['id']}/engine.log",
+               "quality": "needs_review" if quality == "needs_review" else "technical_pass",
+               "creative_review": "pending"}
+    if spec.get("resume_from"):
+        receipt["resumed_from"] = spec["resume_from"]
+    if kind != "report":
+        probe = subprocess.run([find_tool("ffprobe"), "-v", "error", "-show_streams", "-of", "json", str(output)],
+                               capture_output=True, text=True, timeout=30, check=True)
+        streams = json.loads(probe.stdout)["streams"]
+        video = next((s for s in streams if s["codec_type"] == "video"), None)
+        audio = next((s for s in streams if s["codec_type"] == "audio"), None)
+        if kind == "video":
+            if not video or not video.get("width") or not video.get("height"):
+                raise ValueError("Missing video stream")
+            receipt.update(size=[video["width"], video["height"]], fps=video.get("avg_frame_rate"), frames=video.get("nb_frames"))
+        elif not audio:
+            raise ValueError("Missing audio stream")
+        receipt["audio"] = bool(audio)
+    if report and report.is_file():
+        receipt.update({k: detail[k] for k in ("model", "backend", "hardware", "render_seconds", "continuity",
+                        "events", "semantic", "scaling", "source_sha256", "voice", "route", "limitations", "model_sha256", "renderer_sha256") if k in detail})
+        receipt["report"] = report.relative_to(store.directory).as_posix()
+        receipt["report_sha256"] = _digest(report)
         if detail.get("model"):
             selected = next((r for r in detail.get("recommendations", []) if r.get("model") == detail["model"]), None)
             if selected:
                 receipt["model_revision"] = selected.get("revision")
         generation = output.parent / "generation.json"
         if generation.is_file():
-            receipt["generation_receipt"] = f"jobs/{job['id']}/engine-report/render/generation.json"
-            receipt["generation_sha256"] = hashlib.sha256(generation.read_bytes()).hexdigest()
+            receipt["generation_receipt"] = generation.relative_to(store.directory).as_posix()
+            receipt["generation_sha256"] = _digest(generation)
             generated = json.loads(generation.read_text(encoding="utf8"))
             if "model" in generated:
                 receipt["model_identity"] = generated["model"]
-    return {"kind": "video", "blob": store.save_blob(output), "extension": ".mp4", "receipt": receipt}
+    return {"kind": kind, "blob": store.save_blob(output), "extension": output.suffix, "receipt": receipt}

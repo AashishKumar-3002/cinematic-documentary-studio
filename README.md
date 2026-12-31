@@ -2,17 +2,17 @@
 
 Rushes is the local creative workspace in this repository. Bring a chapter, script or idea, choose a studio, and prepare a production brief for your coding agent. Review the resulting cuts and keep timecoded feedback with the project. The browser also includes an image-sequence editor that exports silent WebM video.
 
-## Backend foundation — local API and agent workflow
+## Backend — local production API and agent workflow
 
 New backend-managed projects use a persistent take graph, typed operations, a local job worker and task-scoped skill discovery. The existing workflows and editor below remain available during migration. See [backend setup](docs/BACKEND.md) and the [agent entry point](hub/AGENT_API.md).
 
 ```sh
-python -m pip install -r requirements/backend.txt
+python -m pip install -r requirements/production.txt
 python -m studio_backend discover
-python -m studio_backend.demo
+python -m studio_backend.benchmark --out output/backend-baseline
 ```
 
-The demo is an offline deterministic pipeline test, not a film-quality benchmark.
+The benchmark runs the existing film pipeline, actual media assembly, audio and review using synthetic fixtures. For assisted/autonomous production, native models and agent access, see [headless production](docs/BACKEND_PRODUCTION.md). The frontend is not part of this workflow.
 
 ## Animate a character
 
