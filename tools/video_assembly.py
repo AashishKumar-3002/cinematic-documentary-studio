@@ -125,7 +125,7 @@ def audio_track(root, rows, stage):
     return target
 
 
-def encode(root, rows, target, mix):
+def encode(root, rows, target, mix, *, lossless=False):
     """Only one decoder is active, even for a long edit. Feed a continuous 24 fps clock."""
     ffmpeg = find_tool("ffmpeg")
     sync = frame_passthrough(ffmpeg)
@@ -135,7 +135,7 @@ def encode(root, rows, target, mix):
     if mix:
         args += ["-f","s16le","-ar","48000","-ac","2","-i",mix,"-map","0:v:0","-map","1:a:0",
                  "-c:a","aac","-b:a","192k"]
-    args += ["-c:v","libx264","-crf","16","-movflags","+faststart",target]
+    args += ["-c:v","libx264","-crf","0" if lossless else "16","-movflags","+faststart",target]
     with subprocess.Popen(args, stdin=subprocess.PIPE) as encoder:
         for row in rows:
             filters = [f"trim=start_frame={row['trim_start']}"]
@@ -151,7 +151,7 @@ def encode(root, rows, target, mix):
     check(encoder.returncode == 0, "Could not encode master")
 
 
-def assemble(source, out, *, silent=False, audio=None):
+def assemble(source, out, *, silent=False, audio=None, lossless=False):
     check(not (silent and audio), "Choose --silent or --audio")
     root = source.resolve()
     check(not out.exists() and not linked(out), "Choose a new folder for the master")
@@ -176,10 +176,10 @@ def assemble(source, out, *, silent=False, audio=None):
         mix = audio_track(root, rows, stage) if keep and any(r["audio"] for r in rows) else None
         if audio:
             mix = video_mix.mix(audio,rows,stage,result,mix)
-        encode(root, rows, movie, mix)
+        encode(root, rows, movie, mix, lossless=lossless)
         local_cut.verify(movie, 24, frames, sound=bool(mix))
         check(inputs(root) == rows, "Selections changed during export")
-        batch.write(result/"timeline.json", dict(format="studio-master-v1", fps=24, frames=frames, size=rows[0]["size"],
+        batch.write(result/"timeline.json", dict(format="studio-master-v1", video_crf=0 if lossless else 16, fps=24, frames=frames, size=rows[0]["size"],
                     audio="directed" if audio else "source" if mix else "silent", sha256=assets.digest(movie), shots=rows, joins=seams))
         check(not out.exists() and not linked(out), "Master folder appeared during export")
         result.rename(out)

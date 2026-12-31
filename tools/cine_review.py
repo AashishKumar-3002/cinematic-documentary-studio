@@ -71,6 +71,16 @@ def page(report):
     if "sound" in report:
         meter = report["sound"].get("after",{})
         details = f"<p>Sound {meter.get('rms_dbfs','missing')} dBFS RMS · peak {meter.get('peak_dbfs','—')} dBFS</p>"
+    if "fidelity" in report:
+        detail = report["fidelity"]
+        details += f"<p>Restoration {html.escape(detail['scaling'])} · {report['source_size']} to {report['size']}</p>"
+        if detail["degraded"]:
+            details += "<strong>Degraded output. AI restoration unavailable.</strong>"
+        if report.get("comparison"):
+            details += '<p><a href="compare.mp4">Compare original (left) and finished (right)</a></p>'
+        details += "<p>Edge strength at delivery scale · Lanczos / encoded</p><ul>" + "".join(
+            f"<li>{html.escape(s['id'])} · {s['edges']['lanczos']} / {s['edges']['encoded']}</li>"
+            for s in detail["shots"]) + "</ul>"
     if report.get("performance"):
         details += "<p>Feet and camera</p><ul>" + "".join(
             f"<li>{html.escape(r['id'])} · {html.escape(r['camera'])} · feet {r.get('feet',{}).get('status','n/a')}</li>"

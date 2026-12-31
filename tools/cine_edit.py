@@ -164,7 +164,7 @@ def polish(size,scale,restore):
     return tuple(x*scale for x in size),filters
 
 
-def encode(images,movie,size,audio,copy_audio,settings,filters):
+def encode(images,movie,size,audio,copy_audio,settings,filters,*,crf=16):
     w,h = size
     cmd = [find_tool("ffmpeg"),"-v","error","-nostdin","-f","rawvideo","-s",f"{w}x{h}",
            "-pix_fmt","rgb24","-r","24","-i","pipe:0"]
@@ -172,10 +172,13 @@ def encode(images,movie,size,audio,copy_audio,settings,filters):
         cmd.extend(["-i",str(audio),"-map","0:v:0","-map","1:a:0","-c:a","copy" if copy_audio else "aac"])
     if filters:
         cmd.extend(["-vf",",".join(filters)])
-    cmd.extend(["-c:v","libx264","-crf","16","-pix_fmt","yuv420p","-movflags","+faststart",str(movie)])
+    cmd.extend(["-c:v","libx264","-crf",str(crf),"-pix_fmt","yuv420p","-movflags","+faststart",str(movie)])
     with closing(images),subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
         for image in images:
-            proc.stdin.write(grade(image,settings).tobytes())
+            try:
+                proc.stdin.write(grade(image,settings).tobytes())
+            except BrokenPipeError as exc:
+                raise ValueError("Video encoder stopped before the last frame") from exc
     check(proc.returncode==0,"Cinema encode failed")
 
 
@@ -224,28 +227,31 @@ def export(args,*,overlays=None):
         render_size = size
         scaling = "lanczos" if args.scale == 2 else "native"
         if production_mode:
-            from tools import production, production_scale
-            output_size, fit = production.geometry(size)
-            filters = fit + ["unsharp=5:5:0.35:5:5:0"]
-            if args.restore:
-                filters.insert(0, "hqdn3d=1.3:1.0:1.8:1.4")
-            scaling = "lanczos"
-            if args.sr and max(size) < max(output_size) and min(size) < min(output_size):
-                scaling = "realesrgan-x4plus"
-                render_size = tuple(x*4 for x in size)
-                images = production_scale.upscale(images, size, stage, args.sr)
+            from tools import production, fidelity
+            output_size,_ = production.geometry(size)
+            detail = dict(degraded=False)
+            render_size = output_size
+            filters = ["hqdn3d=1.3:1.0:1.8:1.4"] if args.restore else []
+            images = fidelity.stream(images,rows,size,output_size,args,stage,detail)
         sound = {}
         if production_mode or getattr(args,"auto_sound",False):
             from tools import production_sound
             if audio:
                 audio = production_sound.normalize(audio,rows,stage,sound)
-        encode(images,movie,render_size,audio,bool(args.edit and audio == original),settings,filters)
+        encode(images,movie,render_size,audio,bool(args.edit and audio == original),settings,filters,crf=14 if production_mode else 16)
         if args.edit:
             check(digest(original)==info["sha256"],"Master changed during export")
             check(all(digest(overlays[i])==sha for i,sha in overlay_hashes.items()),
                   "Overlay changed during export")
         report = cine_review.inspect(movie,rows,output_size,bool(audio))
         if production_mode:
+            scaling = detail["scaling"]
+            report["fidelity"] = detail
+            from tools import fidelity_review
+            fidelity_review.inspect(original,movie,rows,size,output_size,detail,report["events"])
+            if args.compare:
+                fidelity_review.comparison(original,movie,result/"compare.mp4",output_size,rows[-1]["end"])
+                report["comparison"] = "compare.mp4"
             from tools import production_motion
             report["size"] = output_size
             production_motion.review(movie,rows,args,report)

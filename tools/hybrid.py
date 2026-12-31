@@ -126,6 +126,8 @@ def produce(args,root,board,plan,report):
     inventory = shot_engines.registry(story_plan.ROOT)
     size = len(plan["shots"])
     args.beats = board["shots"]
+    from tools.fidelity_detail import boxes
+    boxes(args.detail_box,size)
     if args.auto_sound:
         report["planned_tracks"] = video_batch.read(root/"auto-audio.json")["tracks"]
         print("Auto sound:", len(report["planned_tracks"]), "planned cues plus available source sound", flush=True)
@@ -183,6 +185,9 @@ def produce(args,root,board,plan,report):
     if args.plan_only:
         report.update(status="planned")
         return 0
+    if args.quality=="production":
+        from tools import fidelity
+        fidelity.resolve(args,board["style"])
     args.vision = vision_mode(args.vision)
     report["vision_policy"] = args.vision or "technical_only"
     if not args.vision:
@@ -213,13 +218,16 @@ def produce(args,root,board,plan,report):
         report["status"] = "needs_review" if status==2 else "interrupted"
         return status
     args.edit,args.out = root/"edit", root/"finish"
+    args.references = {n:local_cut.inside(root,shot["image"]) for n,shot in enumerate(plan["shots"],1)
+                       if shot.get("image") and n not in overlays}
     check(all(digest(overlays[n])==sha for n,sha in overlay_hashes.items()),"Overlay changed since planning")
     status = cine_edit.export(args,overlays=overlays)
     final = video_batch.read(args.out/"cinema.json")
     report.update(status=final["status"],output="finish/master.mp4",sha256=final["sha256"],
                   creative_review="pending",events=final["events"],source_size=final["source_size"],
                   output_size=final["size"],scaling=final["scaling"],sound=final.get("sound"),
-                  cadence=final.get("cadence"),performance=final.get("performance"))
+                  cadence=final.get("cadence"),performance=final.get("performance"),
+                  fidelity=final.get("fidelity"))
     print("Delivery",final["source_size"],"->",final["size"],final["scaling"],flush=True)
     if final["events"]:
         print("Inspect",", ".join(final["events"]),flush=True)
@@ -244,7 +252,7 @@ def main(argv):
         check(args.image_model or args.art_variants==1,"Multiple art variants require --image-model")
         root,board,plan = story_direct.prepare(args)
         return produce(args,root,board,plan,report)
-    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError,http.client.HTTPException) as exc:
+    except (RuntimeError,ImportError,OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError,http.client.HTTPException) as exc:
         report.update(status="failed",error=str(exc))
         print("Hybrid production stopped.",exc,file=sys.stderr)
         return 1

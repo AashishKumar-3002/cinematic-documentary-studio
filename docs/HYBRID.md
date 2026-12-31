@@ -31,7 +31,7 @@ Beat numbers start at 1. Use one action per line and `--transition cuts` for ind
 ### Runtime and quality
 
 - Native and footage runs need NumPy, Pillow, FFmpeg with libx264 and FFprobe. Supply trusted local scenes only. Blender runs with auto-execution disabled. Bloodshot uses the existing trusted film binary or registered checkout. The film name must match. Author the native scene at 24 fps. Blender renders frames 1 through the requested count. Video guides and Bloodshot output must already have that exact count. Missing requested engines stop the job.
-- For AI runs, use the existing local video setup and compatible installed bundles. `video.py models` lists local bundles and `video.py catalog --role image-to-video` shows device recommendations. The hybrid command never provisions model weights. It delegates execution to the sequence runtime, which reuses validated per-role pins or benchmarks installed candidates. The first image-to-video benchmark is separate from the cinematic benchmark. The measured pin determines actual resolution. Hardware ranking uses total capacity. Use `--wait 3600` for live video memory pressure.
+- For AI runs, use the existing local video setup and compatible installed bundles. `video.py models` lists local bundles and `video.py catalog --role image-to-video` shows device recommendations. The hybrid command uses installed generation models. Only an explicit `--install` can download a restoration checkpoint. It delegates execution to the sequence runtime, which reuses validated per-role pins or benchmarks installed candidates. The first image-to-video benchmark is separate from the cinematic benchmark. The measured pin determines actual resolution. Hardware ranking uses total capacity. Use `--wait 3600` for live video memory pressure.
 - Optional still generation uses a trusted local Diffusers directory with model_index.json and safetensors. Set `STUDIO_IMAGE_MODEL` or supply `--image-model`. Standard StableDiffusionPipeline and StableDiffusionXLPipeline layouts are supported. Custom scripts are refused. The separate worker exits before video inference. It uses MPS, CUDA with offload on smaller cards, or CPU. Memory estimates do not guarantee a successful render. Image generation and video precision are separate. `--art-variants 2` creates two candidates and scores contrast, clipping and detail. Check the selected image under art/.
 - `--max-renders 2` allows a second generated take on rejection. The default is one. Draft and benchmark work is separate. Rejected takes stay in takes/. Automatic vision review uses an eligible local Ollama vision model as a required check if discovered. Otherwise the report records technical checks only. Use `--vision required` to stop when no reviewer is available, `--vision advisory` to record feedback or `--vision off` for no semantic model. The vision review samples shots before overlays. It cannot certify every frame.
 - Finishing uses the moon curve on all-night sequences and neutral otherwise. Override with `--look neutral`, `--look amber` or `--look jewel`. Optional `--scale 2` uses Lanczos. `--restore`, `--exposure` and `--bloom` use [cinema controls](CINEMA.md).
@@ -68,8 +68,8 @@ On Windows use `py -3.12` and omit `--bits 4` unless the installed backend suppo
 ### Picture and motion
 
 - Production fits the whole frame into 1920×1080 or 1080×1920 at 24 fps. Different aspect ratios have black borders. Compare `source_size` and `output_size` in hybrid.json. Upscaling cannot recover missing anatomy or guarantee native HD detail.
-- `--native auto` can try a larger inference size for short generations when memory allows. For example, a 16 GiB MLX device may try 640×384 with 3 GiB of additional headroom. A 4 GiB CUDA device retains its measured size. The benchmark stays unchanged. Use `--native pinned` if the larger render runs out of memory.
-- For optional tiled restoration, put a working realesrgan-ncnn-vulkan with its realesrgan-x4plus weights on PATH or set STUDIO_REALESRGAN to the executable. Automatic mode uses Lanczos when the executable is absent. Use `--upscaler lanczos` to bypass a broken installation or `--upscaler realesrgan` to require it.
+- `--native auto` reuses an eligible measured production size or estimates a conservative size when no calibration is available. Use `--native benchmark` to test larger sizes or `--native pinned` to keep the role pin. See Phase 6.3 below.
+- `--upscaler auto` prefers installed PyTorch restoration for the selected style, then an existing realesrgan-ncnn-vulkan installation on PATH or at STUDIO_REALESRGAN. If neither is available it exports a Lanczos copy flagged for review. Use `--upscaler neural` to require the style model, `--upscaler realesrgan` to require NCNN with its realesrgan-x4plus weights, or `--upscaler lanczos` to request a resize explicitly.
 - `--cadence auto` looks for regular two- or three-frame holds and attempts FFmpeg motion interpolation separately within each shot. Check hands, feet and occlusions for ghosting. Set `--cadence preserve` for deliberate holds or if interpolation introduces artifacts.
 - For a side view with a left or right tracking walk and an opening image, optionally pass `--walk-box '1=.18,.02,.54,.94'`. Use your actual full-body bounds as fractions of image width and height in left, top, right, bottom order. This experimental guide uses a simple leg rig at low strength. It needs at least 17 frames and a compatible conditioning backend. A separate guide takes precedence over automatic pose guidance. Omit manual bounds when using a separate guide.
 - Optional heel tracking needs MediaPipe in the active Python environment and a local Pose Landmarker task via `--pose-model PATH` or STUDIO_POSE_MODEL. A usable opening pose can also supply bounds. Stylized characters and occlusions can defeat detection. Check the feet manually when tracking is unverified.
@@ -81,3 +81,36 @@ Production defaults to `--audio auto`. Scene words can add local rain, wind, sho
 The production mix targets −21 dBFS RMS with peak headroom and a gain limit. It checks the final encoded audio for silence, quiet shots, peaks and timeline mismatch. Timing checks cannot prove that a footfall or a spoken word matches the picture.
 
 Read `hybrid.json` and watch `finish/review.html`. A static background during a requested lateral tracking walk can trigger a generated take retry within `--max-renders`. Imported clips are never regenerated. Exit code 2 requests review. If the final encode was flagged, the master remains available. Inspect the events before accepting it. A technical pass alone does not establish creative quality.
+
+## Phase 6.3 detail and restoration
+
+### Reuse an existing cut
+
+Run from the studio PyTorch environment with NumPy, Pillow, FFprobe and FFmpeg with libx264. Start with the original hybrid project so the enhancer can read the edit before the previous resize.
+
+```sh
+python3.12 video.py enhance output/anime62 --style anime --install --compare --out output/anime63
+```
+
+The source stays intact. Open `output/anime63/review.html`, compare the original edit on the left with the result on the right in `compare.mp4`, then inspect `master.mp4` at full size. The fitted picture can have borders. Check `fidelity.content_size` in `cinema.json` for the active dimensions.
+
+- A hybrid folder supplies `edit/master.mp4`, its timeline, and available storyboard references and style. Passing the edit folder alone skips the storyboard. Enhancement uses a neutral grade and preserves cadence. Finish-only overlays, interpolation, colour grading and mix normalization are skipped. The first audio stream is copied for AAC or encoded to AAC otherwise. Silent input stays silent.
+- A single upright, square-pixel 24 fps video is treated as one shot. Use `--reference opening.png` for a matching first frame. For example, run `python3.12 video.py enhance clip.mp4 --style general --install --compare --out output/restored`. Prefer the highest quality original source. No video generation model runs during enhancement.
+- The first `--install` fetches just the selected Real-ESRGAN weights, about 2.5 MB for anime and illustration or 4.9 MB for other styles. The release, license link, byte counts and SHA-256 digests are in [enhancement.lock.json](../generation/enhancement.lock.json). PyTorch is a prerequisite. To prepare offline runs, use `python3.12 video.py enhance --style anime --install` and repeat with `--style general`. Verified files are reused under `.cache/enhancement` or `STUDIO_ENHANCE_ROOT`. A corrupt file must be moved aside before reinstalling.
+- The default device order is CUDA, MPS, CPU. Override with `--enhance-device cpu`, `mps` or `cuda`. Inference processes overlapping tiles and reduces tile size on memory errors. The enhancement device is independent of the generation backend.
+
+### Generate and finish a new shot
+
+```sh
+python3.12 video.py hybrid --studio anime --file generation/examples/rain-walker.txt --image references/rain-walker.png --frames 49 --bits 4 --quality production --native benchmark --upscaler neural --install --compare --audio auto --max-renders 2 --wait 3600 --out output/walk63
+```
+
+On Windows use `py -3.12` and omit `--bits 4` unless a compatible 4-bit generation model is installed. Use `--native benchmark` for a short image-to-video trial at each eligible size, largest first, stopping at the first pass. For example, 16 GiB MLX can try 768×448 for up to 49 planned frames with at least 4 GiB of spare budget. A 4 GiB CUDA card keeps its role size. Plans containing imported clips skip enlargement. The trial checks model identity, dimensions, conditioning and motion. A short probe cannot guarantee a longer render will fit.
+
+The production calibration cache accounts for the runtime, model digest, precision, base size and planned maximum frame count. Reuse still depends on live headroom. The role pin stays intact. Production assembly encodes the decoded YUV420 frames at x264 CRF 0, so reserve space for a larger intermediate. Final delivery uses CRF 14.
+
+### Inspect the result
+
+Restoration preserves some source texture and smooths changes in inferred detail only where adjacent frames agree. History resets at shot boundaries. A matching reference supplies limited fine texture in aligned areas. For local contour enhancement, pass a MediaPipe task with `--pose-model PATH` or repeat `--detail-box '1=.31,.04,.42,.18'` using the actual face or hand bounds on the first frame of the numbered shot. These controls sharpen visible edges. They cannot repair a malformed limb or restore hidden features.
+
+Large colour shifts, clipping or excessive edge changes can reduce enhancement strength or revert a frame to Lanczos. Review `fidelity.shots` and `events` in `cinema.json` under the output folder (under `finish/` for hybrid). The edge measurements compare the encoded picture against a Lanczos resize at the same scale. They can also respond to noise, grading and titles. Inspect rain, outlines, moving hands, feet and frame-to-frame shimmer by eye. Exit code 2 preserves a flagged master for review. A technical pass leaves creative approval pending.
