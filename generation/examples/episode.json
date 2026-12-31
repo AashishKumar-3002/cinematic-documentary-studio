@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "series": "the-crossing",
+  "episode": "first-light",
+  "context": "A working harbour at dawn. Cool grey sky, wet timber, amber cabin lights.",
+  "entities": {
+    "mira": {
+      "kind": "character",
+      "description": "An adult ferry engineer in a mustard raincoat with short dark hair"
+    },
+    "pier": {
+      "kind": "location",
+      "description": "A timber pier with blue railings and a white tide gauge"
+    },
+    "lamp": {
+      "kind": "prop",
+      "description": "A square brass signal lantern",
+      "state": {"light": "unlit"}
+    }
+  },
+  "chapters": [
+    {
+      "title": "The signal",
+      "scenes": [
+        {
+          "id": "watch",
+          "title": "At the rail",
+          "text": "Mira raises the lantern to the blue rail as the wind lifts her hood.",
+          "audio": "auto"
+        },
+        {
+          "id": "signal",
+          "title": "First flash",
+          "continue": true,
+          "text": "Mira turns the brass dial and warm light spreads across the wet rail in the wind.",
+          "changes": {"lamp": {"light": "glowing amber"}},
+          "audio": "auto"
+        }
+      ]
+    },
+    {
+      "title": "The crossing",
+      "scenes": [
+        {
+          "id": "arrival",
+          "title": "Return tide",
+          "present": ["pier"],
+          "text": "A small ferry glides past the white tide gauge as waves curl around the pier.",
+          "dissolve": 6,
+          "audio": "auto"
+        }
+      ]
+    }
+  ]
+}
