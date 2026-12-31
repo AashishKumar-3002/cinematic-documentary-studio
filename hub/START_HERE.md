@@ -1,5 +1,7 @@
 # Start here
 
+For new backend-managed projects, see [Agent API](AGENT_API.md) and [Backend architecture](../docs/BACKEND.md). These use a shared operation boundary, immutable take graph and task-scoped skill retrieval. The existing authoring workflows below remain available for legacy projects.
+
 This is a content-production workspace and skill hub. Its purpose is to turn an idea into a researched, written, narrated, animated and reviewed release package, while keeping the work resumable across agent sessions.
 
 | Your starting point | Next step |

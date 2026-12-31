@@ -5,6 +5,8 @@ description: Route studio requests to the best-fit lead and supporting skills, t
 
 # Content studio
 
+For a project managed by the Rushes backend, start with [Agent API](../../../hub/AGENT_API.md) or call the MCP `discover` and `task_context` tools. Use `skill_search`, `skill_page` and `guide_page` for task-relevant source instructions; do not load whole packs by default. Submit render proposals via the shared backend and inspect their job status, takes and review records. Preserve user selection and approval boundaries. If a needed capability is not connected, disclose the gap and use the existing workflow only with the user's agreement. The following existing guidance applies to legacy content projects and remains canonical.
+
 Locate the studio root containing `hub/catalog.json` and `studio.py`. Read `hub/START_HERE.md` and `AGENTS.md`. When invoked through an installed bridge, use its recorded studio root. Read the selected workflow guide and project profile once the request calls for production.
 
 ## Understand intent first
