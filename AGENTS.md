@@ -1,5 +1,7 @@
 # Studio guidance
 
+- Backend-managed projects: start with the [agent API entry point](hub/AGENT_API.md), or the Rushes MCP `discover` tool. Use task context and selected skill/guide pages instead of scanning the repository. Use the backend operation boundary for takes, jobs, feedback and selections. Legacy projects continue to use the existing project.json and CLI workflow until explicitly migrated.
+
 - Start content projects with `.agents/skills/content-studio/SKILL.md` and `hub/START_HERE.md`; `hub/catalog.json` maps workflows, stage handoffs and optional skill packs. Keep project state and review records in `project.json`.
 - Route every studio request, including narrow edits and review requests, through the skill selection procedure in `.agents/skills/content-studio/SKILL.md`. Infer the deliverable, choose and read the lead skill, identify any supporting skills or tools needed to meet the quality bar, and execute the work. Users can ask in plain language.
 
