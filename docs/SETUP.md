@@ -97,4 +97,4 @@ On macOS/Linux, use the shell environment above before running the shared Python
 | New scene edits but old output reused | Checkpoints currently validate frame count, not source changes. Move the old `out/checkpoints1080` folder aside before rendering changed scene/timing inputs. |
 | YouTube connection unavailable | Local production still works. Publishing setup is separate; see [publishing](PUBLISHING.md). |
 
-`requirements-lock.txt` and `requirements-research-lock.txt` record the original larger workstation environments for reference. The bootstrap uses the smaller direct-dependency files; a fresh machine has not yet been used for a complete independent film reproduction.
+`requirements/core.lock.txt` and `requirements/research.lock.txt` record the original larger workstation environments for reference. The bootstrap uses the smaller direct-dependency files; a fresh machine has not yet been used for a complete independent film reproduction.

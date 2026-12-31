@@ -60,4 +60,4 @@ By default a model never participates in routing. Set STUDIO_VISION_RETRY=1 to c
 
 ## Verification
 
-Run `python -m unittest discover -s tools/tests -v`. The tests cover eligibility, platform probes, engine arguments, fallback after a freeze, review gates, measured routing and the local vision protocol with fixture responses. Verify each optional runtime with your own proof before relying on it.
+Run `python -m unittest discover -s tests -t . -v`. The tests cover eligibility, platform probes, engine arguments, fallback after a freeze, review gates, measured routing and the local vision protocol with fixture responses. Verify each optional runtime with your own proof before relying on it.

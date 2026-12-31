@@ -15,7 +15,7 @@ Before submitting:
 ```powershell
 . ./tools/env.ps1
 python tools/check_repository.py
-python -m unittest discover -s tools/tests -v
+python -m unittest discover -s tests -t . -v
 ```
 
 For scene changes, also inspect representative frames and transitions. Automated imports and syntax checks cannot judge narration, scientific correctness, visual timing or emotional delivery. Avoid presenting predicted growth as measured audience performance.

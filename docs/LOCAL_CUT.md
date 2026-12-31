@@ -70,7 +70,7 @@ The director gates check hashes of source media, plan, direction, takes, reviews
 
 ## Test without production assets
 
-Run `python -m unittest tools.tests.test_director -v`. With FFmpeg, FFprobe and Pillow installed, the tests create temporary source images, render all four routes and assemble fractional-rate and audio examples. They use fixture decisions in temporary projects only.
+Run `python -m unittest tests.production.test_director -v`. With FFmpeg, FFprobe and Pillow installed, the tests create temporary source images, render all four routes and assemble fractional-rate and audio examples. They use fixture decisions in temporary projects only.
 
 ## Compare and correct prepared takes
 

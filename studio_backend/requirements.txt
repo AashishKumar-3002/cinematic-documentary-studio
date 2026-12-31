@@ -1,5 +1,2 @@
-# Independent from the neural runtime environment; Python 3.11 or 3.12.
-pydantic>=2.11,<3
-fastapi>=0.115,<1
-uvicorn>=0.34,<1
-mcp>=1.12,<2
+# Compatibility with B1 setup commands.
+-r ../requirements/backend.txt

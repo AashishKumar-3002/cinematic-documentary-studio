@@ -1,5 +1,7 @@
 # Studio guidance
 
+- Development: prioritize the backend; no frontend work until explicitly requested. Keep first-party tests in domain folders under `tests/`, dependency manifests in `requirements/`, private LTX runtime in `tools/runtime/`, and use the stable public launchers. See [repository layout](docs/REPOSITORY.md). Run the backend tests and consolidated offline suite before moving runtime modules.
+
 - Backend-managed projects: start with the [agent API entry point](hub/AGENT_API.md), or the Rushes MCP `discover` tool. Use task context and selected skill/guide pages instead of scanning the repository. Use the backend operation boundary for takes, jobs, feedback and selections. Legacy projects continue to use the existing project.json and CLI workflow until explicitly migrated.
 
 - Start content projects with `.agents/skills/content-studio/SKILL.md` and `hub/START_HERE.md`; `hub/catalog.json` maps workflows, stage handoffs and optional skill packs. Keep project state and review records in `project.json`.

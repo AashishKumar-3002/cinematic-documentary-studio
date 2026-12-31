@@ -7,7 +7,7 @@ def main():
         from tools.neural_voice import main as voices
         return voices(sys.argv[2:])
     if sys.argv[1:2] in (["hybrid"],["enhance"],["produce"],["longform"]):
-        from ltx_ready import ENV, PYTHON, isolated_env
+        from tools.runtime.ltx_ready import ENV, PYTHON, isolated_env
         from pathlib import Path
         if PYTHON.is_file() and Path(sys.prefix).resolve() != ENV.resolve():
             import subprocess
@@ -26,7 +26,7 @@ def main():
     if sys.argv[1:2] in (["assemble"], ["direct"], ["lipsync"], ["cinema"]):
         from importlib.util import find_spec
         if not all(find_spec(name) for name in ("numpy", "PIL")):
-            from ltx_ready import PYTHON, isolated_env
+            from tools.runtime.ltx_ready import PYTHON, isolated_env
             import subprocess
             if PYTHON.exists() and str(PYTHON) != sys.executable:
                 return subprocess.call([str(PYTHON), "-Es", __file__, *sys.argv[1:]], env=isolated_env())
@@ -42,7 +42,7 @@ def main():
             return direct(sys.argv[2:])
         from tools.video_assembly import main as assemble
         return assemble(sys.argv[2:])
-    from ltx_ready import main as run
+    from tools.runtime.ltx_ready import main as run
     return run()
 
 

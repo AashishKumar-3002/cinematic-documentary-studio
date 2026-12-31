@@ -42,7 +42,7 @@ def video_python(root):
 
 
 def video_ready(root):
-    available = video_python(root) is not None and (root / "ltx_ready.py").is_file()
+    available = video_python(root) is not None and (root / "tools/runtime/ltx_ready.py").is_file()
     return available, ("Local video environment found; role pin and memory checked at execution"
                        if available else "Set up and benchmark the local video runtime with video.py auto")
 

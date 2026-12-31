@@ -7,7 +7,7 @@ Rushes is the local creative workspace in this repository. Bring a chapter, scri
 New backend-managed projects use a persistent take graph, typed operations, a local job worker and task-scoped skill discovery. The existing workflows and editor below remain available during migration. See [backend setup](docs/BACKEND.md) and the [agent entry point](hub/AGENT_API.md).
 
 ```sh
-python -m pip install -r studio_backend/requirements.txt
+python -m pip install -r requirements/backend.txt
 python -m studio_backend discover
 python -m studio_backend.demo
 ```
@@ -149,10 +149,15 @@ Dependencies, models, credentials, downloads, transcripts and generated media re
 
 ## Validation and contribution
 
+Use the [backend-only workflow](docs/BACKEND.md) without starting the frontend.
+See [repository layout](docs/REPOSITORY.md) and [test commands](tests/README.md).
+The complete offline suite needs `python -m pip install -r requirements/test.txt`.
+
+
 ```sh
 python studio.py doctor
 python tools/check_repository.py
-python -m unittest discover -s tools/tests -v
+python -m unittest discover -s tests -t . -v
 ```
 
 These checks cover source integrity, hub contracts and installer/project behaviour. They do not judge storytelling quality or prove live host/account access. See [CONTRIBUTING.md](CONTRIBUTING.md). [YouTube integration](docs/PUBLISHING.md) performs external actions only when explicitly invoked and authorized.

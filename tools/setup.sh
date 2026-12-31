@@ -62,7 +62,7 @@ done
 "$venv_python" tools/download_runtime.py --models --ffmpeg
 "$venv_python" -c 'import skia,numpy,PIL,scipy,kokoro_onnx,faster_whisper,soundfile'
 if [ "$with_research" -eq 1 ]; then
-    "$venv_python" -m pip install -r requirements-research.txt
+    "$venv_python" -m pip install -r requirements/research.txt
     "$venv_python" -m playwright install chromium
 fi
 if [ "$with_html" -eq 1 ]; then

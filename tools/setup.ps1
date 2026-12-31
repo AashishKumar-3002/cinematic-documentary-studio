@@ -34,7 +34,7 @@ try {
     & $setupPython tools/download_runtime.py --models --ffmpeg
     if ($LASTEXITCODE -ne 0) { throw 'Runtime download or verification failed.' }
     if ($WithResearch) {
-        & $setupPython -m pip install -r requirements-research.txt
+        & $setupPython -m pip install -r requirements/research.txt
         if ($LASTEXITCODE -ne 0) { throw 'Optional research dependencies failed.' }
         & $setupPython -m playwright install chromium
         if ($LASTEXITCODE -ne 0) { throw 'Optional browser download failed.' }

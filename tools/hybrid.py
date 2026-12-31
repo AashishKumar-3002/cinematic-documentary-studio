@@ -125,7 +125,7 @@ def record_takes(root,rows):
 
 
 def produce(args,root,board,plan,report,*,stage_only=False):
-    import ltx_ready
+    from tools.runtime import ltx_ready
     inventory = shot_engines.registry(story_plan.ROOT)
     size = len(plan["shots"])
     args.beats = board["shots"]
