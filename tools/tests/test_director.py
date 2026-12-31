@@ -286,3 +286,18 @@ class DirectorTests(unittest.TestCase):
             self.assertEqual(client.call_args.args, ("127.0.0.1", 11434))
             with self.assertRaisesRegex(ValueError, "Review H02"):
                 self.produce("batch")
+
+    def test_puppet_review_stales_when_cast_changes(self):
+        self.setup_local()
+        self.media()
+        self.plan["delivery"]["size"] = [360,640]
+        self.plan["shots"][1]["take"] = {"route":"puppet","need":"performance",
+                                         "src":"walk.json","cast":"cast.json"}
+        engine.save_manifest(self.folder/"walk.json",{"actors":{"A":{"origin":[420,436],"motion":"walk"}}})
+        engine.save_manifest(self.folder/"cast.json",{"A":{"shell":"#ff8060"}})
+        self.export()
+        self.produce("render","H02")
+        self.produce("review","H02","Walk cycle inspected.")
+        engine.save_manifest(self.folder/"cast.json",{"A":{"shell":"#00ff00"}})
+        with self.assertRaisesRegex(ValueError,"Stale take"):
+            self.produce("batch")

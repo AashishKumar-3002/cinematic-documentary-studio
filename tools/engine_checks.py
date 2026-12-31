@@ -25,6 +25,10 @@ def prepare(name, folder, tools):
             take.update(layers=[{"src": "blue.png", "keys": [[0, 32, 90, 0], [11, 288, 90, 90]]}])
         else:
             take.update(frames=["blue.png", "red.png"] * 6)
+    elif name in ("puppet","rig3d"):
+        (folder / "cast.json").write_text('{"test":{"shell":"#ffc040"}}')
+        (folder / "wave.json").write_text('{"actors":{"test":{"origin":[410,436],"motion":"walk"}}}')
+        take.update(src="wave.json",cast="cast.json",need="performance")
     elif name == "clip":
         local_cut.run("ffmpeg", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24",
                       "-frames:v", "12", "-c:v", "libx264", folder / "test.mp4")

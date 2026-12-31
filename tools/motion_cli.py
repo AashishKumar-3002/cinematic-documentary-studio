@@ -1,0 +1,208 @@
+"""Local motion experiments. These commands never record final-cut approval."""
+
+import json
+import math
+import os
+import shutil
+import tempfile
+from fractions import Fraction
+from pathlib import Path
+
+from tools import character_motion, local_cut, shot_engines
+from tools.director import check, rate
+
+DEMO = Path(__file__).resolve().parent / "character-demo"
+
+
+def register(subs):
+    parser = subs.add_parser("motion", help="Render character proofs or prepare motion inputs")
+    actions = parser.add_subparsers(dest="task", required=True)
+    for task in ("preview", "bake", "check"):
+        command = actions.add_parser(task)
+        command.add_argument("--scene", type=Path, default=DEMO / "pass.json")
+        command.add_argument("--cast", type=Path, default=DEMO / "cast.json")
+        command.add_argument("--count", type=int, default=144)
+        command.add_argument("--fps", default="24")
+        if task != "check":
+            command.add_argument("--output", type=Path, required=True)
+    tween = actions.add_parser("inbetween", help="Generate one midpoint from two local drawings via RIFE")
+    tween.add_argument("first", type=Path)
+    tween.add_argument("last", type=Path)
+    tween.add_argument("--output", type=Path, required=True)
+    for task in ("capture", "interpolate", "animate"):
+        command = actions.add_parser(task)
+        command.add_argument("source", type=Path)
+        command.add_argument("--output", type=Path, required=True)
+        if task == "capture":
+            command.add_argument("--shoulder", required=True, nargs=2, type=float)
+            command.add_argument("--scale", type=float, default=1)
+            command.add_argument("--face", type=int, choices=[-1, 1], default=1)
+            command.add_argument("--fps", default="24")
+        elif task == "interpolate":
+            command.add_argument("--fps", default="48")
+        else:
+            command.add_argument("--model", type=Path, required=True)
+            command.add_argument("--seed", type=int, default=1)
+
+
+def capture(args, temp):
+    """Retarget one bright green marker relative to a fixed shoulder in source pixels."""
+    from PIL import Image
+
+    check(math.isfinite(args.scale) and args.scale > 0, "Scale must be positive.")
+    local_cut.run(
+        "ffmpeg",
+        "-protocol_whitelist",
+        "file",
+        "-i",
+        args.source,
+        "-vf",
+        f"fps={rate(args.fps)}",
+        "-start_number",
+        "0",
+        temp / "%08d.png",
+    )
+    keys = []
+    for i, path in enumerate(sorted(temp.glob("*.png"))):
+        with Image.open(path) as im:
+            small = im.convert("RGB")
+            small.thumbnail((480, 480))
+            sx, sy = im.width / small.width, im.height / small.height
+            rgb = small.tobytes()
+            x = y = count = 0
+            for k in range(0, len(rgb), 3):
+                if rgb[k + 1] > 150 and rgb[k + 1] > max(rgb[k], rgb[k + 2]) + 65:
+                    x += (k // 3) % small.width + 0.5
+                    y += (k // 3) // small.width + 0.5
+                    count += 1
+            check(count >= 3, f"Marker lost at frame {i}.")
+            dx = args.face * (x * sx / count - args.shoulder[0]) / args.scale
+            dy = (y * sy / count - args.shoulder[1]) / args.scale
+            check(
+                3 <= math.hypot(dx, dy) <= 163, f"Outside arm reach at frame {i}. Check shoulder and scale."
+            )
+            keys.append([i, round(dx, 3), round(dy, 3)])
+    check(keys, "No frames decoded.")
+    return {"hand": keys}
+
+
+def animate(args, temp, target):
+    """Optional image-to-video inference from local safetensors only."""
+    check(args.model.is_dir(), "Supply a local Stable Video Diffusion model directory.")
+    os.environ.update(HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", TRANSFORMERS_OFFLINE="1")
+    try:
+        import torch
+        from diffusers import StableVideoDiffusionPipeline
+        from PIL import Image, ImageOps
+    except ImportError as exc:
+        raise ValueError(
+            "Optional inference requires torch, diffusers, transformers, accelerate and Pillow."
+        ) from exc
+    device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    pipe = StableVideoDiffusionPipeline.from_pretrained(
+        str(args.model.resolve()),
+        local_files_only=True,
+        use_safetensors=True,
+        torch_dtype=torch.float16 if device == "cuda" else torch.float32,
+    )
+    if device == "cuda":
+        pipe.enable_model_cpu_offload()
+    else:
+        pipe.to(device)
+    pipe.unet.enable_forward_chunking()
+    with Image.open(args.source) as src:
+        image = ImageOps.fit(src.convert("RGB"), (1024, 576))
+    frames = pipe(
+        image,
+        num_frames=14,
+        fps=7,
+        decode_chunk_size=1,
+        generator=torch.Generator(device="cpu").manual_seed(args.seed),
+    ).frames[0]
+    for i, frame in enumerate(frames):
+        frame.save(temp / f"{i:08}.png")
+    local_cut.run(
+        "ffmpeg", "-framerate", "7", "-i", temp / "%08d.png", "-pix_fmt", "yuv420p", "-c:v", "libx264", target
+    )
+    local_cut.verify(target, Fraction(7), 14, True)
+
+
+def execute(root, args):
+    if args.task in ("check", "preview", "bake"):
+        folder = args.scene.resolve().parent
+        check(args.cast.resolve().is_relative_to(folder), "Keep cast and scene in the same project folder.")
+        take = dict(
+            route="puppet",
+            need="performance",
+            src=args.scene.name,
+            cast=args.cast.resolve().relative_to(folder).as_posix(),
+        )
+        fps = rate(args.fps)
+        check(args.count > 0, "Choose a positive frame count.")
+        if args.task == "check":
+            frames, cast = character_motion.load_take(folder, take, args.count, fps)
+            return dict(frames=len(frames), actors=list(frames[0]["actors"]), props=list(frames[0]["props"]))
+    output = args.output.resolve()
+    ext = {"capture": ".json", "bake": ".blend", "inbetween": ".png"}.get(args.task, ".mp4")
+    check(output.suffix.lower() == ext and not output.exists(), f"Choose a fresh {ext} output.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        temp = Path(tmp)
+        target = temp / ("result" + ext)
+        if args.task == "inbetween":
+            from PIL import Image
+
+            binary = shutil.which("rife-ncnn-vulkan")
+            check(binary, "Install rife-ncnn-vulkan with its local weights on PATH.")
+            with Image.open(args.first) as left, Image.open(args.last) as right:
+                size = left.size
+                check(size == right.size, "Use matching drawing sizes.")
+            shot_engines.invoke(
+                [binary, "-0", args.first.resolve(), "-1", args.last.resolve(), "-o", target],
+                Path(binary).resolve().parent,
+            )
+            with Image.open(target) as frame:
+                frame.load()
+                check(frame.size == size, "Unexpected RIFE output size.")
+        elif args.task == "capture":
+            target.write_text(json.dumps(capture(args, temp), indent=2), encoding="utf8")
+        elif args.task == "animate":
+            animate(args, temp, target)
+        elif args.task == "interpolate":
+            fps = rate(args.fps)
+            local_cut.run(
+                "ffmpeg",
+                "-protocol_whitelist",
+                "file",
+                "-i",
+                args.source,
+                "-vf",
+                f"tpad=stop_mode=clone:stop=2,minterpolate=fps={fps}:mi_mode=mci",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                target,
+            )
+            duration = lambda path: float(
+                local_cut.run(
+                    "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path
+                )
+            )
+            check(
+                abs(duration(target) - duration(args.source)) <= max(0.1, 2 / float(fps)),
+                "Duration changed during interpolation.",
+            )
+        elif args.task == "preview":
+            target, _ = local_cut.render(
+                folder, {"in": 0, "out": args.count, "take": take}, {"size": [1280, 720]}, fps, temp
+            )
+        else:
+            blender = shot_engines.registry(root)["tools"]["blender"]
+            check(blender, "Blender unavailable.")
+            target = character_motion.bake(folder, take, args.count, fps, [1280, 720], blender, temp)
+        check(not output.exists(), "Destination changed during render.")
+        target.rename(output)
+    return {"output": str(output)}

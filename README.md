@@ -2,6 +2,10 @@
 
 Rushes is the local creative workspace in this repository. Bring a chapter, script or idea, choose a studio, and prepare a production brief for your coding agent. Review the resulting cuts and keep timecoded feedback with the project. The browser also includes an image-sequence editor that exports silent WebM video.
 
+## Animate a character
+
+Run `python studio.py motion preview --output output/lantern.mp4` for a six-second, two-character handoff. See [character motion](docs/CHARACTERS.md) for custom 2D skins, Blender rigs, voice input, contact checks and optional motion tools.
+
 ## Produce a video locally
 
 Run `python studio.py doctor --deep` to [discover and verify local engines](docs/RUNTIMES.md).
