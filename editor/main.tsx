@@ -170,6 +170,7 @@ function Wave({ s }: { s: Scene }) {
   );
 }
 function App() {
+  const [guided, setGuided] = useState(true);
   const [direction, setDirection] = useState(""),
     [studio, setStudio] = useState("cinema");
   const [p, set] = useState<Project>(fresh),
@@ -1137,6 +1138,17 @@ function App() {
                     ),
                   )}
                 </select>
+                {modal === "Generate take" && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      style={{ width: 16 }}
+                      checked={guided}
+                      onChange={(e) => setGuided(e.target.checked)}
+                    />
+                    Use trimmed opening frame as reference
+                  </label>
+                )}
                 <label>Shot description</label>
                 <textarea
                   autoFocus
@@ -1144,7 +1156,8 @@ function App() {
                   onChange={(e) => setDirection(e.target.value)}
                 />
                 <p>
-                  Generate from text using your local models, up to two renders.{" "}
+                  Generate from text using your local models, up to two renders
+                  per shot.{" "}
                   {modal === "Generate take"
                     ? "Replaces this clip and resets trims and notes. Undo restores the original."
                     : "Adds a clip to the end of the timeline."}
@@ -1160,6 +1173,10 @@ function App() {
                           ? "Scene " + num(scenes.length + 1)
                           : s.title,
                         prompt: direction,
+                        reference:
+                          !add && guided
+                            ? { id: s.media, frame: s.start }
+                            : null,
                         studio,
                       });
                       x.prompt = direction;

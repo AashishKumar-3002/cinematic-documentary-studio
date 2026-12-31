@@ -333,6 +333,29 @@ class Room:
                     raise ValueError("Unknown production style")
                 if not prompt:
                     raise ValueError("Enter a scene direction")
+                extra = []
+                ref = body.get("reference")
+                if ref:
+                    if (
+                        not re.fullmatch("[a-f0-9]{32}", ref["id"])
+                        or type(ref["frame"]) != int
+                        or ref["frame"] < 0
+                    ):
+                        raise ValueError("Invalid reference frame")
+                    source = inside(folder, ref["id"] + ".mp4")
+                    frame = folder / (uid() + ".png")
+                    ff(
+                        "-ss",
+                        str(ref["frame"] / 24),
+                        "-i",
+                        source,
+                        "-frames:v",
+                        "1",
+                        frame,
+                    )
+                    if not frame.exists():
+                        raise ValueError("Cannot decode the opening frame")
+                    extra = ["--image", frame]
                 dest = folder / uid()
                 run(
                     sys.executable,
@@ -342,6 +365,7 @@ class Room:
                     body["studio"],
                     "--prompt",
                     prompt,
+                    *extra,
                     "--max-renders",
                     "2",
                     "--out",
