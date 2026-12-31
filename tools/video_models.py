@@ -155,7 +155,7 @@ def render_mlx(directory, take, folder, work, size, count, fps):
 def render_wan(directory, take, work, size, count, fps):
     from tools import ltx_resources, local_cut
     if any(k in take for k in ("first","last","guide")) or take.get("int8") or count % 4 != 1:
-        raise ValueError("Wan 2.1 T2V requires text only, 4k+1 frames, no dynamic INT8")
+        raise ValueError("Wan T2V requires text only, 4k+1 frames, no dynamic INT8")
     os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
     import torch
     from diffusers import WanPipeline

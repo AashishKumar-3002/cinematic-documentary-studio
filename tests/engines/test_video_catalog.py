@@ -81,6 +81,91 @@ class Catalogue(unittest.TestCase):
             model.siblings.append(NS(rfilename="pipeline.py",size=2))
             self.assertEqual(catalog.sync(self.data,api)[0]["new_candidates"],[])
 
+    def test_live_index_activates_wan_and_preserves_revisions(self):
+        from tools import video_models
+        from studio_backend.service import Studio
+        repo = "publisher/new-video"
+        manifest = dict(video_models.WAN, _class_name="WanPipeline", expand_timesteps=True,
+                        transformer_2=[None,None])
+        index = self.root / "manifest.json"
+        index.write_text(json.dumps(manifest))
+        files = [NS(rfilename=n,size=1024) for n in ("model_index.json", "README.md",
+                 "scheduler/scheduler_config.json","tokenizer/tokenizer_config.json")]
+        for d, gib in (("text_encoder",11),("transformer",20),("vae",3)):
+            files.extend([NS(rfilename=d+"/config.json",size=1024),
+                          NS(rfilename=d+"/model.safetensors",size=gib<<30)])
+        model = NS(id=repo, library_name="diffusers", sha="a"*40, downloads=55,
+                   tags=["license:apache-2.0","text-to-video","image-to-video"],
+                   pipeline_tag="text-to-video", siblings=files, gated=False)
+        unknown = NS(id="other/new-architecture", library_name="other", sha="b"*40, downloads=100,
+                     tags=["license:apache-2.0","image-to-video"],pipeline_tag="image-to-video")
+        query_log = []
+        def listing(**kw):
+            query_log.append(kw)
+            return [model, unknown] if kw.get("pipeline_tag") in ("text-to-video","image-to-video") else []
+        def info(name, **kw):
+            if name == repo:
+                return model
+            raise OSError("offline")
+        hub = NS(list_models=listing, model_info=info)
+        env = dict(STUDIO_LTX_ROOT=str(self.root))
+        with patch.dict(os.environ,env), patch.dict(sys.modules,huggingface_hub=NS(hf_hub_download=lambda **kw:index)):
+            offline = catalog.load()
+            report,draft = catalog.sync(offline,hub,searches=["new"],repos=[repo])
+            self.assertTrue(any(q.get("sort") == "last_modified" for q in query_log))
+            self.assertTrue(any(q.get("search") == "new" for q in query_log))
+            candidate = draft["models"][-1]
+            self.assertEqual(candidate["repo"], repo)
+            self.assertEqual(candidate["tasks"], ["text-to-video"])
+            self.assertEqual(candidate["preview_size"], [832,480])
+            row = next(r for r in report["index"] if r["repo"] == repo)
+            self.assertEqual(row["tasks"], ["image-to-video","text-to-video"])
+            self.assertEqual(row["supported_tasks"], ["text-to-video"])
+            self.assertEqual(next(r for r in report["index"] if r["repo"]==unknown.id)["status"],"index-only")
+            self.assertFalse(catalog.entry(candidate["id"]))
+            # Exercise the public CLI; a refresh must activate candidates without
+            # downloading, installing, or touching a pin.
+            import io
+            from contextlib import redirect_stdout
+            import psutil
+            gpu = dict(WIN,ram_mib=65536,vram_mib=24576)
+            with patch.dict(sys.modules,huggingface_hub=NS(HfApi=lambda **kw:hub,
+                              hf_hub_download=lambda **kw:index)), \
+                 patch.object(ready,"ROOT",self.root), patch.object(ready,"BASE",self.root), \
+                 patch.object(ready,"bootstrap",return_value=None), patch.object(os,"chdir"), \
+                 patch.object(ltx_pin,"runtime",return_value=gpu), \
+                 patch.object(psutil,"virtual_memory",return_value=NS(total=65536<<20)), \
+                 patch.object(sys,"argv",["video.py","catalog","--online","--repo",repo]), \
+                 redirect_stdout(io.StringIO()):
+                self.assertEqual(ready.main(),0)
+            self.assertTrue(catalog.index_path().is_file())
+            self.assertEqual(catalog.entry(candidate["id"]),candidate)
+            gpu = dict(WIN,ram_mib=65536,vram_mib=24576)
+            self.assertIn(candidate["id"],[r["model"] for r in catalog.rank(catalog.load(),gpu,"cinematic")])
+            self.assertNotIn(candidate["id"],[r["model"] for r in catalog.rank(catalog.load(),WIN,"cinematic")])
+            self.assertNotIn(candidate["id"],[r["model"] for r in catalog.rank(catalog.load(),gpu,"image-to-video")])
+            self.assertFalse((self.root/candidate["id"]).exists())
+            backend = Studio(self.root/"state").model_catalog("cinematic")
+            self.assertIn(candidate["id"],[m["id"] for m in backend["models"]])
+            self.assertEqual(backend["index"]["candidates"],1)
+            model.sha = "c"*40
+            report,draft = catalog.sync(catalog.load(),hub,repos=[repo])
+            catalog.persist(catalog.load(),report,draft)
+            self.assertEqual(catalog.entry(candidate["id"]), candidate)
+            self.assertEqual(len(catalog.snapshot()["models"]), 2)
+            previous = catalog.index_path().read_bytes()
+            unavailable = NS(list_models=lambda **kw: (_ for _ in ()).throw(OSError()),
+                             model_info=lambda *a,**kw: (_ for _ in ()).throw(OSError()))
+            with self.assertRaisesRegex(ValueError,"offline catalogue"):
+                catalog.sync(catalog.load(),unavailable)
+            self.assertEqual(catalog.index_path().read_bytes(),previous)
+            manifest["transformer_2"] = video_models.WAN["transformer"]
+            index.write_text(json.dumps(manifest))
+            model.sha = "d"*40
+            report,draft = catalog.sync(catalog.load(),hub,repos=[repo])
+            self.assertEqual(report["new_candidates"],[])
+            self.assertEqual(next(r for r in report["index"] if r["repo"]==repo)["status"],"index-only")
+
     def test_download_revision_and_no_code(self):
         model = self.data["models"][2]
         for name in ("pipeline.py","text_encoder/model.safetensors","vae/../../bad","config.pkl","model.bin"):

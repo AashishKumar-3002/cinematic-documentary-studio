@@ -101,7 +101,7 @@ def probe(model, action="check", small=True):
             from tools.ltx_resources import capacity, readiness
             host, gpu = recipe["devices"][device]
             fit = capacity(mem, host, gpu or None)
-            result = dict(profile="estimate", preview_size=[320,192], **readiness(device, mem, fit, host))
+            result = dict(profile="estimate", preview_size=recipe.get("preview_size", [320,192]), **readiness(device, mem, fit, host))
             backend = recipe["adapter"]
         else:
             raise ValueError("No installed or compatible recipe for " + model)
@@ -540,7 +540,7 @@ def main():
         return run(sys.argv[1:], BASE, ROOT)
     parser = argparse.ArgumentParser(description=__doc__,
         epilog="See also video.py sequence --help, keyframe, character, review, models and cleanup")
-    data = catalog.load()
+    data = catalog.load(root=ROOT)
     parser.add_argument("action", choices=["setup", "check", "install", "benchmark", "generate", "auto", "catalog"])
     parser.add_argument("--role", choices=list(data["roles"]), default=catalog.DEFAULT_ROLE)
     parser.add_argument("--bits", type=int, choices=(4, 8, 16), default=0, help="Require this transformer weight format")
@@ -555,7 +555,9 @@ def main():
     reference = parser.add_mutually_exclusive_group()
     reference.add_argument("--image", type=Path, help="First frame for image-to-video")
     reference.add_argument("--character", help="ID registered with video.py character add")
-    parser.add_argument("--online", action="store_true", help="Query public Hub metadata and write a proposed lock in the report")
+    parser.add_argument("--online", action="store_true", help="Refresh the public Hub index, save validated candidates locally (no weights)")
+    parser.add_argument("--search", action="append", default=[], help="Additional Hub model search; repeat with catalog --online")
+    parser.add_argument("--repo", action="append", default=[], help="Inspect an exact publisher/model; repeat with catalog --online")
     parser.add_argument("--package", choices=("distilled", "full"),
                         help="Native MLX installation only. Defaults to distilled. Full adds optional weights.")
     parser.add_argument("--dry-run", action="store_true",
@@ -585,6 +587,8 @@ def main():
         parser.error("--model requires benchmark, check, install or auto")
     if (args.dry_run or args.package) and args.action != "install":
         parser.error("--dry-run and --package are install options")
+    if (args.search or args.repo) and not args.online:
+        parser.error("--search and --repo require catalog --online")
     if args.online and args.action != "catalog":
         parser.error("--online requires catalog")
     if args.engine and args.action != "setup":
@@ -673,9 +677,21 @@ def main():
             report["by_role"] = {r: catalog.rank(data, hardware, r, args.bits) for r in data["roles"]}
             if args.online:
                 from huggingface_hub import HfApi
-                report["hub"], draft = catalog.sync(data, HfApi())
-                report["proposed_by_role"] = {r: catalog.rank(draft, hardware, r, args.bits) for r in data["roles"]}
+                report["hub"], draft = catalog.sync(data, HfApi(token=False), searches=args.search, repos=args.repo)
                 (folder / "models.proposed.json").write_text(json.dumps(draft, indent=2), encoding="utf8")
+                if os.getenv("STUDIO_VIDEO_CATALOG"):
+                    report["activation"] = "Explicit catalog override; proposal only"
+                else:
+                    report["index_path"] = str(catalog.persist(data, report["hub"], draft, ROOT))
+                    data = catalog.load(root=ROOT)
+                    report["activation"] = "Candidate index saved; no weights downloaded or pins changed"
+                report["recommendations"] = catalog.rank(data, hardware, args.role, args.bits)
+                report["by_role"] = {r:catalog.rank(data, hardware, r, args.bits) for r in data["roles"]}
+                report["proposed_by_role"] = {r:catalog.rank(draft, hardware, r, args.bits) for r in data["roles"]}
+            saved = catalog.snapshot(ROOT)
+            if saved:
+                report["index_summary"] = dict(refreshed_at=saved["refreshed_at"], indexed=len(saved["index"]),
+                                                candidates=len(saved["models"]), path=str(catalog.index_path(ROOT)))
             report["status"] = "passed"
             return 0
         pin_path = ltx_pin.pin_path(ROOT, system, args.role)
