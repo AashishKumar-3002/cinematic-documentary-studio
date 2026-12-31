@@ -65,6 +65,11 @@ def inspect_directory(directory, name, digest):
         isinstance(index, dict) and all(index.get(k) == v for k, v in expected.items()),
         "Expected standard LTX Diffusers components.",
     )
+    if wan:
+        check(index.get("transformer_2") in (None, [None, None]) and
+              not any(isinstance(v, (list, dict)) and k not in expected and k != "transformer_2"
+                      for k,v in index.items()),
+              "Wan adapter supports only a known single-transformer text-to-video layout.")
     if (directory / "studio-compact.json").exists():
         check((directory / "text_encoder/compact.safetensors").is_file(), "Incomplete compact text encoder.")
     license_file = directory / "LICENSE"

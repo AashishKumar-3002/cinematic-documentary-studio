@@ -128,7 +128,7 @@ def assess(directory, device, mem, small=True):
         if model and model["adapter"] in ("wan", "ltx2"):
             host, gpu = model["devices"]["cuda"]
             need = max(host, weights + 2504)
-            return dict(profile="cuda-stream", preview_size=[320,192], weight_estimate_mib=weights,
+            return dict(profile="cuda-stream", preview_size=model.get("preview_size", [320,192]), weight_estimate_mib=weights,
                         **readiness(device, mem, capacity(mem, need, gpu), need))
     return plan(device, mem, weights, compact, small)
 

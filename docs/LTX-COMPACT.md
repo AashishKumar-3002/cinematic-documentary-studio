@@ -139,24 +139,81 @@ or supply a local master mix. The audio benchmark verifies stream presence,
 start time, duration and non-silence. It cannot establish lip sync or artistic
 alignment. Preview each clip before approving an edit.
 
-## Indexing and revision control
+## Live model index and revision control
 
     python3.12 video.py catalog --online
+    python3.12 video.py catalog --online --search HunyuanVideo --search Hailuo --search Wan
+    python3.12 video.py catalog --online --repo Wan-AI/Wan2.2-TI2V-5B-Diffusers
 
-This opt-in command queries the [Hugging Face Hub API](https://huggingface.co/docs/huggingface_hub/en/package_reference/hf_api)
-for text-to-video, image-to-video and still-image metadata. It compares current
-commits to the lock and reports selected file sizes. It inspects a bounded set
-of compatible standard Diffusers manifests. Still-image entries are informational.
-New candidate IDs, estimates and proposed_by_role appear in the report. No
-weights or remote Python are loaded by the indexer. Partial failures appear in
-hub.errors and leave the repository and existing device pins alone.
+The [Hugging Face Hub](https://huggingface.co/docs/huggingface_hub/en/package_reference/hf_api)
+is the primary machine-readable index for downloadable models. Rushes queries
+task, recent-update, download and Diffusers-filtered listings, plus optional
+searches and exact repository IDs. Discovery is bounded; this is not a complete
+crawl of the Hub. The report records the immutable revision, advertised task
+tags, licence tags, library, access restrictions and inspection status. These
+claims are not verified image-to-video, audio or quality capabilities.
 
-Review models.proposed.json in the report. Set STUDIO_VIDEO_CATALOG to the
-absolute path of a reviewed draft to test it. Promote approved entries to
-generation/models.lock.json via Git. Upstream revisions for existing IDs are
-reported separately. Give changed weights a new ID so older pins keep working.
-New pipeline architectures need an adapter. Popularity by itself cannot establish
-a model's memory requirements, quality or sampler.
+The index distinguishes **index-only** results (including unknown layouts,
+custom runtimes, gated or review-required licences, and unhandled quantized or
+distilled variants) from **candidate** recipes that use known data-only adapters.
+In particular, the Wan single-transformer layout with expanded timesteps can
+be admitted for CUDA text-to-video without a model-name allowlist. The actual
+adapter does not yet implement Wan image conditioning, dual transformers,
+HunyuanVideo, Hailuo or a ComfyUI workflow. Those models may be indexed but
+are not silently substituted. Only explicitly supported tasks are candidates.
+
+An online refresh atomically saves the index and candidate recipes in
+`$STUDIO_LTX_ROOT/.video-index.json` (default `~/.studio/ltx/.video-index.json`).
+The repository lock remains the offline baseline. CLI, REST and MCP model
+catalog views use the merged active recipes; install and auto can select them.
+Existing pins and older immutable recipes are retained. No weight downloads or
+pin changes occur during refresh. The report includes `hub.index`, `hub.errors`,
+`recommendations` and `models.proposed.json`. An explicit
+`STUDIO_VIDEO_CATALOG` override remains proposal-only: it is never modified.
+Offline commands make no discovery calls. An unavailable Hub leaves the prior
+index unchanged; partial errors are reported. A discovered recipe still needs
+licence review, local installation and a successful benchmark before generation.
+Memory estimates and trial priorities are not quality rankings. A larger
+GPU alone cannot remedy an unsupported runtime, inadequate host RAM or disk.
+
+### First CUDA rental validation
+
+Prefer a GPU with 24 GiB VRAM (e.g. RTX 4090), at least 64 GiB host RAM and
+100+ GiB persistent free disk for the first modern Wan test. These are
+planning targets, not a verified performance guarantee. Set the model root
+to a mounted persistent volume if available, and keep reports outside ephemeral
+storage. Check GPU selection and storage:
+
+    nvidia-smi
+    free -h
+    df -h
+    python3.12 video.py setup
+    python3.12 video.py catalog --online --repo Wan-AI/Wan2.2-TI2V-5B-Diffusers
+
+Use the exact generated model ID from the compatible recommendations (not the
+Hub repository name). Review its model card/licence first. The dry run shows
+exact download bytes and currently required free disk:
+
+    MODEL='replace-with-model-id'
+    python3.12 video.py install --role cinematic --model "$MODEL" --dry-run
+    python3.12 video.py auto --role cinematic --model "$MODEL" --reviewed-licenses --refresh --wait 600
+
+A modern compatible Wan trial uses a 832x480 preview, not a 1080p guarantee.
+Only after this passes and pins the model, validate through the actual backend:
+
+    python3.12 -m venv .venv-backend
+    source .venv-backend/bin/activate
+    python -m pip install -r requirements/production.txt
+    python -m studio_backend models --role cinematic --check
+    python -m studio_backend.benchmark --neural --role cinematic --frames 49 --out output/validation/cuda-first --prompt "An original cinematic shot of a red tram crossing a bridge at sunrise. Smooth natural movement, reflections on the river, consistent geometry and a steady tracking camera."
+
+Save the generated clip, benchmark.json, engine reports and logs, model
+revision, selected resolution, host/GPU specs and timing. Inspect the actual
+motion, anatomy, prompt adherence and visual quality. Wan in this adapter is
+silent; synced audio and image-guided continuity need separate role tests.
+A passing single shot proves that path, not full long-form production.
+On an hourly rental, model downloads and environment setup can dominate the
+session; pre-stage on a persistent volume and stop the rental when finished.
 
 The lock includes these additional sources and terms:
 

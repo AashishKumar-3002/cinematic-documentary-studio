@@ -2,13 +2,13 @@
   "version": 1,
   "index": {
     "provider": "huggingface",
-    "tasks": ["text-to-video", "image-to-video", "text-to-image"],
+    "tasks": ["text-to-video", "image-to-video", "video-to-video", "text-to-image"],
     "limit_per_task": 40,
     "discovery": {
       "inspect_limit": 12, "priority": 50,
       "licenses": ["license:apache-2.0", "license:mit"],
       "profiles": {
-        "wan": {"tasks": ["text-to-video"], "steps": 30},
+        "wan": {"tasks": ["text-to-video"], "steps": 30, "trial_priority": 92, "preview_size": [832, 480]},
         "ltx": {"tasks": ["text-to-video","image-to-video"], "steps": 30}
       }
     }

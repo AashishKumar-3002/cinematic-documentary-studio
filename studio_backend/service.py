@@ -53,14 +53,19 @@ class Studio:
             "note": "Discovery only. An available legacy route is not proof of adapter readiness."}
 
     def model_catalog(self, role):
-        data = json.loads((self.root / "generation/models.lock.json").read_text(encoding="utf8"))
+        from tools import video_catalog
+        data = video_catalog.load()
         if role not in data["roles"]:
             raise ValueError("Unknown video model role")
         rows = [dict(id=m["id"], adapter=m["adapter"], bits=m["bits"], devices=m["devices"],
-                     priority=m["rank"][role], revision=m["revision"])
+                     priority=m["rank"][role], revision=m["revision"], repo=m["repo"],
+                     source=m.get("source", "repository-lock"), tasks=m["tasks"], audio=bool(m.get("audio")))
                 for m in data["models"] if role in m["rank"]]
-        return {"role": role, "models": sorted(rows, key=lambda m: -m["priority"]),
-                "note": "Locked catalog, not device compatibility or installation proof; generation uses the local benchmark pin."}
+        saved = None if os.getenv("STUDIO_VIDEO_CATALOG") else video_catalog.snapshot()
+        summary = {"provider":"huggingface", "refreshed_at":saved["refreshed_at"],
+                   "indexed":len(saved["index"]), "candidates":len(saved["models"])} if saved else None
+        return {"role": role, "models": sorted(rows, key=lambda m: -m["priority"]), "index":summary,
+                "note": "Offline lock plus locally discovered candidates. Not hardware or quality proof; generation uses a local benchmark pin. Refresh with video.py catalog --online."}
 
     def model_status(self, role, bits=None):
         catalog = self.model_catalog(role)
