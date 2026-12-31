@@ -119,6 +119,14 @@ class VoiceOptions(Contract):
     speed: Annotated[float, Field(ge=0.7, le=1.5, allow_inf_nan=False)] = 1.0
 
 
+class SpatialOptions(Contract):
+    # Point source relative to listener; omit for stereo ambience/music.
+    pan_start: float = Field(default=0, ge=-1, le=1, allow_inf_nan=False)
+    pan_end: float | None = Field(default=None, ge=-1, le=1, allow_inf_nan=False)
+    distance_start_m: float = Field(default=1, gt=0, le=10000, allow_inf_nan=False)
+    distance_end_m: float | None = Field(default=None, gt=0, le=10000, allow_inf_nan=False)
+
+
 class SoundLayer(Contract):
     label: Slug
     start: float = Field(default=0, ge=0, le=86400, allow_inf_nan=False)
@@ -126,6 +134,7 @@ class SoundLayer(Contract):
     gain: float = Field(default=1, ge=0, le=1, allow_inf_nan=False)
     loop: bool = False
     fade: float = Field(default=0, ge=0, le=10, allow_inf_nan=False)
+    spatial: SpatialOptions | None = None
 
 
 class SoundOptions(Contract):
