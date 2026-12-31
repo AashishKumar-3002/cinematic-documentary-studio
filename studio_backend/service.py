@@ -68,6 +68,7 @@ class Studio:
         if not python:
             return {**catalog, "configured": False, "reason": "Provision the local video runtime explicitly"}
         # Check only: no downloads, benchmark, role pin mutation or network requests.
+        # Verify full pin content even on disk-heavy models.
         with tempfile.TemporaryDirectory(dir=self.store.directory) as tmp:
             report = Path(tmp)/"report"
             cmd = [str(python), "-Es", str(self.root/"video.py"), "check", "--role", role, "--report-dir", str(report)]
@@ -75,15 +76,21 @@ class Studio:
                 if bits not in (4,8,16):
                     raise ValueError("Use 4, 8 or 16 bits")
                 cmd += ["--bits", str(bits)]
-            process = subprocess.run(cmd, cwd=self.root, capture_output=True, timeout=120, text=True,
-                                     env=dict(os.environ,HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1"))
+            try:
+                process = subprocess.run(cmd, cwd=self.root, capture_output=True, timeout=300, text=True,
+                                         env=dict(os.environ,HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1"))
+            except subprocess.TimeoutExpired:
+                return {**catalog, "configured": True, "check": {
+                    "status":"deferred", "render_ready":False,
+                    "reason":"Pin verification timed out. Run video.py check locally."}}
             path = report/"report.json"
             if not path.is_file():
                 return {**catalog, "configured": False, "reason": (process.stderr or process.stdout)[-400:]}
             data = json.loads(path.read_text(encoding="utf8"))
             return {**catalog, "configured": True, "check": {k:data[k] for k in (
                 "hardware", "status", "model", "saved_default", "backend", "installed", "render_ready",
-                "hardware_compatible", "render_blockers", "candidates", "recommendations") if k in data}}
+                "hardware_compatible", "render_blockers", "candidates", "recommendations",
+                "pin_valid", "pin_blockers", "benchmark_ready", "any_benchmark_ready", "waiting_for_memory", "reason") if k in data}}
 
     def voices(self):
         from tools import neural_voice

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -38,6 +39,16 @@ REQUIRED = {"transformer-distilled.safetensors", "connector.safetensors", "text_
             "embedded_config.json", "quantize_config.json", "LICENSE",
             "vae_encoder_av.safetensors", "vae_encoder_conv.safetensors",
             "spatial_upscaler_x2_v1_0.safetensors", "text_encoder_config.json"}
+
+
+def launcher_identity(data):
+    # pip's Python console scripts contain the private venv's absolute path.
+    # Normalize only the Python interpreter shebang; hash all script code and
+    # the locked runtime revision. Non-Python launchers remain byte-exact.
+    first, sep, rest = data.partition(b"\n")
+    if sep and re.fullmatch(rb"#!/(?:[^\n ]+/)*python(?:[0-9]+(?:\.[0-9]+)*)?", first):
+        return b"#!<venv>/" + first.rsplit(b"/", 1)[-1] + b"\n" + rest
+    return data
 
 
 def inspect_pack(directory, model, digest):
@@ -80,11 +91,17 @@ def inspect_pack(directory, model, digest):
         cli = executable()
         if not cli:
             raise ValueError("Run video.py setup --engine mlx")
-        sha.update(Path(cli).read_bytes())
+        launcher = Path(cli).read_bytes()
+        legacy = sha.copy()
+        legacy.update(launcher)
+        legacy.update(RUNTIME.encode())
+        managed = Path(cli).absolute() == (HOME / "bin/ltx-2-mlx").absolute()
+        sha.update(launcher_identity(launcher) if managed else launcher)
         sha.update(RUNTIME.encode())
     package = "full" if present == extras else "distilled"
     return dict(name=model["id"], package=package, backend="mlx-native", bytes=total, revisions=source["revisions"],
-                sha256=sha.hexdigest() if digest else None, license=str(directory / "LICENSE"))
+                sha256=sha.hexdigest() if digest else None,
+                legacy_sha256=legacy.hexdigest() if digest else None, license=str(directory / "LICENSE"))
 
 
 def guard(model, mem):
@@ -118,7 +135,7 @@ def render(directory, model, take, folder, work, size, count, fps):
         raise ValueError("Native distilled MLX supports text or frame anchors and its own step schedule")
     if count % 8 != 1 or any(n % 64 for n in size) or fps.denominator != 1:
         raise ValueError("Use 8k+1 frames, integral fps and multiples of 64 for native MLX")
-    ltx_resources.enforce(guard(model, ltx_resources.snapshot("mps")))
+    ltx_resources.wait_for_memory(lambda: guard(model, ltx_resources.snapshot("mps")))
     target = (work / "generated.mp4").absolute()
     args = [cli, "generate", "--model", str(directory.resolve()), "--distilled", "--low-ram",
             "--prompt", take["prompt"], "-H", str(size[1]), "-W", str(size[0]), "-f", str(count),

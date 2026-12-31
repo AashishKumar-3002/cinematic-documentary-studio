@@ -11,7 +11,7 @@ import tempfile
 import time
 
 from tools.ltx_compact import blockers
-from tools.ltx_resources import MemoryDeferred
+from tools.ltx_resources import MemoryDeferred, WAIT_DEADLINE, memory_deadline
 from tools import video_models, video_registry, video_catalog as catalog, video_download, native_mlx
 
 BASE = Path(__file__).resolve().parents[2]
@@ -160,9 +160,35 @@ def execution_probe(model, action, small=True, deadline=None):
     return row
 
 
+def check_pin(report, path, role, bits):
+    """Default generation readiness, not just an installed benchmark candidate."""
+    from tools import local_video_ai
+    report["benchmark_ready"] = report["render_ready"]
+    report["pin_valid"] = False
+    report["pin_blockers"] = []
+    try:
+        if path.is_file():
+            pin = json.loads(path.read_text(encoding="utf8"))
+            report["saved_default"] = pin["model"]
+            report["pinned_size"] = pin.get("size", [320, 192])
+            report["pinned_frames"] = pin.get("frames", 9)
+        resolved, _ = local_video_ai.resolved_model(dict(role=role, bits=bits))
+        if resolved["model"] != report["model"]:
+            raise ValueError("The saved role pin selects a different model. Benchmark the requested model with --pin.")
+        report["pin_valid"] = True
+    except (ValueError, KeyError, OSError, TypeError) as exc:
+        report["pin_blockers"].append(str(exc))
+    report["render_blockers"] = list(report["render_blockers"]) + report["pin_blockers"]
+    report["render_ready"] = report["benchmark_ready"] and report["pin_valid"]
+    # A pin error is not a transient memory condition.
+    if not report["pin_valid"]:
+        report["waiting_for_memory"] = False
+
+
 def require_ready(row):
     if row.get("waiting_for_memory"):
-        raise MemoryDeferred(f"{row['model']} fits this device. Waiting for memory. "
+        detail = "; ".join(row.get("memory_blockers", []))
+        raise MemoryDeferred(f"{row['model']} fits this device but memory is busy. {detail} "
                              "Use --wait 3600 to retry automatically.")
     if row["blockers"]:
         raise ValueError("Preflight blocked: " + "; ".join(row["blockers"]))
@@ -280,6 +306,9 @@ def run_trial(report, folder, job, base):
     peak = parent_peak = 0
     env = dict(isolated_env(), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                STUDIO_BENCHMARK_EVIDENCE="1")
+    if os.environ.get(WAIT_DEADLINE):
+        print(f"Benchmark worker can wait for memory; progress in {folder / 'local.log'}.",
+              file=sys.stderr, flush=True)
     with (folder / "local.log").open("w") as log:
         process = subprocess.Popen([sys.executable, str(BASE / "studio.py"), "motion", "generate", str(spec),
                                     "--output", str(out)], stdout=log, stderr=log, env=env)
@@ -291,16 +320,27 @@ def run_trial(report, folder, job, base):
             except psutil.Error:
                 pass
             time.sleep(.15)
-    report.update(seconds=round(time.monotonic()-start, 3), sampled_parent_peak_mib=parent_peak >> 20, sampled_tree_peak_mib=peak >> 20,
+    elapsed = round(time.monotonic()-start, 3)
+    log = folder / "local.log"
+    lines = log.read_text(encoding="utf8", errors="replace").splitlines()
+    waited = 0.0
+    for line in lines:
+        if line.startswith("memory_wait_seconds: "):
+            try:
+                waited += max(0, float(line.split(": ", 1)[1]))
+            except ValueError:
+                pass
+    report.update(seconds=round(max(0, elapsed-waited), 3), wall_seconds=elapsed,
+                  worker_wait_seconds=round(waited, 3),
+                  sampled_parent_peak_mib=parent_peak >> 20, sampled_tree_peak_mib=peak >> 20,
                   exit_code=process.returncode)
     if process.returncode or not (out / "generation.json").is_file():
-        log = folder / "local.log"
-        lines = log.read_text(encoding="utf8", errors="replace").splitlines()
         last = next((line for line in reversed(lines) if line.strip()), "No stderr captured")
         report["failure_stage"] = next((line[7:] for line in reversed(lines)
                                         if line.startswith("stage: ")), "launch")
         if "Memory deferred:" in last:
-            report.update(waiting_for_memory=True, render_ready=False, defer_reason=last)
+            report.update(waiting_for_memory=True, render_ready=False, defer_reason=last,
+                          render_blockers=[last], memory_blockers=[last])
             raise MemoryDeferred(last)
         report["failure_kind"] = "memory" if "out of memory" in last.lower() else "runtime"
         rejected = folder / "rejected.mp4"
@@ -314,7 +354,7 @@ def run_trial(report, folder, job, base):
             report["failure_kind"] = "nonfinite"
             raise ValueError(f"{last[:200]} See {log}")
         print(f"Generation failed in {log}: {last[:400]}", file=sys.stderr)
-        raise ValueError("Generation failed. Inspect local.log locally.")
+        raise ValueError(f"Generation failed: {last[:400]} (see local.log)")
     videos = list(out.glob("*.mp4"))
     if len(videos) != 1:
         raise ValueError("Expected one MP4")
@@ -423,7 +463,8 @@ def auto(report, folder, reviewed, refresh, deadline=None, role=catalog.DEFAULT_
             if row["blockers"]:
                 continue
             trial.mkdir()
-            benchmark(row, trial)
+            with memory_deadline(deadline):
+                benchmark(row, trial)
             receipt = json.loads((trial / row.get("render_subdir", "render") / "generation.json").read_text(encoding="utf8"))
             if receipt["model"]["name"] != name or receipt["job"]["size"] != row["preview_size"]:
                 raise ValueError("Benchmark receipt mismatch")
@@ -522,7 +563,7 @@ def main():
     parser.add_argument("--reviewed-licenses", action="store_true")
     parser.add_argument("--refresh", action="store_true", help="Repeat auto benchmarks even with a valid pin")
     parser.add_argument("--wait", type=int, default=0, metavar="SECONDS",
-                        help="Poll for memory before rendering, up to this many seconds")
+                        help="Wait for memory before and during worker admission, up to this many seconds")
     parser.add_argument("--pin", action="store_true", help="Save a successful benchmark as the local default")
     parser.add_argument("--model", help="Installed LTX bundle to benchmark")
     parser.add_argument("--prompt", help="Generate a preview using the saved default")
@@ -616,6 +657,7 @@ def main():
     report = dict(action=args.action, role=args.role, requested_bits=args.bits)
     if character:
         report["character"] = character
+    previous_deadline = os.environ.pop(WAIT_DEADLINE, None)
     try:
         from tools import ltx_pin, local_video_ai
         if directed:
@@ -638,6 +680,8 @@ def main():
             return 0
         pin_path = ltx_pin.pin_path(ROOT, system, args.role)
         deadline = time.monotonic() + args.wait if args.wait else None
+        if deadline is not None:
+            os.environ[WAIT_DEADLINE] = str(deadline)
         if args.action == "auto":
             auto(report, folder, args.reviewed_licenses, args.refresh, deadline, args.role, args.bits, args.model)
             if args.prompt:
@@ -672,7 +716,14 @@ def main():
             candidates = [r["model"] for r in ranked if r["model"] in installed]
             candidates.extend(sorted(n for n in installed if not catalog.entry(n, data)))
             if not model:
-                model = next(iter(candidates), ranked[0]["model"] if ranked else None)
+                if args.action == "check" and pin_path.is_file():
+                    try:
+                        saved = json.loads(pin_path.read_text(encoding="utf8"))["model"]
+                        if saved in candidates:
+                            model = saved
+                    except (ValueError, OSError, TypeError, KeyError):
+                        pass  # check_pin reports the invalid pin below.
+                model = model or next(iter(candidates), ranked[0]["model"] if ranked else None)
             if not model:
                 raise ValueError("No compatible model. See video.py catalog.")
         small = args.action != "generate" or (pinned_size == [256, 160] and (args.frames or 9) <= 9)
@@ -686,16 +737,27 @@ def main():
                 try:
                     row = probe(name, "benchmark")
                     configure(row, args.role, args.bits)
-                    report["candidates"].append({k:row[k] for k in
+                    candidate = {k:row[k] for k in
                         ("model", "backend", "preview_size", "hardware_compatible", "hardware_blockers",
                          "minimum_ram_mib", "minimum_vram_mib", "waiting_for_memory",
-                         "render_ready", "render_blockers")})
+                         "render_blockers")}
+                    candidate["benchmark_ready"] = row["render_ready"]
+                    report["candidates"].append(candidate)
                 except Exception as exc:
                     report["candidates"].append(dict(model=name, error=str(exc)))
             report["eligible_models"] = [r["model"] for r in report["candidates"] if r.get("hardware_compatible")]
-            report["any_ready"] = any(r.get("render_ready") for r in report["candidates"])
-            if pin_path.is_file():
-                report["saved_default"] = json.loads(pin_path.read_text())["model"]
+            report["any_benchmark_ready"] = any(r.get("benchmark_ready") for r in report["candidates"])
+            check_pin(report, pin_path, args.role, args.bits)
+            if report["pin_valid"]:
+                # Hashing tens of GB can change pressure. Do not reuse the
+                # snapshot captured before verification.
+                pinned_small = report["pinned_size"] == [256, 160] and report["pinned_frames"] <= 9
+                fresh = probe(model, "check", pinned_small)
+                report.update(fresh)
+                report["preview_size"] = report["pinned_size"]
+                report["benchmark_ready"] = fresh["render_ready"]
+                report["render_ready"] = fresh["render_ready"] and report["pin_valid"]
+            report["any_ready"] = report["render_ready"]
         if args.action in ("benchmark", "generate"):
             require_ready(report)
         elif report["blockers"]:
@@ -722,9 +784,12 @@ def main():
         print(exc, file=sys.stderr)
         return 75
     except Exception as exc:
-        report.update(status="failed", error_type=type(exc).__name__)
+        report.update(status="failed", error_type=type(exc).__name__, reason=str(exc), render_ready=False)
         print(str(exc), file=sys.stderr)
     finally:
+        os.environ.pop(WAIT_DEADLINE, None)
+        if previous_deadline is not None:
+            os.environ[WAIT_DEADLINE] = previous_deadline
         data = json.dumps(report, indent=2)
         (folder / "report.json").write_text(data)
         print(data, folder)

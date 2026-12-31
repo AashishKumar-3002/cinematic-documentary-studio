@@ -266,6 +266,34 @@ class Catalogue(unittest.TestCase):
             self.assertCountEqual(downloads, expected + extra)
             self.assertEqual(native_mlx.inspect_pack(fresh/name, recipe, False)["package"], "full")
 
+    def test_managed_launcher_relocation_and_legacy_pin(self):
+        recipe = self.data["models"][0]
+        pack = self.root / recipe["id"]
+        pack.mkdir()
+        for name in native_mlx.REQUIRED:
+            (pack / name).write_bytes(b"weights")
+        (pack / "studio-source.json").write_text(json.dumps(dict(
+            repo=recipe["repo"], adapter="mlx-native", revisions={recipe["repo"]:recipe["revision"]})))
+        identities = []
+        for checkout in ("first", "second"):
+            home = self.root / checkout / ".venv-ltx-mlx"
+            cli = home / "bin/ltx-2-mlx"
+            cli.parent.mkdir(parents=True)
+            cli.write_bytes(f"#!{home}/bin/python\nimport ltx_pipelines_mlx\n".encode())
+            with patch.object(native_mlx, "HOME", home), patch.object(native_mlx, "executable", return_value=str(cli)):
+                identities.append(native_mlx.inspect_pack(pack, recipe, True))
+                if checkout == "second":
+                    (pack / "transformer-distilled.safetensors").write_bytes(b"changed")
+                    changed = native_mlx.inspect_pack(pack, recipe, True)
+        self.assertEqual(identities[0]["sha256"], identities[1]["sha256"])
+        self.assertNotEqual(identities[0]["legacy_sha256"], identities[1]["legacy_sha256"])
+        self.assertNotEqual(changed["sha256"], identities[1]["sha256"])
+        with patch.object(ltx_pin, "resolve", return_value=({"model":recipe["id"]}, identities[1]["legacy_sha256"])), \
+                patch.object(local_video_ai, "model_root", return_value=self.root), \
+                patch.object(local_video_ai, "metadata", return_value=identities[1]):
+            _, result = local_video_ai.resolved_model({"role":"cinematic"})
+            self.assertEqual(result["sha256"], identities[1]["legacy_sha256"])
+
     def test_native_worker_no_desktop(self):
         model = self.data["models"][0]
         with patch("platform.system",return_value="Darwin"), patch("platform.machine",return_value="arm64"), \

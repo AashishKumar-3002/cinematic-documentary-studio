@@ -117,8 +117,7 @@ def render_mlx(directory, take, folder, work, size, count, fps):
     if count % 8 != 1 or take.get("steps",8) > 8:
         raise ValueError("Distilled MLX needs 8k+1 frames and at most eight steps")
     script, python = worker()
-    resources = ltx_resources.snapshot("mps")
-    ltx_resources.enforce(mlx_guard(resources))
+    ltx_resources.wait_for_memory(lambda: mlx_guard(ltx_resources.snapshot("mps")))
     dest = (work/"generated.mp4").absolute()
     params = dict(mode="t2v", prompt=take["prompt"], negative_prompt=take.get("negative",""),
                   seed=take.get("seed",0), width=size[0], height=size[1], frames=count,

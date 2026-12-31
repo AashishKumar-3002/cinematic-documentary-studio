@@ -335,7 +335,12 @@ def resolved_model(take):
     resolved, expected = resolve(model_root(), take)
     info = metadata(resolved["model"], True)
     if expected is not None:
-        check(info["sha256"] == expected, "Pinned weights changed. Run benchmark --pin again.")
+        check(expected in (info["sha256"], info.get("legacy_sha256")),
+              "Pinned model or runtime fingerprint changed. Run video.py benchmark --pin again.")
+        # Keep historical receipt and calibration identities stable for a
+        # byte-verified legacy pin. New explicit benchmarks use the new digest.
+        if expected != info["sha256"]:
+            info = dict(info, sha256=expected)
     return resolved, info
 
 

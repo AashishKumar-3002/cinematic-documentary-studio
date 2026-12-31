@@ -2,6 +2,10 @@
 import platform
 import subprocess
 import math
+import os
+import sys
+import time
+from contextlib import contextmanager
 
 
 def mac_value(name):
@@ -14,7 +18,6 @@ def mac_value(name):
 
 def snapshot(device):
     import psutil
-    import torch
     ram = psutil.virtual_memory()
     total = ram.total >> 20
     raw = ram.available >> 20
@@ -26,7 +29,10 @@ def snapshot(device):
         pressure = {1: "normal", 2: "warning", 4: "critical"}.get(level, "unknown")
         if pct is not None and 0 <= pct <= 100:
             kernel = total * pct // 100
-    gpu_free, gpu_total = torch.cuda.mem_get_info() if device == "cuda" else (0, 0)
+    gpu_free = gpu_total = 0
+    if device == "cuda":
+        import torch
+        gpu_free, gpu_total = torch.cuda.mem_get_info()
     return dict(ram_mib=total, available_mib=raw, kernel_available_mib=kernel,
                 pressure=pressure, swap_used_mib=psutil.swap_memory().used >> 20,
                 cuda_free_mib=gpu_free >> 20 if device == "cuda" else None,
@@ -138,5 +144,51 @@ def enforce(result):
         raise MemoryDeferred("Memory deferred: " + ", ".join(result["memory_blockers"]))
 
 
+# The CLI passes one monotonic deadline to its subprocesses. It is an execution
+# setting, not a model or take property, and does not alter admission thresholds.
+WAIT_DEADLINE = "STUDIO_VIDEO_MEMORY_DEADLINE"
+
+
+@contextmanager
+def memory_deadline(deadline):
+    previous = os.environ.pop(WAIT_DEADLINE, None)
+    if deadline is not None:
+        os.environ[WAIT_DEADLINE] = str(deadline)
+    try:
+        yield
+    finally:
+        os.environ.pop(WAIT_DEADLINE, None)
+        if previous is not None:
+            os.environ[WAIT_DEADLINE] = previous
+
+
+def wait_for_memory(probe):
+    try:
+        deadline = float(os.environ.get(WAIT_DEADLINE, "0"))
+    except ValueError:
+        deadline = 0
+    if not math.isfinite(deadline):
+        deadline = 0
+    started = None
+    while True:
+        result = probe()
+        try:
+            enforce(result)
+        except MemoryDeferred as exc:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            if started is None:
+                started = time.monotonic()
+                print(f"{exc} Waiting up to {remaining:.0f}s at worker admission.",
+                      file=sys.stderr, flush=True)
+            time.sleep(min(10, remaining))
+            continue
+        if started is not None:
+            print("Memory available at worker admission.", file=sys.stderr, flush=True)
+            print(f"memory_wait_seconds: {time.monotonic()-started:.3f}", file=sys.stderr, flush=True)
+        return result
+
+
 def guard(directory, device, small):
-    enforce(assess(directory, device, snapshot(device), small))
+    wait_for_memory(lambda: assess(directory, device, snapshot(device), small))
