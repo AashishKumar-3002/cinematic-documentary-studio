@@ -1,4 +1,4 @@
-# Phase 7 · Automated local production
+# Phase 6.5 · Automated local production
 
 Use `video.py produce` for a prompt, a script with one action per line, a set of existing clips, or a mix. The job saves its story, prepares sources and sound, renders and reviews shots, assembles the accepted takes and checks the encoded master. Nothing is published. Creative approval stays pending.
 
