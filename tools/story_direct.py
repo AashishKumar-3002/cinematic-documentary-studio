@@ -13,15 +13,16 @@ from tools.director import check
 from tools.video_registry import linked
 
 
-def arguments(argv):
-    p = argparse.ArgumentParser(prog="video.py direct",description=__doc__)
+def arguments(argv, *, hybrid=False):
+    p = argparse.ArgumentParser(prog="video.py hybrid" if hybrid else "video.py direct",description=__doc__)
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--prompt", help="Short story or action")
     source.add_argument("--file", type=Path, help="UTF-8 story, one beat per line or a paragraph")
     p.add_argument("--out",type=Path,required=True,help="New folder for plan, storyboard and takes")
     p.add_argument("--studio",help="Recipe ID from studio.py bible")
     p.add_argument("--style",choices=sorted(video_direction.styles()))
-    p.add_argument("--cinema", action="store_true",help="Add photographic guidance to the board and prompts")
+    if not hybrid:
+        p.add_argument("--cinema", action="store_true",help="Add photographic guidance to the board and prompts")
     p.add_argument("--audio",type=Path,help="Local dialogue, voices, music and effects JSON")
     p.add_argument("--world",type=Path,help="Local cast, locations, props and feature references")
     p.add_argument("--context",default="",help="Shared cast, geography or design details")
@@ -31,14 +32,23 @@ def arguments(argv):
     p.add_argument("--planner-model",help="Opt into an installed Ollama model by tag or use auto")
     p.add_argument("--image",type=Path,help="Opening image for shot one")
     p.add_argument("--clip",action="append",default=[],metavar="N=FILE",help="Use footage for beat N, starting at 1")
-    mode = p.add_mutually_exclusive_group()
-    mode.add_argument("--animatic",action="store_true",help="Render a robot blocking rehearsal")
-    mode.add_argument("--render",action="store_true",help="Render approved material via local sequence pins")
+    if not hybrid:
+        mode = p.add_mutually_exclusive_group()
+        mode.add_argument("--animatic",action="store_true",help="Render a robot blocking rehearsal")
+        mode.add_argument("--render",action="store_true",help="Render approved material via local sequence pins")
     p.add_argument("--bits",type=int,choices=(4,8,16))
     p.add_argument("--wait",type=int,default=0)
     p.add_argument("--max-renders",type=int,default=1,help="New takes per generated shot")
-    p.add_argument("--vision",choices=("advisory","required"))
+    if hybrid:
+        from tools.hybrid import flags
+        flags(p)
+    else:
+        p.add_argument("--vision",choices=("advisory","required"))
     args = p.parse_args(argv)
+    if hybrid:
+        args.animatic = False
+        args.cinema = True
+        args.render = True
     if args.animatic and (args.clip or args.image):
         p.error("Use --render for supplied footage or references")
     if args.max_renders < 1 or args.wait < 0:
@@ -52,6 +62,13 @@ def stage_inputs(board, folder, args):
     if args.image:
         video_reference.still(args.image).save(folder/"opening.png")
         board["shots"][0]["image"] = "opening.png"
+    if getattr(args,"art",None):
+        from tools.hybrid_routes import numbered
+        for n,path in numbered(args.art,len(board["shots"])).items():
+            row = board["shots"][n-1]
+            check(not row["follow"] and "image" not in row,"Supply one image per cut, never a continuation")
+            row["image"] = row["id"]+"-art.png"
+            video_reference.still(path).save(folder/row["image"])
     for pair in args.clip:
         n,sep,filename = pair.partition("=")
         check(sep and n.isdecimal() and 1 <= int(n) <= len(board["shots"]), "Use --clip N=FILE for an existing beat")
