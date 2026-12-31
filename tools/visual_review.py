@@ -15,7 +15,7 @@ import time
 
 from tools import motion_quality, shot_review
 from tools.director import check
-from tools.studio_runtime import find_tool
+from tools.studio_runtime import find_tool, frame_passthrough
 
 # Frame-to-frame mean luma jump, maximum clipped fraction, aligned patch error.
 LIMITS = {
@@ -58,8 +58,7 @@ def decode(path, np):
         "0:v:0",
         "-vf",
         "scale=512:512:force_original_aspect_ratio=decrease",
-        "-vsync",
-        "0",
+        *frame_passthrough(find_tool("ffmpeg")),
         "-c:v",
         "ppm",
         "-f",

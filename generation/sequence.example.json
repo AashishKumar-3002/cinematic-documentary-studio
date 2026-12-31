@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "defaults": {
+    "style": "anime",
+    "camera": "locked",
+    "frames": 49,
+    "seed": 42,
+    "retries": 1
+  },
+  "shots": [
+    {
+      "id": "breeze",
+      "prompt": "A young swordsman stands beneath a flowering cherry tree in warm sunset light.",
+      "pose": "Upright, looking into the distance. Keep the same stance and hand positions.",
+      "motion": "One gentle gust lifts the hair tips and loose fabric. A few small petals drift across the frame. The subject blinks once."
+    }
+  ]
+}

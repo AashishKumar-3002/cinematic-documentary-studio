@@ -114,8 +114,8 @@ def render(directory, model, take, folder, work, size, count, fps):
     if not cli or platform.system() != "Darwin" or platform.machine() != "arm64":
         raise ValueError("Run video.py setup --engine mlx on Apple Silicon")
     if (take.get("device", "auto") not in ("auto", "mps") or take.get("int8") or take.get("negative")
-            or "guide" in take or "last" in take or take.get("steps", model["steps"]) != model["steps"]):
-        raise ValueError("Native distilled MLX supports text or a first frame and its own step schedule")
+            or "guide" in take or take.get("steps", model["steps"]) != model["steps"]):
+        raise ValueError("Native distilled MLX supports text or frame anchors and its own step schedule")
     if count % 8 != 1 or any(n % 64 for n in size) or fps.denominator != 1:
         raise ValueError("Use 8k+1 frames, integral fps and multiples of 64 for native MLX")
     ltx_resources.enforce(guard(model, ltx_resources.snapshot("mps")))
@@ -123,8 +123,12 @@ def render(directory, model, take, folder, work, size, count, fps):
     args = [cli, "generate", "--model", str(directory.resolve()), "--distilled", "--low-ram",
             "--prompt", take["prompt"], "-H", str(size[1]), "-W", str(size[0]), "-f", str(count),
             "--frame-rate", str(int(fps)), "--seed", str(take.get("seed", 0)), "-o", str(target)]
-    if "first" in take:
-        args.extend(["--image", str(local_cut.inside(folder, take["first"]).resolve()), "0", "1.0"])
+    anchors = [("first", 0), ("last", count - 1)]
+    if "hold_frame" in take:
+        anchors.insert(1, ("first", take["hold_frame"]))
+    for key, index in anchors:
+        if key in take:
+            args.extend(["--image", str(local_cut.inside(folder, take[key]).resolve()), str(index), "1.0"])
     env = {k:v for k,v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "HF_TOKEN")}
     env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
     subprocess.run(args, env=env, cwd=work, check=True, timeout=7200)

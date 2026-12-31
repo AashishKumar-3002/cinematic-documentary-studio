@@ -5,6 +5,8 @@ commits, component sources, task preferences, and memory estimates. A repository
 recommendation is an initial choice. A device pin is evidence that a benchmark
 ran successfully on one machine. Neither certifies artistic quality.
 
+See [Reference-guided video](REFERENCE-VIDEO.md) for keyframes, reusable characters, continuity checks and selective retries.
+
 ## First run
 
 Use Python 3.11 or 3.12, FFmpeg and FFprobe on PATH. Run commands from the

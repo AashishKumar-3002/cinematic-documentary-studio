@@ -4,6 +4,7 @@ from fractions import Fraction
 import json
 import math
 from tools import local_cut
+from tools.studio_runtime import find_tool, frame_passthrough
 from tools.director import check, rate
 
 
@@ -170,8 +171,7 @@ def smooth(root, args, temp, target):
         args.source,
         "-map",
         "0:v:0",
-        "-vsync",
-        "0",
+        *frame_passthrough(find_tool("ffmpeg")),
         "-start_number",
         "0",
         folder / "%08d.png",

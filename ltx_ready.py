@@ -279,7 +279,7 @@ def run_trial(report, folder, job, base):
     env = dict(isolated_env(), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                STUDIO_BENCHMARK_EVIDENCE="1")
     with (folder / "local.log").open("w") as log:
-        process = subprocess.Popen([sys.executable, "studio.py", "motion", "generate", str(spec),
+        process = subprocess.Popen([sys.executable, str(BASE / "studio.py"), "motion", "generate", str(spec),
                                     "--output", str(out)], stdout=log, stderr=log, env=env)
         while process.poll() is None:
             try:
@@ -326,6 +326,12 @@ def run_trial(report, folder, job, base):
         raise ValueError("Unexpected benchmark geometry or timing")
     if catalog.load()["roles"][job["take"]["role"]].get("audio"):
         report["audio"] = native_mlx.check_audio(videos[0], Fraction(24), job["frames"])
+    if "first" in job["take"]:
+        from tools.video_reference import validate
+        report["conditioning"] = validate(folder / job["take"]["first"], videos[0])
+        if not report["conditioning"]["verified"]:
+            report.update(failure_kind="conditioning", failure_stage="reference validation")
+            raise ValueError("First frame differs from the benchmark reference")
     stats = report["visual"] = video_models.motion_stats(videos[0], job["frames"])
     if stats["rejection"]:
         rejected = folder / "rejected.mp4"
@@ -449,31 +455,63 @@ def render_prompt(args, report, folder):
     data = json.loads(ltx_pin.pin_path(ROOT, role=args.role).read_text())
     size = data.get("size",[320,192])
     spec = folder / "job.json"
-    take = dict(route="ltx", prompt=args.prompt, role=args.role, bits=args.bits)
+    take = dict(route="ltx", prompt=args.prompt, role=args.role, bits=args.bits, seed=args.seed)
     if args.image:
-        from PIL import Image
-        with Image.open(args.image) as src:
-            src.convert("RGB").save(folder / "reference.png")
+        from tools.video_reference import still
+        still(args.image, size).save(folder / "reference.png")
         take["first"] = "reference.png"
+        if args.end_image:
+            still(args.end_image, size).save(folder / "end.png")
+            take["last"] = "end.png"
     spec.write_text(json.dumps(dict(size=size, fps="24", frames=args.frames or data.get("frames", 9), take=take)))
     result = standalone(spec, folder / "render")
     report["render_seconds"] = result["seconds"]
+    if args.image or "direction" in report:
+        from tools.video_continuity import examine, fitted_region
+        region = report.get("character", {}).get("region")
+        if region is not None:
+            region = fitted_region(args.image, region, size)
+        review = report["continuity"] = examine(result["video"],
+            reference=folder / "reference.png" if args.image else None,
+            end=folder / "end.png" if args.end_image else None,
+            region=region, direction=report.get("direction"),
+            expected=dict(size=size, frames=args.frames or data.get("frames", 9)))
+        if "conditioning" in review:
+            report["conditioning"] = review["conditioning"]
+        if not review["passed"]:
+            report["rejected_output"] = "render/generated.mp4"
+            raise ValueError("Shot flagged for review: " + ", ".join(review["events"]))
     report["output"] = "render/generated.mp4"
     print(result["video"])
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] in ("keyframe", "character", "review", "sequence"):
+        status = bootstrap(sys.argv[1])
+        if status is not None:
+            return status
+        from tools import video_sequence
+        return video_sequence.main(sys.modules[__name__], sys.argv[1:])
     if sys.argv[1:2] in (["models"], ["cleanup"]):
         from tools.video_maintenance import run
         return run(sys.argv[1:], BASE, ROOT)
     parser = argparse.ArgumentParser(description=__doc__,
-        epilog="Local maintenance: video.py models or video.py cleanup --help")
+        epilog="See also video.py sequence --help, keyframe, character, review, models and cleanup")
     data = catalog.load()
     parser.add_argument("action", choices=["setup", "check", "install", "benchmark", "generate", "auto", "catalog"])
     parser.add_argument("--role", choices=list(data["roles"]), default=catalog.DEFAULT_ROLE)
     parser.add_argument("--bits", type=int, choices=(4, 8, 16), default=0, help="Require this transformer weight format")
     parser.add_argument("--engine", choices=("mlx", "nf4", "av"), help="Install an optional renderer with setup")
-    parser.add_argument("--image", type=Path, help="First frame for image-to-video")
+    from tools import video_direction
+    video_direction.flags(parser)
+    parser.add_argument("--camera", choices=sorted(video_direction.CAMERAS))
+    parser.add_argument("--motion", help="Describe the action over this shot")
+    parser.add_argument("--pose", help="Starting pose")
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--end-image", type=Path, help="Target the last frame of an image-guided shot")
+    reference = parser.add_mutually_exclusive_group()
+    reference.add_argument("--image", type=Path, help="First frame for image-to-video")
+    reference.add_argument("--character", help="ID registered with video.py character add")
     parser.add_argument("--online", action="store_true", help="Query public Hub metadata and write a proposed lock in the report")
     parser.add_argument("--package", choices=("distilled", "full"),
                         help="Native MLX installation only. Defaults to distilled. Full adds optional weights.")
@@ -507,6 +545,17 @@ def main():
         parser.error("--online requires catalog")
     if args.engine and args.action != "setup":
         parser.error("--engine requires setup")
+    character = None
+    if args.character:
+        from tools import video_characters
+        if not (args.prompt or "").strip():
+            parser.error("--character requires a prompt")
+        try:
+            character, args.image = video_characters.load(ROOT, args.character)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        if character["description"]:
+            args.prompt = character["description"] + ". " + args.prompt
     if args.image:
         args.image = args.image.resolve()
         if not args.image.is_file() or not args.prompt or args.action not in ("generate", "auto"):
@@ -514,16 +563,27 @@ def main():
         args.role = "image-to-video"
     if args.prompt and args.role == "image-to-video" and not args.image:
         parser.error("Provide --image for image-to-video")
+    directed = any(v is not None for v in (args.style, args.look, args.camera, args.motion, args.pose))
+    if (directed or args.seed) and not args.prompt:
+        parser.error("Direction options require --prompt")
+    if not 0 <= args.seed < 2**31:
+        parser.error("Seed must be between 0 and 2147483647")
+    if args.end_image:
+        args.end_image = args.end_image.resolve()
+        if not args.image or not args.end_image.is_file() or (args.frames and args.frames % 8 != 1):
+            parser.error("Use an existing --end-image with --image or --character and 8k+1 frames")
+    if args.look:
+        args.look = args.look.resolve()
     if args.model == "auto":
         parser.error("Run auto without --model")
     if args.model is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.model):
         parser.error("Use a local model name")
     if args.action == "generate" and not (args.prompt or "").strip():
         parser.error("generate requires --prompt")
-    os.chdir(BASE)
     status = bootstrap(args.action)
     if status is not None:
         return status
+    os.chdir(BASE)
     if args.action == "setup":
         import importlib.util
         if not args.engine or not importlib.util.find_spec("diffusers"):
@@ -547,8 +607,14 @@ def main():
     os.environ.update(STUDIO_LTX_ROOT=str(ROOT), HF_HUB_DISABLE_TELEMETRY="1")
     folder = Path(tempfile.mkdtemp(prefix="ltx-report-", dir=BASE))
     report = dict(action=args.action, role=args.role, requested_bits=args.bits)
+    if character:
+        report["character"] = character
     try:
         from tools import ltx_pin, local_video_ai
+        if directed:
+            report["direction"] = video_direction.prepare(args.prompt, style=args.style, look=args.look,
+                                                          camera=args.camera, motion=args.motion, pose=args.pose)
+            args.prompt = report["direction"]["prompt"]
         system = report["hardware"] = ltx_pin.runtime()
         # Capture exact totals for admission without changing legacy pin identity.
         import psutil

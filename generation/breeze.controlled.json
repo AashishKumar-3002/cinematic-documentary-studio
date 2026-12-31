@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "defaults": {
+    "style": "anime",
+    "camera": "locked",
+    "frames": 49,
+    "seed": 42,
+    "retries": 1,
+    "region": [
+      0.45,
+      0.14,
+      0.57,
+      0.34
+    ],
+    "travel": 0.1,
+    "checks": {
+      "regions": {
+        "head": {
+          "box": [
+            0.45,
+            0.14,
+            0.57,
+            0.34
+          ],
+          "travel": 0.1
+        },
+        "shoulder": {
+          "box": [
+            0.425,
+            0.35,
+            0.515,
+            0.5
+          ]
+        },
+        "wrist": {
+          "box": [
+            0.29,
+            0.33,
+            0.38,
+            0.42
+          ],
+          "travel": 0.08
+        },
+        "other-hand": {
+          "box": [
+            0.68,
+            0.68,
+            0.75,
+            0.83
+          ],
+          "travel": 0.1
+        }
+      },
+      "pose": [
+        {
+          "part": "wrist",
+          "anchor": "shoulder",
+          "limit": 0.08,
+          "coupled": true
+        }
+      ]
+    }
+  },
+  "shots": [
+    {
+      "id": "breeze",
+      "prompt": "A young swordsman stands beneath a flowering cherry tree in warm sunset light.",
+      "pose": "Upright, looking into the distance. Keep the same stance and hand positions.",
+      "motion": "One gentle gust lifts the hair tips and loose fabric. A few small petals drift across the frame. The subject blinks once."
+    }
+  ]
+}
