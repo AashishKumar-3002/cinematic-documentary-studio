@@ -161,7 +161,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest='command', required=True)
     director.register(subs, FORMATS)
-    subs.add_parser('engines', help='Check offline render routes and dependencies')
+    engines = subs.add_parser('engines', help='Check offline render routes and dependencies')
+    mode = engines.add_mutually_exclusive_group()
+    for flag, desc in [('discover', 'Find installed engines and report versions'),
+                       ('setup', 'Install locked web runtimes in the project cache'),
+                       ('repair', 'Rebuild the cached web runtimes'),
+                       ('verify', 'Render sample scenes with available engines'),
+                       ('benchmark', 'Measure sample render time and optional memory use')]:
+        mode.add_argument('--' + flag, action='store_true', help=desc)
+    engines.add_argument('--only', action='append', help='Limit verification to this route (repeatable)')
     produce = subs.add_parser('produce', help='Plan, render, review and assemble local shots')
     produce.add_argument('slug')
     produce.add_argument('action', choices=('plan', 'benchmark', 'render', 'assess', 'batch', 'review', 'assemble'))
@@ -197,15 +205,39 @@ def main(argv=None):
     inst.add_argument('--pack', default='core', choices=list(catalog()['packs']) + ['all'])
     inst.add_argument('--target', type=Path, help='Exact skills directory; overrides agent default')
     inst.add_argument('--dry-run', action='store_true')
-    subs.add_parser('doctor', help='Check hub integrity and report core runtime presence')
+    subs.add_parser('doctor', help='Check hub integrity and report core runtime presence').add_argument(
+        '--deep', action='store_true', help='Include local engine diagnostics')
     args = parser.parse_args(argv)
     try:
         data = catalog()
-        if args.command in ('engines', 'produce'):
-            from tools import local_cut
-            result = local_cut.capabilities(ROOT) if args.command == 'engines' else local_cut.execute(
-                ROOT, args.slug, args.action, args.shot, args.note)
+        if args.command == 'engines' or (args.command == 'doctor' and args.deep):
+            from tools import engine_runtime, engine_checks, local_cut
+            if args.command == 'doctor':
+                director.library(ROOT)
+                args.setup = args.repair = args.verify = args.benchmark = False
+                args.discover, args.only = True, None
+            if args.only and not (args.verify or args.benchmark):
+                raise ValueError('--only needs --verify or --benchmark.')
+            if set(args.only or []) - set(local_cut.ROUTES):
+                raise ValueError('Unknown route. Choose from ' + ', '.join(local_cut.ROUTES))
+            installed = engine_runtime.setup(ROOT, args.repair) if args.setup or args.repair else None
+            result = local_cut.capabilities(ROOT)
+            if installed:
+                result['setup'] = installed
+            if args.discover or args.benchmark:
+                result['versions'] = engine_runtime.details(result['tools'])
+                result['accelerators'] = engine_runtime.acceleration()
+                result['python'] = sys.executable
+                result['skills'] = len(data['skills'])
+            if args.verify or args.benchmark:
+                result['checks'] = engine_checks.verify(ROOT, result, args.only, args.benchmark)
             print(json.dumps(result, indent=2))
+            if 'checks' in result:
+                states = [row['state'] for row in result['checks'].values()]
+                return int('failed' in states or 'passed' not in states or (bool(args.only) and 'skipped' in states))
+        elif args.command == 'produce':
+            from tools import local_cut
+            print(json.dumps(local_cut.execute(ROOT, args.slug, args.action, args.shot, args.note), indent=2))
         elif args.command == 'dashboard':
             from tools.dashboard import serve
             serve(ROOT, args.port, new_project)

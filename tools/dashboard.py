@@ -10,7 +10,7 @@ import shutil
 import threading
 from types import SimpleNamespace
 
-from tools import director, production_engine, studio_runtime, shot_engines
+from tools import director, production_engine, studio_runtime, shot_engines, engine_runtime
 
 
 def project_cuts(root, folder, manifest):
@@ -39,7 +39,7 @@ def project_cuts(root, folder, manifest):
     return result
 
 
-def inventory(root):
+def inventory(root, runtimes=None):
     """Detect executable and package presence without loading optional runtimes."""
     tools = {}
 
@@ -89,6 +89,12 @@ def inventory(root):
             ("Hunyuan3D mini weights", "Generate a shape from a cutout on compatible hardware", "weights/tencent/Hunyuan3D-2mini/hunyuan3d-dit-v2-mini/model.fp16.safetensors"),
         ):
             record(name, purpose, (optional / evidence).is_file())
+    runtimes = runtimes or engine_runtime.discover(root)
+    for route, label in (("bloodshot_launcher", "Bloodshot checkout"), ("blood_compiler", "Blood compiler"),
+                         ("browser", "Chromium browser"), ("threejs", "Three.js"),
+                         ("hyperframes", "HyperFrames"), ("remotion", "Remotion"), ("blender", "Blender")):
+        tools[label] = {"found": bool(runtimes[route]),
+                        "purpose": tools.get(label, {}).get("purpose", "Local render dependency")}
     return tools
 
 
@@ -131,7 +137,8 @@ def workspace(root):
         if folder.is_dir() and folder.name not in seen and (folder / "README.md").is_file():
             projects.append(dict(id=folder.name, stage="Legacy", next_action="Read the project README."))
     projects.sort(key=lambda p: p.get("modified", 0), reverse=True)
-    tools = inventory(root)
+    backend = shot_engines.registry(root)
+    tools = inventory(root, backend["tools"])
     skills = {}
     summaries = director.read(root / "hub/dashboard/skills.json")
     for name, item in catalog["skills"].items():
@@ -143,7 +150,6 @@ def workspace(root):
         description = re.search(r"^description:\s*(.+)", header, re.M)
         text = description.group(1).strip('"') if description else item["type"]
         skills[name] = re.split(r"(?<=\.)\s+", text, maxsplit=1)[0]
-    backend = shot_engines.registry(root)
     routing = {name: {"available": row["available"], "reason": row["reason"]}
                for name, row in backend["routes"].items()}
     return dict(hardware=backend["hardware"], routing=routing,
@@ -201,6 +207,7 @@ def serve(root, port, new_project):
     public.update({"/photos/" + p.name: p for p in (assets / "photos").glob("*.jpg")})
     public.update({"/type/" + p.name: p for p in (assets / "type").glob("*.woff2")})
     lock = threading.Lock()
+    runtime_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
         def send_cut(self, slug, key):
@@ -289,7 +296,7 @@ def serve(root, port, new_project):
             self.respond(path.read_bytes(), media)
 
         def do_POST(self):
-            if (self.path not in ("/api/projects", "/api/task", "/api/note") or self.headers.get("Host") != host
+            if (self.path not in ("/api/projects", "/api/task", "/api/note", "/api/engines") or self.headers.get("Host") != host
                     or self.headers.get("Origin") != "http://" + host
                     or self.headers.get_content_type() != "application/json"):
                 return self.send_error(403)
@@ -298,6 +305,25 @@ def serve(root, port, new_project):
                 director.check(0 < size <= 2000000, "Use a brief under 2 MB.")
                 body = json.loads(self.rfile.read(size))
                 director.check(isinstance(body, dict), "Invalid request.")
+                if self.path == "/api/engines":
+                    from tools import engine_checks
+                    action = body.get("action")
+                    director.check(action in ("discover", "verify", "setup", "repair"), "Unknown runtime action.")
+                    if not runtime_lock.acquire(blocking=False):
+                        return self.respond({"error": "A runtime check is already running."}, status=409)
+                    try:
+                        if action in ("setup", "repair"):
+                            result = engine_runtime.setup(root, repair=action == "repair")
+                        else:
+                            registry = shot_engines.registry(root)
+                            if action == "discover":
+                                result = dict(versions=engine_runtime.details(registry["tools"]),
+                                              acceleration=engine_runtime.acceleration())
+                            else:
+                                result = engine_checks.verify(root, registry)
+                        return self.respond(result)
+                    finally:
+                        runtime_lock.release()
                 with lock:
                     if self.path == "/api/projects":
                         result = create(root, body, new_project)

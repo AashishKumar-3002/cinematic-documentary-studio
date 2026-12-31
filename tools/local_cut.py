@@ -23,7 +23,7 @@ def capabilities(root=None):
     report = backends.registry(root or Path.cwd())
     if root:
         from tools.dashboard import inventory
-        report["detected"] = {k: v["purpose"] for k, v in inventory(root).items() if v["found"]}
+        report["detected"] = {k: v["purpose"] for k, v in inventory(root, report["tools"]).items() if v["found"]}
     return report
 
 
@@ -226,6 +226,8 @@ def dispatch(folder, plan, index, script, inventory, temp, fps, benchmark):
         path = inventory["routes"][row["route"]]["runtime"]
         try:
             row["runtime"] = backends.runtime_id(path)
+            if row["route"] in ("threejs", "hyperframes", "remotion"):
+                row["runtime"].extend(backends.runtime_id(inventory["tools"][k]) for k in ("node", "browser"))
         except OSError as exc:
             row["reason"] = str(exc)
             continue
@@ -235,6 +237,10 @@ def dispatch(folder, plan, index, script, inventory, temp, fps, benchmark):
             try:
                 if old.get("source") == record(folder, plan, shot, script, i):
                     row["previous_seconds"] = old["seconds"]
+                    peak = old.get("peak_rss_mb", 0)
+                    free = inventory["hardware"]["available_mb"]
+                    if free and isinstance(peak, (int, float)) and peak > free:
+                        row["reason"] = f"Previous peak {peak} MiB exceeds available {free} MiB."
             except (ValueError, OSError) as exc:
                 row["reason"] = str(exc)
     rows.sort(key=lambda r: (-r["quality"], r.get("previous_seconds", float("inf")), r["index"]))
@@ -256,7 +262,7 @@ def dispatch(folder, plan, index, script, inventory, temp, fps, benchmark):
             external = None
             if take["route"] in backends.EXTERNAL:
                 external = backends.external(take, folder, work, row["runtime"][0],
-                                             shot["out"] - shot["in"], fps, run)
+                                             shot["out"] - shot["in"], fps, run, inventory["tools"], cfg["size"])
             result, row["checks"] = render(folder, selected, cfg, fps, work, external)
             if os.getenv("STUDIO_VISION_RETRY") == "1":
                 row["vision"] = shot_review.assess(result, selected, run)

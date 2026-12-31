@@ -233,7 +233,8 @@ class DirectorTests(unittest.TestCase):
 
     def test_unavailable_bloodshot_and_failed_render(self):
         from unittest.mock import patch
-        with patch.dict("os.environ", {"STUDIO_BLOODSHOT_BINARY": ""}):
+        with patch.dict("os.environ", {"STUDIO_BLOODSHOT_BINARY": "",
+                                       "STUDIO_BLOODSHOT_ROOT": str(self.root / "not-installed")}):
             self.auto_plan([{"route": "bloodshot", "film": "needle", "src": "needle.blood"},
                             self.exposures("a", "a"), self.exposures()])
             result = self.produce("render", "H02")

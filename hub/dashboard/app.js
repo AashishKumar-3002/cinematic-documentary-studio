@@ -590,7 +590,36 @@ function capabilities() {
       $('collection').innerHTML = `<p>${escapeText(hw.os)} · ${hw.threads || '?'} threads ·
         ${memory(hw.ram_mb)} RAM · ${memory(hw.disk_mb)} disk free<br>
         GPU · ${escapeText(gpu || 'Unknown')}</p>
-        <p>Run a shot benchmark to verify detected engines.</p>`;
+        <p>Check versions or render disposable test scenes. Setup and repair use the workspace cache.</p>
+        <div id="runtimeActions" class="actions">
+        <button data-runtime="discover">Check versions</button>
+        <button data-runtime="verify">Test renders</button>
+        <button data-runtime="setup">Install web tools</button>
+        <button data-runtime="repair">Repair web tools</button></div>
+        <pre id="runtimeReport" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>`;
+      const actions = $('runtimeActions');
+      actions.onclick = async event => {
+        const action = event.target.dataset.runtime;
+        if (!action) return;
+        if (['setup','repair'].includes(action) && !confirm('Download locked npm packages and replace the managed web tool cache?')) return;
+        const report = $('runtimeReport');
+        const busy = value => actions.querySelectorAll('button').forEach(b=>b.disabled=value);
+        busy(true);
+        report.textContent = 'Running '+action+'…';
+        try {
+          const response = await fetch('/api/engines',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({action})});
+          const result = await response.json();
+          if (!response.ok) throw Error(result.error || 'Runtime action failed');
+          await refresh();
+          if (!actions.isConnected) return;
+          view.querySelector('button[data-key="engines"]')?.click();
+          ($('runtimeReport') || report).textContent = action === 'verify' ?
+            Object.entries(result).map(([k,v])=>k+' · '+v.state+' · '+(v.reason || v.seconds+'s')).join('\n') :
+            JSON.stringify(result,null,2);
+        } catch (err) { report.textContent = err.message; }
+        finally {busy(false);}
+      };
       searchable(Object.entries(data.routing), items=>items.map(([name,route])=>
         `<article><span class="stamp runtime ${route.available?'ready':''}">${route.available?'Detected':'Unavailable'}</span>
         <h3>${escapeText(name)}</h3><p>${escapeText(route.reason || 'Ready for a test render.')}</p></article>`).join(''),

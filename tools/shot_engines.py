@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 from tools.director import check, filled
-from tools.studio_runtime import find_tool
+from tools import engine_runtime
 
 ALL = ("hold", "motion", "performance")
 ROUTES = {"still": ("hold",), **dict.fromkeys(
@@ -64,36 +64,38 @@ def hardware(root):
 
 
 def registry(root):
-    node = shutil.which("node")
-    blender = shutil.which("blender") or next((str(p) for pat in (
-        ".cache/blender/*/blender.exe", ".cache/blender/*/blender",
-        ".cache/blender/**/Contents/MacOS/Blender") for p in root.glob(pat) if p.is_file()), None)
-    if not blender and Path("/Applications/Blender.app/Contents/MacOS/Blender").is_file():
-        blender = "/Applications/Blender.app/Contents/MacOS/Blender"
-    hf = root / "node_modules/hyperframes/bin/hyperframes.mjs"
-    rem = root / "tools/motion-runtime/node_modules/@remotion/cli/remotion-cli.js"
-    film = os.environ.get("STUDIO_BLOODSHOT_BINARY", "")
-    local = {name: find_tool(name, False) for name in ("ffmpeg", "ffprobe")}
-    available = {"blender": blender, "bloodshot": film if Path(film).is_absolute()
-                 and Path(film).is_file() and os.access(film, os.X_OK) else None,
-                 "layers": sys.executable if importlib.util.find_spec("PIL") else None,
-                 "remotion": str(rem) if node and rem.is_file() else None,
-                 "hyperframes": str(hf) if node and hf.is_file() else None}
-    available["threejs"] = available["hyperframes"]
+    tools = engine_runtime.discover(root)
+    launcher, binary = tools["bloodshot_launcher"], tools["bloodshot_binary"]
+    web = {"threejs", "hyperframes", "remotion"}
     routes = {}
     for name, needs in ROUTES.items():
-        runtime = available.get(name, local["ffmpeg"])
+        runtime = tools.get(name, tools["ffmpeg"])
         reason = None
-        if not all(local.values()):
+        if name == "layers":
+            runtime = sys.executable if importlib.util.find_spec("PIL") else None
+            if not runtime:
+                reason = "Install Pillow into the active Python environment."
+        elif name == "bloodshot":
+            runtime = binary or launcher
+            if not runtime:
+                reason = "Set STUDIO_BLOODSHOT_BINARY or point STUDIO_BLOODSHOT_ROOT at a trusted checkout."
+            elif not binary and not tools["blood_compiler"]:
+                reason = "Found Bloodshot. Run its scripts/bloodshot setup to install the compiler."
+            elif not binary and not os.getenv("STUDIO_BLOODSHOT_ROOT") and os.getenv("STUDIO_TRUST_BLOODSHOT") != "1":
+                reason = "Found a checkout. Review it and set STUDIO_TRUST_BLOODSHOT=1."
+        elif name == "blender" and not runtime:
+            reason = "Install Blender or set STUDIO_BLENDER to its executable."
+        elif name in web:
+            required = ["node", name, "browser"] + (["puppeteer"] if name == "threejs" else [])
+            missing = [k for k in required if not tools[k]]
+            if missing:
+                reason = "Missing " + ", ".join(missing) + ". See studio.py doctor --deep."
+            elif os.getenv("STUDIO_TRUST_WEB") != "1":
+                reason = "Review the local web composition before setting STUDIO_TRUST_WEB=1."
+        if not tools["ffmpeg"] or not tools["ffprobe"]:
             reason = "Install FFmpeg and FFprobe."
-        elif not runtime:
-            reason = {"bloodshot": "Set STUDIO_BLOODSHOT_BINARY to the trusted compiled film.",
-                      "blender": "Install Blender or add it to PATH.",
-                      "layers": "Install Pillow."}.get(name, "Install Node and the local studio runtime.")
-        elif name in ("threejs", "hyperframes", "remotion") and os.getenv("STUDIO_TRUST_WEB") != "1":
-            reason = "Review the local web composition before setting STUDIO_TRUST_WEB=1."
         routes[name] = dict(supports=needs, available=not reason, reason=reason, runtime=runtime)
-    return dict(tools=local, routes=routes, hardware=hardware(root), offline=True)
+    return dict(tools=tools, routes=routes, hardware=hardware(root), offline=True)
 
 
 def candidates(take):
@@ -117,7 +119,9 @@ def blocked(take, inventory):
     hw = inventory["hardware"]
     if route["reason"]:
         return route["reason"]
-    if take["route"] == "bloodshot" and Path(route["runtime"]).stem != take.get("film"):
+    if (take["route"] == "bloodshot"
+            and route["runtime"] != inventory.get("tools", {}).get("bloodshot_launcher")
+            and Path(route["runtime"]).stem != take.get("film")):
         return "Configured Bloodshot film does not match the requested film."
     resources = {"ram": hw["available_mb"] if hw["available_mb"] is not None else hw["ram_mb"],
                  "disk": hw["disk_mb"], "vram": max((g.get("free_mb", 0) for g in hw["gpu"]), default=0)}
@@ -154,18 +158,53 @@ def command(take, src, out, runtime, count):
     return args + [src.parent, "--output", out, "--quality", "delivery"]
 
 
-def external(take, folder, temp, runtime, count, fps, run):
-    src = (folder / take["src"]).resolve()
-    out = temp / "external.mp4"
-    args = command(take, src, out, runtime, count)
+def invoke(args, cwd, env=None):
     with tempfile.TemporaryFile() as log:
-        result = subprocess.run(args, cwd=src.parent, stdin=subprocess.DEVNULL, stdout=log,
+        result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=log, env=env,
                                 stderr=subprocess.STDOUT, timeout=int(os.getenv("STUDIO_TIMEOUT", "3600")))
         if result.returncode:
-            log.seek(max(0, log.tell() - 600))
+            log.seek(max(0, log.tell() - 900))
             raise ValueError(log.read().decode(errors="replace") or f"Renderer exited {result.returncode}")
-    if take["route"] == "blender":
-        run("ffmpeg", "-framerate", str(fps), "-start_number", str(take.get("first", 1)),
+
+
+def bloodshot_render(launcher, film, src, out, preview=False):
+    check(filled(film) and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]*", film), "Choose a Bloodshot film ID.")
+    checkout = Path(launcher).parent.parent
+    examples = checkout / "src/examples"
+    matches = list(examples.glob(f"*/{film}.blood")) + list(examples.glob(f"*/{film}/main.blood"))
+    check(len(matches) == 1, f"Register exactly one {film} under Bloodshot src/examples.")
+    check(matches[0].read_bytes() == src.read_bytes(), "Bloodshot source differs from the tracked project copy.")
+    # verify invokes the launcher's incremental compiler before the scene lint.
+    invoke([launcher, "verify", film], checkout)
+    args = [launcher, "render", film, out]
+    if preview:
+        args += ["--from", "f0", "--to", "f12", "--fps", "24", "--size", "320x180", "--no-audio"]
+    invoke(args, checkout)
+
+
+def external(take, folder, temp, runtime, count, fps, run, tools, size):
+    src = (folder / take["src"]).resolve()
+    out = temp / "external.mp4"
+    name = take["route"]
+    env = dict(os.environ, DO_NOT_TRACK="1", HYPERFRAMES_NO_TELEMETRY="1",
+               HYPERFRAMES_NO_UPDATE_CHECK="1", PUPPETEER_SKIP_DOWNLOAD="true")
+    if name == "bloodshot" and runtime == tools["bloodshot_launcher"]:
+        bloodshot_render(runtime, take.get("film"), src, out)
+    elif name == "threejs" and src.suffix in (".js", ".mjs"):
+        invoke([tools["node"], Path(__file__).with_name("render_three.mjs"), tools["puppeteer"],
+                tools["browser"], runtime, src, temp, str(count), str(float(fps)), *map(str, size)], src.parent)
+    else:
+        if name == "threejs":
+            check(tools["hyperframes"], "Legacy HTML scenes require HyperFrames. Use .mjs for native Three.js.")
+            runtime = tools["hyperframes"]
+        args = command(take, src, out, runtime, count)
+        if name == "remotion":
+            args.append("--browser-executable=" + tools["browser"])
+        if name in ("hyperframes", "threejs"):
+            env["HYPERFRAMES_BROWSER_PATH"] = tools["browser"]
+        invoke(args, src.parent, env)
+    if name == "blender" or (name == "threejs" and src.suffix in (".js", ".mjs")):
+        run("ffmpeg", "-framerate", str(fps), "-start_number", str(take.get("first", 1) if name == "blender" else 0),
             "-i", temp / "frame-%08d.png", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", out)
     check(out.is_file() and out.stat().st_size, "Renderer did not export an MP4.")
     return out
