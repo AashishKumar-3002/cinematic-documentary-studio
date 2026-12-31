@@ -12,6 +12,8 @@ Use `python studio.py motion smooth input.mp4 --style anime --output candidate.m
 
 ## Produce a video locally
 
+Use [Phase 7 long-form production](docs/LONGFORM.md) for chapters, reusable scenes and episode continuity. Plan the included example with `python3.12 video.py longform generation/examples/episode.json --quality preview --plan-only --out output/crossing`.
+
 Use [automated production](docs/PRODUCE.md) to turn a prompt, script or supplied footage into a resumable local job. Start with `python3.12 video.py produce --prompt "Waves roll over a basalt shore." --plan-only --out output/shore`. Inspect the storyboard and run `python3.12 video.py produce --resume output/shore` when your local runtime is ready.
 
 Run `python studio.py doctor --deep` to [discover and verify local engines](docs/RUNTIMES.md).
