@@ -135,6 +135,28 @@ def estimate(samples):
             for v, h, f in zip(level, hiss, low)]
 
 
+def aligned_cues(alignment, total):
+    """Map Piper IPA to rig visemes, on the final post-processed audio clock."""
+    phones = alignment["phones"]
+    check(phones and alignment["samples"] > 0 and phones[-1][2] == alignment["samples"],
+          "Incomplete neural alignment")
+    cues = []
+    previous = 0
+    for i,(phone, first, last) in enumerate(phones):
+        check(first == previous < last, "Discontinuous phoneme timing")
+        previous = last
+        if phone in ("ˈ","ˌ") and i+1 < len(phones):
+            phone = phones[i+1][0]
+        if phone == "ː" and cues:
+            value = cues[-1]["value"]
+        else:
+            value = next((v for group,v in (("^$_ .,:;?!","X"),("bmp","A"),("fv","G"),
+                         ("uʊw","F"),("oɔɒ","E"),("aɑæʌ","D"),("iɪɛeəɐɜɚ","C"),("l","H"))
+                         if phone in group),"B")
+        cues.append(dict(start=first*total/alignment["samples"],end=last*total/alignment["samples"],value=value))
+    return dict(mouthCues=cues)
+
+
 def prepare(root, voice, line, target, sync):
     """Return the exact performance used by both the audio mixer and rig."""
     text = line.get("text")
@@ -142,11 +164,23 @@ def prepare(root, voice, line, target, sync):
     check(filled(text) and "\x00" not in text and emotion in DELIVERY, "Check speech text and emotion")
     speed = number(voice.get("speed", 1), .75, 1.3)
     pitch = number(voice.get("pitch", 1), .8, 1.2)
+    from tools import neural_voice
+    alignment = None
     with TemporaryDirectory(dir=target.parent) as tmp:
         folder = Path(tmp).resolve()
         if "recording" in line:
             engine = "recording"
             data = pcm(asset(root, line["recording"]))
+        elif voice.get("engine") in neural_voice.ENGINES:
+            engine = voice["engine"]
+            p, t = DELIVERY[emotion]
+            aligned = engine == neural_voice.PIPER
+            alignment = neural_voice.synthesize(folder,voice,line,speed*t if aligned else 1)
+            shift = pitch*(p if aligned else 1)
+            tempo = (1 if aligned else speed)/shift
+            filters = "anull" if tempo == shift == 1 else (
+                f"aresample={RATE},asetrate={round(RATE*shift)},aresample={RATE},atempo={tempo:.6f}")
+            data = pcm(folder/"voice.wav",filters)
         else:
             engine, sound = speak(folder, root, voice, text)
             p, t = DELIVERY[emotion]
@@ -160,6 +194,13 @@ def prepare(root, voice, line, target, sync):
         if "cues" in line:
             cues = json.loads(asset(root, line["cues"], {".json"}).read_text(encoding="utf8"))
             method = "provided"
+        elif sync in ("auto","phonemes") and alignment and alignment["phones"]:
+            cues = aligned_cues(alignment,len(samples)/RATE)
+            method = "phonemes"
+            target.with_suffix(".phones.json").write_text(json.dumps(
+                dict(**alignment, final_samples=len(samples), final_rate=RATE, **cues)),encoding="utf8")
+        elif sync == "phonemes":
+            raise ValueError("Phoneme mode needs an aligned Piper voice or supplied cues")
         elif sync == "rhubarb" or (sync == "auto" and shutil.which("rhubarb")):
             cues = json.loads(run(["rhubarb", "-f", "json", "-r", "phonetic", target.resolve()], folder))
             method = "rhubarb"
