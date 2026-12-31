@@ -47,13 +47,9 @@ class AutoMediaTests(unittest.TestCase):
             self.assertFalse(perception.appearance(ref, src)["flagged"])
             ff("-f", "lavfi", "-i", "color=white:s=320x192:d=1", root/"white.mp4")
             self.assertTrue(perception.appearance(ref, root/"white.mp4")["flagged"])
-            result = benchmark.main(["--remix", str(src), "--out", str(out), "--auto-foley",
-                "replace", "--foley-beat", "train approaches in rain", "--foley-beat", "footsteps"])
-            self.assertEqual(result, 2)
-            self.assertEqual(json.loads((out/"benchmark.json").read_text())["status"], "needs_review")
-            events = json.loads((out/"benchmark.json").read_text())["delivery"]["events"]
-            self.assertEqual([e["kind"] for e in events], ["rain", "rail", "footsteps"])
-            self.assertTrue(events[-1]["offsets"])
+            from studio_backend.audio_director import direct, Score
+            ff("-f", "lavfi", "-i", "sine=d=3", root/"rain.wav")
+            direct(src, out, Score(cues=[dict(key="rain", kind="bed", start=0, duration=3)]), root)
             def digest(path):
                 return ff("-i", path, "-map", "0:v", "-c", "copy", "-f", "hash", "-")
             self.assertEqual(digest(src), digest(out/"master.mp4"))

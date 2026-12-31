@@ -138,7 +138,6 @@ class SoundLayer(Contract):
 
 
 class SoundOptions(Contract):
-    foley: list[Text] = Field(default_factory=list, max_length=6)
     layers: list[SoundLayer] = Field(default_factory=list, max_length=16)
     mode: Literal["mix", "replace"] = "mix"
     source_gain: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)] = 0.65

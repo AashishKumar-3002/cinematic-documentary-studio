@@ -1,0 +1,11 @@
+{
+  "cues": [
+    {"key":"rain-platform","kind":"bed","start":0,"duration":10},
+    {"key":"train-approach","kind":"effect","start":0,"duration":3.3,
+     "position":{"pan_start":-0.4,"pan_end":0,"distance_start_m":6,"distance_end_m":1}},
+    {"key":"train-door-open","kind":"effect","start":3.7,"duration":1.4,
+     "position":{"pan_start":0.2}},
+    {"key":"train-departure","kind":"effect","start":6.8,"duration":3.2,
+     "position":{"pan_start":0,"pan_end":0.4,"distance_start_m":1,"distance_end_m":7}}
+  ]
+}

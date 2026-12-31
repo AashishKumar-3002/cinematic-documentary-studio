@@ -28,26 +28,10 @@ distance amplitude capped at unity within one metre. Omitted end values hold the
 start position. Trajectories are linear over the actual cue duration, before delay.
 The mixer retains its limiter and copies the compressed picture stream.
 
-## Offline Foley drafts
+## Audio direction
 
-Run on existing footage without a model, or add --auto-foley mix to a neural
-benchmark to use its prompts. Replace discards all original audio including
-dialogue in the new master. Keep the original. Mix retains it at source_gain.
-Use one description per equal-length beat, up to six, 0.35 seconds minimum
-each and 60 seconds maximum total. Use a manual plan for uneven cuts.
-
-    python -m studio_backend.benchmark --remix input.mp4 --out output/sound-test \
-      --auto-foley replace --foley-beat "Rain. Train approaches." \
-      --foley-beat "Rain. Door opens. Footsteps." --foley-beat "Rain. Train departs."
-
-The video.sound contract takes one video and sound={"foley":["wind","impact"],
-"mode":"mix"} instead of supplied layers. Inspect delivery.events in benchmark.json
-for timing, skipped cues and stereo estimates. Individual cue WAVs remain in
-the sound job folder. English keyword rules select synthesized rain, wind,
-rail, footsteps, door hiss and impacts. Avoid negated cues. Motion peaks at
-12 Hz approximate transient timing. Camera movement may confuse pan and range.
-Distance uses direction words or relative motion area, not measured depth.
-No source separation, neural sound generation, HRTF or Doppler.
+See [Audio director](AUDIO_DIRECTOR.md) for native preservation, recorded layers,
+dialogue and optional video-to-audio inference. The procedural draft has been retired.
 
 ## Recurring subjects
 
@@ -59,5 +43,5 @@ or per-shot images. The video.animate input can be an earlier video take.
 A detailed middle frame becomes the opening image. Use for matching angles,
 since this can repeat framing. Review the anchor.png in the animation job.
 Active-region colour drift triggers the normal --attempts budget then manual
-review. This is not facial recognition or proof of identity. Both opt-in
-modes require human review (benchmark exit 2 with needs_review on success).
+review. This is not facial recognition or proof of identity. Identity reference
+requires human review (benchmark exit 2 with needs_review on success).
