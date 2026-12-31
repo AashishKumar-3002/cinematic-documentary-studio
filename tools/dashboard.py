@@ -203,6 +203,12 @@ def update_project(root, body, note=False):
 def serve(root, port, new_project):
     assets = root / "hub/dashboard"
     public = {"/": assets / "index.html", "/app.js": assets / "app.js", "/style.css": assets / "style.css"}
+    from tools.cut_room import Room
+    room = Room(root)
+    public["/classic"] = public["/"]
+    if (room.dist / "index.html").is_file():
+        public["/"] = room.dist / "index.html"
+        public.update({"/assets/" + p.name: p for p in (room.dist / "assets").glob("*") if p.is_file()})
     public["/sequence.js"] = assets / "sequence.js"
     public.update({"/photos/" + p.name: p for p in (assets / "photos").glob("*.jpg")})
     public.update({"/type/" + p.name: p for p in (assets / "type").glob("*.woff2")})
@@ -273,6 +279,8 @@ def serve(root, port, new_project):
         def do_GET(self):
             if self.headers.get("Host") != host:
                 return self.send_error(403)
+            if re.fullmatch(r"/media/[a-f0-9]{32}\.(mp4|jpg)", self.path):
+                return room.media(self)
             cut = re.fullmatch(r"/cuts/([a-z0-9-]+)/([0-9a-f]{20})", self.path)
             if cut:
                 return self.send_cut(*cut.groups())
@@ -296,6 +304,8 @@ def serve(root, port, new_project):
             self.respond(path.read_bytes(), media)
 
         def do_POST(self):
+            if self.path.startswith("/editor/"):
+                return room.post(self, host)
             if (self.path not in ("/api/projects", "/api/task", "/api/note", "/api/engines") or self.headers.get("Host") != host
                     or self.headers.get("Origin") != "http://" + host
                     or self.headers.get_content_type() != "application/json"):
