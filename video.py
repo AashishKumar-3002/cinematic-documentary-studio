@@ -6,12 +6,15 @@ def main():
     if sys.argv[1:2] == ["voices"]:
         from tools.neural_voice import main as voices
         return voices(sys.argv[2:])
-    if sys.argv[1:2] in (["hybrid"],["enhance"],["produce"]):
+    if sys.argv[1:2] in (["hybrid"],["enhance"],["produce"],["longform"]):
         from ltx_ready import ENV, PYTHON, isolated_env
         from pathlib import Path
         if PYTHON.is_file() and Path(sys.prefix).resolve() != ENV.resolve():
             import subprocess
             return subprocess.call([str(PYTHON), "-Es", __file__, *sys.argv[1:]], env=isolated_env())
+        if sys.argv[1]=="longform":
+            from tools.episode import main as longform
+            return longform(sys.argv[2:])
         if sys.argv[1]=="produce":
             from tools.video_job import main as produce
             return produce(sys.argv[2:])
