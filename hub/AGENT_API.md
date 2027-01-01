@@ -19,3 +19,12 @@ Use this page for backend-managed Rushes projects. Do not begin by reading every
 - Neither assisted nor autonomous mode implies creative approval. Only the owner can authorize autonomous draft selection; the local worker checks native quality, review evidence, input revisions and bounded attempt budgets. Use run_status, job_log and report_page rather than submitting duplicates.
 
 See [setup and production examples](../docs/BACKEND_PRODUCTION.md).
+
+### Audio direction
+
+Use `audio.plan` to propose a sound timeline and `video.audio-direct` to
+render or repair a soundtrack using managed takes. Both use the
+`audio_direction` Render options and share resource policies, owner-local
+provider registration, timed cue overrides and prior audio bible receipts.
+See [Audio director](../docs/AUDIO_DIRECTOR.md) for the typed request shapes,
+low-resource mode, conditional downloads and limitations.

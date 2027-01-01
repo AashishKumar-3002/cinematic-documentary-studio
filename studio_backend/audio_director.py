@@ -6,38 +6,14 @@ import json
 import os
 from pathlib import Path
 import shutil
-from typing import Literal
 
 import numpy as np
-from pydantic import Field
 
-from .contracts import Contract, Slug, SoundLayer, SoundOptions, SpatialOptions, VoiceOptions
-from .adapters import audio_sources, operations, perception
+from .contracts import AudioCue as Cue, AudioScore as Score, SoundLayer, SoundOptions, NativeDuck
+from .resources import ExecutionPolicy, ResourceRegistry, AUDIO_PROVIDERS
+from .adapters import audio_selection, audio_sources, operations, perception, dialogue as dialogue_engine
 from .adapters.foley import trajectory
 from .adapters.operations import find_tool, probe, run, save
-
-
-class Cue(Contract):
-    key: Slug
-    kind: Literal["bed", "effect", "dialogue"]
-    start: float = Field(ge=0, le=86400)
-    duration: float = Field(gt=0, le=600)
-    movement: str = Field(default="", max_length=200)
-    position: SpatialOptions | None = None
-    gain: float | None = Field(default=None, gt=0, le=1)
-    speaker: Slug | None = None
-    line: str = Field(default="", max_length=1000)
-    missing: bool = False
-
-
-class ReferenceVoice(Contract):
-    engine: Literal["chatterbox"]
-    name: Slug
-
-
-class Score(Contract):
-    cast: dict[Slug, VoiceOptions | ReferenceVoice] = Field(default_factory=dict, max_length=32)
-    cues: list[Cue] = Field(default_factory=list, max_length=16)
 
 
 def waveform(video, start, duration):
@@ -110,7 +86,15 @@ def observe(video, seconds, cast, history):
 
 
 def direct(video, out, score, library, *, vision=False, online=False, provider=None,
-           previous=None, chatterbox=False, plan_only=False):
+           previous=None, chatterbox=False, plan_only=False, allow_meta=False, clap=False,
+           policy=None, assets=None, registry=None, voice_download=False):
+    # Legacy provider option remains a preference. Explicit policies take precedence.
+    if policy is None:
+        policy = ExecutionPolicy(mode="prefer", provider=provider) if provider and provider != "auto" else ExecutionPolicy()
+    registry = registry or ResourceRegistry()
+    if policy.resource_mode == "quality" and os.getenv("RUSHES_CLAP_ROOT") and os.getenv("RUSHES_CLAP_PYTHON"):
+        clap = True
+    assets = assets or {}
     video, out, library = video.resolve(), out.resolve(), library.resolve()
     info = probe(video)
     picture = next(s for s in info["streams"] if s["codec_type"] == "video")
@@ -129,8 +113,14 @@ def direct(video, out, score, library, *, vision=False, online=False, provider=N
     if any(e == "neural" or not key for e, key in identities) or len(set(identities)) != len(cast):
         raise ValueError("Pin a distinct named Piper voice or Qwen speaker per character")
     history = list(previous.get("history", []))
+    resolved = Score(cast=previous.get("resolved_cast", {})).cast
+    for who, voice in resolved.items():
+        if who not in cast:
+            raise ValueError("Invalid resolved cast")
+    if set(score.voice_fallbacks) - set(cast):
+        raise ValueError("Fallback voices need a cast member")
     report = dict(cast={k: v.model_dump() for k, v in cast.items()}, history=history,
-                  events=[], status="needs_review", native_stream=native)
+                  events=[], status="needs_review", native_stream=native, policy=policy.model_dump())
     cues = list(score.cues)
     if vision:
         answer, times = observe(video, duration, cast, history)
@@ -138,16 +128,17 @@ def direct(video, out, score, library, *, vision=False, online=False, provider=N
         manual = {c.key for c in cues}
         for item in answer["cues"]:
             c = Cue.model_validate(item)
-            if c.kind == "dialogue" or c.missing or c.line or c.speaker or c.gain is not None:
+            if (c.kind == "dialogue" or c.missing or c.line or c.speaker or c.gain is not None
+                    or c.delivery or c.asset_alias or c.asset_index or c.policy or c.source_start or c.native_gain is not None):
                 raise ValueError("Vision can only suggest background and effect cues")
             if c.key not in manual:
                 cues.append(c)
-    plan = Score(cast=cast, cues=sorted(cues, key=lambda c: c.start))
+    plan = Score(cast=cast, voice_fallbacks=score.voice_fallbacks, cues=sorted(cues, key=lambda c: c.start))
     work = []
     for c in plan.cues:
         if c.start + c.duration > duration + .001:
             raise ValueError(f"{c.key} exceeds cut duration")
-        if native and c.kind == "bed" and not c.missing and c.duration >= .5:
+        if native and c.kind == "bed" and not c.missing and not (c.asset_index or c.asset_alias or c.policy) and c.duration >= .5:
             gaps = list(bed_gaps(video, c))
             if gaps:
                 work.extend(gaps)
@@ -156,17 +147,23 @@ def direct(video, out, score, library, *, vision=False, online=False, provider=N
     if len(work) > 16:
         raise ValueError("Too many repairs for a single cut. Split the sound plan.")
     pins = dict(previous.get("voice_hashes", {}))
-    for who, voice in cast.items():
-        if voice.engine == "chatterbox" and not plan_only:
-            if not chatterbox:
-                raise ValueError("Confirm rights to voice references with --authorized-chatterbox")
-            fingerprint = operations.digest(library / "voices" / (voice.name + ".wav"))
+    for who, voice in {**cast, **resolved}.items():
+        if voice.engine == "chatterbox" and not plan_only and chatterbox:
+            ref = registry.resolve(voice.reference_alias) if voice.reference_alias else library / "voices" / (voice.name + ".wav")
+            if not ref.is_file() and who not in pins:
+                continue
+            fingerprint = operations.digest(ref)
             if pins.setdefault(who, fingerprint) != fingerprint:
                 raise ValueError(f"Voice recording changed for {who}")
     if len(set(pins.values())) != len(pins):
         raise ValueError("Duplicate voice recordings in cast")
     report["voice_hashes"] = pins
-    layers, tracks = [], []
+    report["provider_catalog"] = {name: {**info, "runtime_configured": bool(os.getenv(f"RUSHES_{name.upper()}_PYTHON"))
+                                         if not info.get("local_voice_runtime") and name not in ("recordings","piper-aligned")
+                                         else None}
+                                  for name, info in AUDIO_PROVIDERS.items()}
+    voice_pins = dict(previous.get("voice_pins", {}))
+    layers, tracks, ducks = [], [], []
     samples = None
     for i, cue in enumerate(work):
         end = cue.start + cue.duration
@@ -175,37 +172,90 @@ def direct(video, out, score, library, *, vision=False, online=False, provider=N
         dialogue = cue.kind == "dialogue"
         if dialogue and (not cue.line or cue.speaker not in cast):
             raise ValueError("Every line needs text and a pinned cast member")
-        if not dialogue and (cue.line or cue.speaker):
+        if not dialogue and (cue.line or cue.speaker or cue.delivery):
             raise ValueError("Only dialogue may contain lines or speakers")
         event = dict(cue=cue.model_dump(), decision="pending")
         report["events"].append(event)
-        if native and not cue.missing and audible(video, cue.start, cue.duration):
+        selected = cue.policy or policy
+        if dialogue and cue.policy is None and selected.provider not in (None,"qwen","piper-aligned","chatterbox"):
+            selected = ExecutionPolicy(resource_mode=selected.resource_mode, max_attempts=selected.max_attempts)
+        if not dialogue and cue.policy is None and selected.provider in ("qwen","piper-aligned","chatterbox"):
+            selected = ExecutionPolicy(resource_mode=selected.resource_mode, max_attempts=selected.max_attempts)
+        explicit = cue.asset_index is not None or cue.asset_alias is not None
+        if cue.source_start and not explicit:
+            raise ValueError("source_start requires an explicit recording")
+        if cue.asset_index is not None and cue.asset_alias is not None:
+            raise ValueError("Choose one recording source")
+        if cue.native_gain is not None and not (cue.missing or explicit):
+            raise ValueError("Native attenuation requires an explicit repair")
+        if native and not cue.missing and not explicit and cue.policy is None and audible(video, cue.start, cue.duration):
             event["decision"] = "keep-native"
+            event["evidence"] = "audible only"
+            if clap and not dialogue and selected.resource_mode != "low":
+                folder = out / f"native-{i:03}"
+                folder.mkdir()
+                clip = audio_selection.excerpt(folder, video, cue.start, cue.duration, "sample")
+                margin = audio_selection.semantic(cue, [clip])[0]
+                event.update(native_margin=margin, evidence="CLAP relative match",
+                             review_suggested=margin <= 0)
+                # A classifier mismatch is insufficient authority to overwrite a live mix.
         elif plan_only:
+            if explicit:
+                path = registry.resolve(cue.asset_alias) if cue.asset_alias else assets.get(cue.asset_index)
+                if not path or not path.is_file():
+                    raise ValueError("Explicit source not available")
+                event["resource_ready"] = True
             event["decision"] = "proposed"
+            event["candidates"] = ([v.engine for v in [cast[cue.speaker], *score.voice_fallbacks.get(cue.speaker, [])]]
+                                   if dialogue else selected.candidates(
+                                       ["mmaudio", "thinksound"] + (["audiogen"] if allow_meta else []) + ["recordings"],
+                                       lightweight=("recordings",))) if not explicit else ["provided-asset"]
         else:
             folder = out / f"cue-{i:03}"
             folder.mkdir()
-            if dialogue:
-                if cast[cue.speaker].engine == "chatterbox":
-                    ref = library / "voices" / (cast[cue.speaker].name + ".wav")
-                    if not ref.is_file():
-                        raise ValueError(f"Missing authorized speaker recording {ref}")
-                    path = audio_sources.generate("chatterbox", folder, video, cue, ref)
-                    event["decision"] = "chatterbox"
-                else:
-                    operations.speech(folder, dict(voice=cast[cue.speaker].model_dump(), prompt=cue.line))
-                    path = folder / "voice.wav"
-                    event["decision"] = cast[cue.speaker].engine
+            if explicit:
+                path = registry.resolve(cue.asset_alias) if cue.asset_alias else assets.get(cue.asset_index)
+                if path is None:
+                    raise ValueError("Missing managed audio input")
+                if not path.is_file() or not any(st["codec_type"] == "audio" for st in probe(path)["streams"]):
+                    raise ValueError("Explicit asset must contain audio")
+                event.update(decision="provided-asset", source_start=cue.source_start,
+                             source_sha256=operations.digest(path))
+                if float(probe(path)["format"]["duration"]) <= cue.source_start:
+                    raise ValueError("Explicit source offset is beyond the recording")
+                path = audio_selection.excerpt(folder, path, cue.source_start, cue.duration, "provided")
+            elif dialogue:
+                who = cue.speaker
+                choices = [resolved[who]] if who in resolved else [cast[who], *score.voice_fallbacks.get(who, [])]
+                # Prior choice always wins; never recast to satisfy temporary resource pressure.
+                if who not in resolved:
+                    by_engine = {v.engine:v for v in choices}
+                    if len(by_engine) != len(choices):
+                        raise ValueError("Specify at most one voice per fallback engine")
+                    names = selected.candidates(list(by_engine), lightweight=("piper-aligned",))
+                    choices = [by_engine[n] for n in names]
+                path, winner = dialogue_engine.render(folder, video, cue, choices, library, event,
+                    selected.resource_mode == "low", chatterbox, voice_download, audible, registry)
+                if path is None:
+                    if selected.mode == "strict":
+                        event["strict_failed"] = True
+                    continue
+                identity = (winner.engine, winner.speaker if winner.engine == "qwen" else winner.name)
+                for other, voice in {**cast, **resolved}.items():
+                    if other != who and identity == (voice.engine, voice.speaker if voice.engine == "qwen" else voice.name):
+                        raise ValueError("Fallback voice duplicates another character")
+                pin = event["voice_pin"]
+                if voice_pins.setdefault(who, pin) != pin:
+                    raise ValueError(f"Pinned voice weights changed for {who}")
+                if winner.engine == "chatterbox":
+                    pins[who] = pin["reference_sha256"]
+                    if len(set(pins.values())) != len(pins):
+                        raise ValueError("Duplicate reference recordings")
+                resolved[who] = winner
             else:
-                path, credit = audio_sources.recording(cue.key, library, online)
-                if path:
-                    event.update(decision=credit["provider"], credit=credit)
-                elif provider:
-                    path = audio_sources.generate(provider, folder, video, cue)
-                    event["decision"] = provider
-                else:
-                    event["decision"] = "missing-recording"
+                path = audio_selection.choose(folder, video, cue, library, online, selected,
+                                              event, allow_meta, clap and selected.resource_mode != "low")
+                if path is None:
                     continue
             length = float(probe(path)["format"]["duration"])
             if dialogue and length > cue.duration + .01:
@@ -219,29 +269,75 @@ def direct(video, out, score, library, *, vision=False, online=False, provider=N
                 block = samples[int(cue.start*perception.FPS):round(end*perception.FPS)]
                 if len(block) > 1:
                     spatial = trajectory(perception.motion(block), cue.movement)
-            gain = cue.gain or {"bed": .16, "effect": .65, "dialogue": .95}[cue.kind]
+            gain = cue.gain if cue.gain is not None else {"bed": .16, "effect": .65, "dialogue": .95}[cue.kind]
+            if not dialogue and event["decision"] not in ("local", "provided-asset"):
+                peak, rms = audio_selection.levels(audio_selection.pcm(path, cue.duration))
+                base = waveform(video, cue.start, cue.duration) if native else np.zeros(1)
+                background = float(np.sqrt(np.mean(base**2))) if base.size else 0.
+                target = min(.12, max(.045, background*.8))
+                if cue.kind == "bed":
+                    target *= .3
+                adjustment = min(8., .88/peak, target/rms)
+                adjusted = folder / "balanced.wav"
+                run(find_tool("ffmpeg"), "-v", "error", "-i", path, "-t", cue.duration,
+                    "-af", f"volume={adjustment},alimiter=limit=0.95:level=0:latency=1",
+                    "-ar", 48000, adjusted)
+                event.update(source_rms=rms, native_rms=background, level_factor=adjustment)
+                path = adjusted
             layers.append(SoundLayer(label=cue.key, start=cue.start, duration=cue.duration,
                                      gain=gain, loop=cue.kind == "bed", spatial=spatial,
                                      fade=0 if dialogue else min(.04, length/3, cue.duration/3)))
+            if cue.native_gain is not None:
+                ducks.append(NativeDuck(start=cue.start, duration=cue.duration, gain=cue.native_gain))
             tracks.append(path)
             event.update(track=str(path), sha256=operations.digest(path))
         if dialogue and not plan_only:
             history.append(dict(speaker=cue.speaker, line=cue.line, start=cue.start, source=event["decision"]))
+    report["voice_pins"] = voice_pins
+    report["resolved_cast"] = {k:v.model_dump() for k,v in resolved.items()}
+    report["limitations"] = ["Audio classification and motion estimates are advisory.",
+                             "Native attenuation affects the whole mixed interval; no stem isolation."]
+    report["unresolved"] = [e["cue"]["key"] for e in report["events"]
+                            if e["decision"] in ("resource-required", "missing-recording", "missing-dialogue", "unconfirmed-recording") or e.get("review_suggested")]
     save(out/"score.json", plan.model_dump())
     if plan_only:
-        report["status"] = "plan"
+        report["status"] = "needs_review"
+        report["plan_only"] = True
     save(out/"direction.json", report)
     if plan_only:
         return report
+    if any(e.get("strict_failed") for e in report["events"]):
+        raise ValueError("Strict provider unavailable; inspect direction.json")
     if layers:
-        mix = SoundOptions(layers=layers, mode="mix", source_gain=1)
+        mix = SoundOptions(layers=layers, native_ducks=ducks, mode="mix", source_gain=1)
         save(out/"mix.json", mix.model_dump())
         operations.sound(out, {"sound": mix.model_dump()}, [video, *tracks])
         (out/"generated.mp4").rename(out/"master.mp4")
     elif native and audible(video, 0, duration):
         shutil.copyfile(video, out/"master.mp4")
     else:
-        raise ValueError("No audible source. Supply recordings, a score or an optional provider.")
+        raise ValueError("No audible source. Supply recordings, a score or an optional provider; inspect direction.json.")
+    report["output_sha256"] = operations.digest(out/"master.mp4")
+    master = out/"master.mp4"
+    def packet_hash(path):
+        return run(find_tool("ffmpeg"), "-v", "error", "-i", path, "-map", "0:v:0",
+                   "-c:v", "copy", "-f", "hash", "-").stdout
+    if packet_hash(video) != packet_hash(master):
+        raise ValueError("Audio direction changed video packets")
+    report["mix_review"] = {"audible": audible(master, 0, duration), "video_unchanged": True,
+                            "native_preserved": not layers, "listening_review": "pending"}
+    for i, event in enumerate(report["events"]):
+        c = Cue.model_validate(event["cue"])
+        data = waveform(master, c.start, c.duration)
+        event["mix_rms"] = float(np.sqrt(np.mean(data**2))) if data.size else 0.
+        if clap and policy.resource_mode != "low" and c.kind != "dialogue" and event.get("track"):
+            folder = out/f"mix-review-{i:03}"
+            folder.mkdir()
+            clip = audio_selection.excerpt(folder, master, c.start, c.duration, "sample")
+            event["mix_margin"] = audio_selection.semantic(c, [clip])[0]
+            if event["mix_margin"] <= 0 and c.key not in report["unresolved"]:
+                report["unresolved"].append(c.key)
+    save(out/"direction.json", report)
     return report
 
 
@@ -255,7 +351,17 @@ def main(argv=None):
     parser.add_argument("--vision", action="store_true")
     parser.add_argument("--plan-only", action="store_true")
     parser.add_argument("--freesound", action="store_true", help="Send effect search terms to Freesound")
-    parser.add_argument("--provider", choices=["mmaudio", "thinksound", "audiogen"])
+    parser.add_argument("--provider", choices=["auto", "recordings", "mmaudio", "thinksound", "audiogen", "chatterbox", "qwen", "piper-aligned"],
+                        default="auto")
+    parser.add_argument("--resource-mode", choices=["auto","low","balanced","quality"], default="auto")
+    parser.add_argument("--low-resource", action="store_true")
+    parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--resource-config", type=Path)
+    parser.add_argument("--asset", action="append", default=[], help="Index=PATH (owner-only; cue asset_index)")
+    parser.add_argument("--runtime-path", type=Path)
+    parser.add_argument("--model-path", type=Path, help="Trusted local provider checkout or CLAP snapshot in machine config")
+    parser.add_argument("--download-voices", action="store_true")
+    parser.add_argument("--clap", action="store_true", help="Score native and proposed cues with local CLAP")
     parser.add_argument("--noncommercial-audiogen", action="store_true")
     parser.add_argument("--authorized-chatterbox", action="store_true", help="Use authorized voice recordings")
     args = parser.parse_args(argv)
@@ -263,9 +369,27 @@ def main(argv=None):
         parser.error("Review AudioGen CC BY-NC 4.0 and pass --noncommercial-audiogen for noncommercial use")
     score = Score.model_validate_json(args.score.read_bytes()) if args.score else Score()
     previous = json.loads(args.previous.read_bytes()) if args.previous else None
-    report = direct(args.video, args.out, score, args.library, vision=args.vision,
-                    online=args.freesound, provider=args.provider, previous=previous,
-                    chatterbox=args.authorized_chatterbox, plan_only=args.plan_only)
+    machine = ResourceRegistry.load(args.resource_config)
+    if args.runtime_path or args.model_path:
+        from .resources import RuntimeResource
+        if args.provider not in ("mmaudio","thinksound","audiogen","chatterbox","qwen") or not args.runtime_path:
+            parser.error("Explicit paths require a named provider and --runtime-path")
+        machine.providers[args.provider] = RuntimeResource(python=str(args.runtime_path),
+                                                           root=str(args.model_path) if args.model_path else None)
+    assets = {}
+    for value in args.asset:
+        index, path = value.split("=", 1)
+        assets[int(index)] = Path(path).expanduser().resolve(strict=True)
+    if args.strict and args.provider == "auto":
+        parser.error("--strict requires a named --provider")
+    mode = "strict" if args.strict else "prefer" if args.provider != "auto" else "auto"
+    policy = ExecutionPolicy(mode=mode, provider=None if args.provider == "auto" else args.provider,
+                             resource_mode="low" if args.low_resource else args.resource_mode)
+    with machine.environment():
+        report = direct(args.video, args.out, score, args.library, vision=args.vision,
+                        online=args.freesound, policy=policy, previous=previous, assets=assets, registry=machine,
+                        chatterbox=args.authorized_chatterbox, plan_only=args.plan_only,
+                        allow_meta=args.noncommercial_audiogen, clap=args.clap, voice_download=args.download_voices)
     print(json.dumps(dict(report=str(args.out/"direction.json"), status=report["status"],
                           decisions=[e["decision"] for e in report["events"]])))
 

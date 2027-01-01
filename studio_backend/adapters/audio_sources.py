@@ -13,26 +13,34 @@ ROOT = Path(__file__).resolve().parents[2]
 SFX = ROOT / ".agents/skills/video-shotcraft/assets/scripts/sfx-source.py"
 
 
-def recording(key, library, online):
+def local(key, library):
     for ext in ("wav", "flac", "mp3"):
         path = library / f"{key}.{ext}"
         if path.is_file():
             return path, {"provider": "local"}
+    return None, {}
+
+
+def recordings(key, library, online, event):
     cache = library / "freesound" / key
     manifest = cache / "audio-manifest.json"
-    if not manifest.exists() and online:
-        result = run(sys.executable, SFX, "search", key.replace("-", " "), "--limit", "1")
-        rows = json.loads(result.stdout)["results"]
-        if rows:
-            run(sys.executable, SFX, "get", str(rows[0]["id"]), "--out-dir", cache)
+    existing = json.loads(manifest.read_text(encoding="utf8"))["assets"] if manifest.exists() else []
+    if online and len(existing) < 3:
+        try:
+            result = run(sys.executable, SFX, "search", key.replace("-", " "), "--limit", "6")
+            rows = json.loads(result.stdout)["results"]
+            ids = [str(r["id"]) for r in rows if r["id"] not in {a["id"] for a in existing}]
+            if ids:
+                run(sys.executable, SFX, "get", *ids[:3-len(existing)], "--out-dir", cache)
+        except (ValueError, OSError, subprocess.SubprocessError, KeyError) as exc:
+            event["search_warning"] = str(exc)[-300:]
     if manifest.exists():
         for row in json.loads(manifest.read_text(encoding="utf8"))["assets"]:
             path = cache / Path(row["file"]).name
             if row["license"] == "CC0-1.0" and path.is_file():
                 if hashlib.sha256(path.read_bytes()).hexdigest() != row["sha256"]:
                     raise ValueError(f"Changed Freesound asset for {key}")
-                return path, row
-    return None, {}
+                yield path, row
 
 
 def runtime(provider):
@@ -45,13 +53,15 @@ def runtime(provider):
 
 def generate(provider, folder, video, cue, reference=None):
     python = runtime(provider)
+    launcher = [python, "-I", Path(__file__).with_name("offline_audio.py")]
     duration = str(cue.duration)
-    prompt = cue.key.replace("-", " ")
+    prompt = cue.line or f"Isolated {cue.key.replace('-', ' ')} {cue.movement}, natural location sound, no speech or music"
     if provider in ("audiogen", "chatterbox"):
         output = folder / "audio.wav"
         job = dict(provider=provider, text=cue.line or prompt, duration=cue.duration,
-                   reference=str(reference), output=str(output))
-        subprocess.run([python, "-I", Path(__file__).with_name("audio_worker.py")],
+                   reference=str(reference), output=str(output),
+                   root=os.getenv(f"RUSHES_{provider.upper()}_ROOT"))
+        subprocess.run([*launcher, Path(__file__).with_name("audio_worker.py")],
                        input=json.dumps(job).encode(), check=True, timeout=1200)
         return output
     key = f"RUSHES_{provider.upper()}_ROOT"
@@ -67,11 +77,11 @@ def generate(provider, folder, video, cue, reference=None):
     results.mkdir(parents=True)
 
     def invoke(script, *args):
-        subprocess.run([python, script, *args], cwd=root, check=True, timeout=1200)
+        subprocess.run([*launcher, script, *args], cwd=root, check=True, timeout=1200)
 
     if provider == "mmaudio":
         invoke("demo.py", "--video", clip, "--duration", duration, "--prompt", prompt,
-               "--output", results)
+               "--negative_prompt", "music, speech, static, distortion", "--output", results)
         return results / "demo.flac"
     if provider != "thinksound":
         raise ValueError("Unsupported provider")

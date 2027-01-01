@@ -39,7 +39,11 @@ class Studio:
     def discover(self):
         return {"api_version": 1, "workflows": {key: val["purpose"] for key, val in
                 self.knowledge.data["workflows"].items()}, **registry.capability_list(self.root),
-                "model_policy": "Existing video role pins; no model names or downloads selected by the agent.",
+                "model_policy": "Video role pins; audio execution policies select installed providers. Downloads and local paths require owner configuration.",
+                "audio_direction": {"plan": "audio.plan", "render": "video.audio-direct",
+                                    "schema": "AudioDirection", "resource_modes": ["auto","low","balanced","quality"],
+                                    "provider_modes": ["auto","prefer","strict"],
+                                    "downloads": "Opt-in request and owner machine permission; no model installation by agents."},
                 "skill_count": len(self.knowledge.data["skills"]),
                 "review_policy": "Owner review by default. Owner-authorized autonomous runs may select drafts, not claim creative approval.",
                 "production_runs": {"policies": ["manual", "technical-preview", "local-vision"], "schema": "ProductionRun"}}

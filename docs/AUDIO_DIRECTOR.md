@@ -1,90 +1,187 @@
-# Audio director
+# Audio direction and resource policies
 
-Run on a finished cut in the backend environment. The owner CLI uses the same
-mixer as video.sound. It has no automatic network access by default. HTTP and
-MCP callers continue to use managed tracks and SoundOptions. Old experimental
---auto-foley and --foley-beat flags and sound.foley payloads are retired.
-Procedural motion graphics tools remain independent.
+The director consumes an existing cut. It plans timed sound cues, preserves
+audible native audio by default, resolves missing or expressly requested
+sounds, and uses the existing mixer. The picture is packet-copied and checked.
+Every output requires creative listening review. Old experimental procedural
+Foley flags remain retired.
 
-## Audition without rerendering
+## Local owner workflow
 
-    python -m studio_backend.audio_director film.mp4 --vision --plan-only --out review
-    python -m studio_backend.audio_director film.mp4 --score review/score.json --library sounds --out audition
+```sh
+python -m studio_backend.audio_director film.mp4 --vision --plan-only --out audio-plan
+python -m studio_backend.audio_director film.mp4 --score audio-plan/score.json --out audio-mix
+```
 
-Use a fresh output directory each time. Vision requires an installed local
-Ollama vision model named in STUDIO_VISION_MODEL. The director sends up to
-18 ordered images and recent dialogue context to localhost. Check observations
-in direction.json, then adjust the score. The owner can skip vision entirely
-and supply a score. See generation/examples/train.audio.json for a ten-second
-cut. Its timings are illustrative. Edit them against the actual picture.
+Use fresh output directories. To test real effects on a previously generated
+film, mark a cue `missing: true` in the score; `native_gain` can optionally
+attenuate the entire native mix only within that cue's time interval. Native
+audio is kept otherwise. Add `--freesound` to permit recorded-effect downloads
+only after local sources and eligible providers have failed. Use
+`--low-resource` (or `--resource-mode low`) to skip neural effects and use
+recordings/Piper. No unrelated models are installed.
 
-A cue is a timed request. Keep the existing sound by default. Set missing to
-true on a specific cue to add it even over audible sound. This preserves
-dialogue but cannot subtract a bad train from a combined recording. Use the
-explicit replacement workflow in PRODUCTION_CONTINUITY.md only if the entire
-mix should be discarded. No changes means a byte-identical copy.
+### Resource policy
 
-Bed gaps of at least half a second are estimated at 100 ms resolution.
-Quiet passages can be intentional. Sound elsewhere in the mix can mask a
-missing effect. Audibility does not identify the source or verify words.
-Beds loop at lower default gain. Use seamless recordings. Effects use estimated
-pan and distance or 12 Hz motion fallback for cuts up to 60 seconds. Explicit
-position overrides motion. Camera movement can mislead estimates. Set gain
-after listening since recordings differ in level. The mixer limits peaks.
-Split long programs by scene (600 seconds and 16 layers per cut).
+| Mode | Behaviour |
+| --- | --- |
+| auto | Prefer synchronized generation for unresolved effects; recorded beds and owner recordings first |
+| low | Recorded effects and pinned Piper dialogue only |
+| balanced | Cached recordings before neural effects |
+| quality | Neural effects first; local CLAP when configured for semantic review |
+| prefer | Preferred provider first among eligible providers, then alternatives |
+| strict | Only the named provider, or a reported error |
 
-## Sources
+The policy is a validated shared ExecutionPolicy contract. Resource mode and
+provider mode are separate properties. Automatic admission uses conservative
+free-memory estimates and installed environments, not a guarantee of device
+performance. A strict mode never bypasses a low-resource restriction.
+Explicit cue assets take precedence. Native sound is preserved until a cue is
+marked missing or explicitly overridden.
 
-1. Native audio, unless an owner marks a cue missing.
-2. Local file named after the cue key under --library (WAV, FLAC or MP3),
-   then a matching cached CC0 Freesound preview.
-3. Optional --freesound sends search terms online through the existing
-   video-shotcraft sfx-source.py utility. The first relevance result is an
-   audition candidate. Check its credits and sound before publishing.
-   A failed download surfaces an error. Rerun offline if unavailable.
-4. One explicitly selected --provider for unresolved effects. Without a source,
-   inspect missing-recording in direction.json. No synthetic noise fallback.
+### Machine-local paths
 
-Install optional engines separately and review model terms and download
-behavior before running. Set RUSHES_MMAUDIO_PYTHON, RUSHES_THINKSOUND_PYTHON,
-RUSHES_AUDIOGEN_PYTHON or RUSHES_CHATTERBOX_PYTHON to absolute interpreter paths.
-For mmaudio and thinksound also set RUSHES_MMAUDIO_ROOT or RUSHES_THINKSOUND_ROOT
-to the respective trusted local upstream checkout. These experimental bridges
-invoke upstream scripts on trimmed silent clips. They may generate an entire
-soundscape per clip, so audition one cue at a time. AudioGen uses only the
-cue key as text and requires --noncommercial-audiogen (facebook/audiogen-medium,
-CC BY-NC 4.0). No model is installed by Rushes. Third-party scripts can download
-weights. No GPU compatibility or quality qualification is implied.
+Create a private config JSON outside the repository and set
+RUSHES_RESOURCE_CONFIG to its absolute path (or use --resource-config).
+Paths can differ on macOS, Windows and Linux. Example:
 
+```json
+{
+  "providers": {
+    "mmaudio": {"python": "/path/to/mmaudio/python", "root": "/path/to/MMAudio"},
+    "thinksound": {"python": "/path/to/thinksound/python", "root": "/path/to/ThinkSound"},
+    "audiogen": {"python": "/path/to/audiocraft/python", "root": "/path/to/audiogen-medium"},
+    "chatterbox": {"python": "/path/to/chatterbox/python", "root": "/path/to/chatterbox-weights"},
+    "qwen": {"python": "/path/to/qwen/python", "root": "/path/to/qwen-weights"},
+    "clap": {"python": "/path/to/clap/python", "root": "/path/to/clap-htsat-unfused"}
+  },
+  "libraries": {"sounds": "/path/to/sounds", "voices": "/path/to/voices"},
+  "allow_sound_downloads": false,
+  "allow_voice_downloads": false,
+  "allow_noncommercial": false,
+  "allow_reference_voices": false
+}
+```
+
+Only add installed providers. For MMAudio and ThinkSound the root is an
+upstream checkout with its dependencies and weights already staged. For
+AudioGen and Chatterbox the root is a local model snapshot. For Qwen the
+registry maps to the existing STUDIO_QWEN_PYTHON and STUDIO_QWEN_MODEL.
+Environment variables from earlier releases still work. Optional provider
+processes set offline Hugging Face flags and block Python socket connections
+to avoid incidental downloads. This is a guard for trusted engine code and
+not an OS-level sandbox. Install, license-review and stage model weights
+explicitly as needed; the director never installs all supported models.
+
+For a specific engine:
+
+```sh
+python -m studio_backend.audio_director film.mp4 --score score.json \
+  --provider mmaudio --strict --runtime-path ~/venvs/mmaudio/bin/python \
+  --model-path ~/Models/MMAudio --out mmaudio-test
+```
+
+An effect can refer to a registered alias `"asset_alias":"sounds/door.wav"`,
+or use `"asset_index":1` with the owner CLI argument
+`--asset '1=/path/to/door.wav'`. Set `source_start` to the beginning of the
+desired excerpt inside the recording. Alias resolution rejects traversal
+outside the owner-configured library, including symlink escape.
+
+## Source routing and quality
+
+- Keep native audio intact unless repairing a cue. Audibility alone cannot
+  verify a specific sound or transcribe dialogue.
+- MMAudio and ThinkSound consume the actual timed video excerpt; AudioGen
+  consumes a text prompt. AudioGen's published weights are CC BY-NC 4.0,
+  require `--noncommercial-audiogen`, and are omitted from commercial/default
+  selection. The three routes are optional bridges to trusted upstream
+  installations; no new model inference has been qualified on real hardware.
+- Existing Freesound sourcing verifies CC0 metadata and caches previews.
+  When permitted and needed, compare up to three recordings and multiple
+  candidate excerpts using envelope shape (approach, recession, transient
+  onset, bed continuity) and weak metadata relevance. `--clap` adds
+  local audio/text relative scoring against distractors. This is advisory.
+  Peak energy alone cannot identify an event. Without CLAP, listen to each
+  excerpt; selection is heuristic. The renderer trims at the chosen offset,
+  estimates bounded cue levels and pans/attenuates point sources.
+- Only explicit `native_gain` attenuates native sound in selected intervals.
+  It affects all sounds in that interval. If native dialogue overlaps, use
+  separately supplied clean stems or do not attenuate the mixed audio.
+  Automatic isolated-stem removal is not implemented. No synthetic static
+  fallback. If no source is usable, the report records unresolved cues;
+  an untouched, audible native master remains available.
+- Final report includes the video packet check, RMS for mixed cues, native
+  and final CLAP comparisons when enabled, provenance and unresolved events.
+  Semantic quality and lip sync still require listening/visual review.
+
+## Audio bible and speech
+
+Use persistent cast choices with explicit fallback voice candidates. Qwen
+and Chatterbox give expressive voice options; Piper is a lightweight fallback.
+Voice choices must be distinct and installed. Chatterbox reference material
+must be authorized. Set `reference_alias` on a Chatterbox voice or supply
+`voices/<name>.wav` in the sound library. Use `--authorized-chatterbox`.
+Use `--download-voices` only to authorize a missing locked Piper voice
+download after local choices failed; the Piper worker must already exist.
+
+```json
+{
+  "cast": {"ana":{"engine":"qwen","speaker":"Vivian"},
+           "ben":{"engine":"chatterbox","name":"ben","reference_alias":"voices/ben.wav"}},
+  "voice_fallbacks": {"ana":[{"engine":"piper-aligned","name":"ljspeech"}],
+                      "ben":[{"engine":"piper-aligned","name":"joe"}]},
+  "cues": [
+    {"key":"question","kind":"dialogue","start":0,"duration":2.5,"speaker":"ana","line":"Is this our train?","delivery":"quiet, tense","missing":true},
+    {"key":"answer","kind":"dialogue","start":3,"duration":2,"speaker":"ben","line":"The next one.","missing":true}
+  ]
+}
+```
+
+A successful voice is pinned for later scenes. Pass
+`--previous audio-mix/direction.json` on the next scene to carry cast, voice
+pins, reference hashes and intended dialogue history. A changed speaker or
+weight identity aborts. If a pinned voice is temporarily unavailable, report
+missing dialogue rather than silently recasting it. History is the supplied
+script, not ASR; vision can suggest speaking turns, not infer exact words.
+A line that would be truncated fails the cue.
+
+## Managed backend, REST and MCP
+
+Use the existing Render job interface with capability `audio.plan` (report)
+or `video.audio-direct` (video). Supply managed video take first, then managed
+audio takes in cue asset-index order. The indices are zero-based; index zero
+is the source video. No executable paths or unregistered filesystem paths are
+accepted in agent jobs. Use registered aliases or managed inputs. Download,
+noncommercial and reference-voice requests require the corresponding owner
+registry permission. Previous_index can point to a prior audio.plan or
+video.audio-direct take from the same project. Its immutable attached report
+is hash-checked before use. Existing production runs can add these operations
+as ordinary steps and review their outputs. Earlier video pipelines continue
+to work with the existing manual video.sound operation.
+
+Example agent request (replace take IDs with real project take IDs):
+
+```json
+{
+  "capability": "video.audio-direct",
+  "slot": "sound-master",
+  "inputs": [{"take":"VIDEO_TAKE_ID"},{"take":"AUDIO_TAKE_ID"}],
+  "audio_direction": {
+    "policy":{"resource_mode":"low","mode":"auto"},
+    "score":{"cues":[{"key":"door","kind":"effect","start":1.2,"duration":0.8,
+                       "asset_index":1,"source_start":2.5,"gain":0.5}]}
+  }
+}
+```
+
+Use discover to find the two capabilities and submit through the existing
+CLI, REST or MCP enqueue interface. A plan is a proposal, never permission
+to execute downloads. The director's report is the current audio bible
+handoff, including reviewed source decisions and unresolved requirements.
+
+Upstream references:
 - https://github.com/hkchengrex/MMAudio
 - https://github.com/QwenAudio/ThinkSound
 - https://huggingface.co/facebook/audiogen-medium
 - https://github.com/resemble-ai/chatterbox
-
-## Dialogue
-
-Example score using an installed Qwen speaker and an authorized voice recording.
-
-    {
-      "cast": {
-        "ana": {"engine":"qwen","speaker":"Vivian","delivery":"quiet, tense"},
-        "ben": {"engine":"chatterbox","name":"ben"}
-      },
-      "cues": [
-        {"key":"question","kind":"dialogue","start":0,"duration":2,"speaker":"ana","line":"Is this our train?","missing":true},
-        {"key":"answer","kind":"dialogue","start":2,"duration":2,"speaker":"ben","line":"The next one.","missing":true}
-      ]
-    }
-
-Use --authorized-chatterbox only with permission for voices/ben.wav under
-the library. Alternatively use engine piper-aligned with an installed name.
-Pass --previous audition/direction.json on the next cut to inherit the cast,
-reference hashes and scripted history. Changes to a character's voice settings
-are rejected. Timing belongs to the script. A line that exceeds its slot
-stops the render. History records intended lines, not transcribed speech.
-No automatic lip reading, diarization, stem isolation or lip animation.
-Verify timing and voice by ear. Every rendered result needs listening review.
-
-Output includes master.mp4, score.json and direction.json. Actual mixes also
-save mix.json and track paths in event order for reuse with --sound-plan and
---track. Keep reports private because they include dialogue and local paths.
+- https://huggingface.co/laion/clap-htsat-unfused
