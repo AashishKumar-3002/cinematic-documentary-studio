@@ -160,7 +160,8 @@ class DirectorTests(unittest.TestCase):
         (base/"bell.wav").write_bytes(b"bell")
         (self.root/"secret.wav").write_bytes(b"secret")
         registry=ResourceRegistry(libraries={"sounds":str(base)})
-        self.assertEqual(registry.resolve("sounds/bell.wav"),base/"bell.wav")
+        # macOS exposes temporary directories through /var -> /private/var.
+        self.assertEqual(registry.resolve("sounds/bell.wav"), (base/"bell.wav").resolve(strict=True))
         with self.assertRaises(ValueError):
             registry.resolve("sounds/../secret.wav")
 
