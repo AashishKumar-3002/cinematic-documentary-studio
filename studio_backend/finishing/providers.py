@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -82,6 +83,15 @@ def comfy(data,source,output,content,rate,count):
     request("/view?"+urlencode({k:files[0][k] for k in ("filename","subfolder","type")}),output=output)
 
 
+class CLIExecutionError(ValueError):
+    """Only recognize explicit accelerator OOM errors from a failed CLI."""
+    def __init__(self,code,tail):
+        super().__init__(f"Registered CLI failed (exit {code}): "+tail)
+        # Match exception lines, not routine memory statistics or advisory warnings.
+        errors=re.findall(r"(?m)^\s*(?:[\w.]+(?:Error|Exception)|RuntimeError):\s*(.*)$",tail)
+        self.oom=bool(errors and re.search(r"\b(?:MPS backend|CUDA) out of memory\b",errors[-1],re.I))
+
+
 def cli(data,source,output,content,rate,count):
     # Only owner-local, reviewed manifests can specify commands; never shell expansion.
     for path,sha in data.get("weight_hashes",{}).items():
@@ -112,7 +122,7 @@ def cli(data,source,output,content,rate,count):
     except OSError as exc:
         raise ValueError(f"Registered CLI could not start: {exc}") from exc
     if p.returncode:
-        raise ValueError(f"Registered CLI failed (exit {p.returncode}): "+tail())
+        raise CLIExecutionError(p.returncode,tail())
     if not raw.is_file():
         raise ValueError("Registered CLI exited successfully without an output video: "+tail())
     actual=media.info(raw)

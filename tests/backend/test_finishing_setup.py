@@ -154,6 +154,107 @@ class SetupTests(unittest.TestCase):
         self.assertFalse((out/"master.mp4").exists())
         self.assertEqual(json.loads((out/"finish.json").read_text())["attempts"],report["attempts"])
 
+    def managed_fixture(self):
+        """Old on-disk manifest, with the real locked argument layout and placeholder weights."""
+        recipe=next(r for r in setup.recipes() if r["id"]=="seedvr2-3b")
+        root=catalog.home()
+        src=root/"sources"/(recipe["id"]+"-"+recipe["revision"][:12])
+        models=root/"models"/recipe["id"]
+        src.mkdir(parents=True)
+        models.mkdir(parents=True)
+        script=src/recipe["runtime"]["script"]
+        script.write_text("fixture")
+        weights={str(models/a["name"]):a["sha256"] for a in recipe["assets"]}
+        for path in weights:
+            Path(path).write_bytes(b"fixture")
+        spec=dict(task="restore",runtime="cli",model=recipe["model"],revision=recipe["revision"],
+                  source_revision=recipe["revision"],cwd=str(src),script=str(script),python=sys.executable,
+                  weights=list(weights),weight_hashes=weights,env=recipe["env"],
+                  argv=[a.replace("{model_dir}",str(models)).replace("{model}",recipe["model"])
+                        for a in recipe["argv"]],device="mps",min_ram_mib=8192,total_ram_mib=15360,min_vram_mib=0)
+        path=root/"workflows"/"seedvr2-3b.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps(spec))
+        return spec,path
+
+    def test_managed_mps_profiles_preserve_owner_workflows(self):
+        spec,path=self.managed_fixture()
+        profiles=catalog.managed_profiles("seedvr2-3b",spec,path,M4)
+        self.assertEqual([p[0] for p in profiles],["mps-16g-tiled256","mps-16g-tiled128"])
+        self.assertEqual([p[2] for p in profiles],[False,True])
+        def flag(data,key):
+            return data["argv"][data["argv"].index(key)+1]
+        for _,data,_ in profiles:
+            self.assertEqual(flag(data,"--resolution"),"{short_edge}")
+            self.assertEqual(flag(data,"--batch_size"),"5")
+            self.assertEqual(flag(data,"--vae_encode_tile_size"),"512")
+            self.assertEqual(data["env"],spec["env"])
+        self.assertEqual([flag(p[1],"--vae_decode_tile_size") for p in profiles],["256","128"])
+        self.assertEqual(flag(profiles[1][1],"--vae_decode_tile_overlap"),"32")
+        self.assertEqual(flag(spec,"--vae_decode_tile_size"),"512")
+        self.assertEqual(json.loads(path.read_text()),spec)
+        self.assertFalse(catalog.managed_profiles("seedvr2-3b",dict(spec,device="cuda"),path,RTX4090))
+        self.assertFalse(catalog.managed_profiles("seedvr2-3b",spec,path,dict(M4,ram_mb=32768)))
+        self.assertFalse(catalog.managed_profiles("seedvr2-3b",spec,self.root/path.name,M4))
+        self.assertFalse(catalog.managed_profiles("seedvr2-3b",dict(spec,argv=spec["argv"]+["--custom"]),path,M4))
+
+    def test_profile_retry_and_pin_exact_execution(self):
+        spec,path=self.managed_fixture()
+        original_digest=catalog.digest
+        def fixture_digest(p):
+            return spec["weight_hashes"].get(str(p)) or original_digest(p)
+        real_run=subprocess.run
+        def run(*args,**kwargs):
+            command=args[0]
+            if command[0]=="git":
+                return subprocess.CompletedProcess(command,0,spec["revision"]+"\n" if "rev-parse" in command else "", "")
+            return real_run(*args,**kwargs)
+        with patch.object(catalog,"machine",return_value=M4),patch.object(catalog,"digest",side_effect=fixture_digest),patch.object(catalog.subprocess,"run",side_effect=run):
+            rows=catalog.discover(hashes=True)
+            primary=rows["seedvr2-3b"]
+            fallback=primary["oom_fallback"]
+            self.assertTrue(primary["configured"])
+            self.assertNotEqual(primary["fingerprint"],fallback["fingerprint"])
+            self.assertNotEqual(primary["fingerprint"],catalog.identity([fixture_digest(p) for p in primary["files"]]))
+            self.assertNotIn("workflow",catalog.public(primary))
+            self.assertNotIn("oom_fallback",catalog.public(primary))
+            options=FinishingOptions(resolution="source",style="general",faces="off",
+                window_frames=8,overlap=2,detect_cuts=False,
+                upscaler=ExecutionPolicy(mode="strict",provider="seedvr2-3b"),
+                interpolator=ExecutionPolicy(mode="strict",provider="preserve"))
+            scope={"test":"representative"}
+            source=self.root/"test.mp4"
+            source.write_bytes(b"fixture")
+            called=[]
+            def render(path,out,desc,opt,a,b,stage,attempt,attempt_no):
+                called.append(a["memory_profile"])
+                if a["memory_profile"]==primary["memory_profile"]:
+                    (stage/"partial").write_text("discard")
+                    with director.stage_guard("restore"):
+                        raise providers.CLIExecutionError(1,"RuntimeError: MPS backend out of memory (fixture)")
+                self.assertFalse((stage/"partial").exists())
+                (stage/"master.mp4").write_bytes(b"fixture master")
+                return {"events":{},"max_window_frames":12}
+            with patch.object(director,"plan",return_value=({"scope":scope},[primary],[rows["preserve"]])),patch.object(director,"render_attempt",side_effect=render):
+                report=director.finish(source,self.root/"retry",options)
+            self.assertEqual(called,["mps-16g-tiled256","mps-16g-tiled128"])
+            self.assertEqual(report["status"],"technical_pass")
+            self.assertEqual(report["upscaler"]["fingerprint"],fallback["fingerprint"])
+            self.assertIn("confirmed accelerator OOM",report["attempts"][0]["retry"])
+            self.assertEqual(len(director.qualify(report,options)),1)
+            self.assertFalse(catalog.qualified(primary,"general",scope))
+            self.assertTrue(catalog.qualified(fallback,"general",scope))
+            self.assertEqual(catalog.preferred_profile(primary,"general",scope)["fingerprint"],fallback["fingerprint"])
+            self.assertTrue(catalog.eligible(primary,ExecutionPolicy(),scope,"general")[0])
+            # Unrelated errors do not trigger retry, even when an OOM warning appears earlier.
+            def fail(*args):
+                with director.stage_guard("restore"):
+                    raise providers.CLIExecutionError(1,"RuntimeError: MPS backend out of memory\nValueError: bad output")
+            with patch.object(director,"plan",return_value=({"scope":scope},[primary],[rows["preserve"]])),patch.object(director,"render_attempt",side_effect=fail) as execute:
+                rejected=director.finish(source,self.root/"reject",options)
+            self.assertEqual(rejected["status"],"failed")
+            self.assertEqual(execute.call_count,1)
+
     def test_cli_timeout_preserves_last_error(self):
         from fractions import Fraction
         def fail(*args,**kwargs):

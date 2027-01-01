@@ -93,7 +93,7 @@ def selection(rows,task,policy,style,scope,needed,default):
         order=policy.candidates(eligible,lightweight=[r["id"] for r in rows.values() if r["lightweight"]])
     if not order:
         raise ValueError(f"No eligible {task} provider")
-    return [rows[k] for k in order],skipped,True
+    return [catalog.preferred_profile(rows[k],style,scope) for k in order],skipped,True
 
 
 def plan(path,options):
@@ -288,14 +288,20 @@ def finish(path,out,options,*,plan_only=False):
         # If a spatial provider fails, advance it; if an interpolator fails, advance it.
         # Bound total combinations rather than unbounded retries.
         blocked_spatial,blocked_motion=set(),set()
-        for a,b in itertools.product(spatial,motion):
+        queue=list(itertools.product(spatial,motion))
+        while queue:
+            a,b=queue.pop(0)
             if len(report["attempts"])>=8:
                 break
             if a["id"] in blocked_spatial or b["id"] in blocked_motion:
                 continue
             attempt=dict(upscaler=a["id"],interpolator=b["id"])
+            if a.get("memory_profile"):
+                attempt["restore_profile"]=a["memory_profile"]
+            if b.get("memory_profile"):
+                attempt["interpolate_profile"]=b["memory_profile"]
             report["attempts"].append(attempt)
-            print("Finishing with",a["id"],"+",b["id"],flush=True)
+            print("Finishing with",a["id"],a.get("memory_profile",""),"+",b["id"],b.get("memory_profile",""),flush=True)
             with tempfile.TemporaryDirectory(dir=out,prefix="attempt-") as temp:
                 stage=Path(temp)
                 try:
@@ -304,7 +310,18 @@ def finish(path,out,options,*,plan_only=False):
                     attempt["reason"]=error_summary(exc)
                     if isinstance(exc,StageFailure):
                         attempt["stage"]=exc.stage
-                        if exc.stage=="restore":
+                        failed,policy=(a,options.upscaler) if exc.stage=="restore" else (b,options.interpolator)
+                        fallback=failed.get("oom_fallback")
+                        oom=isinstance(exc.__cause__,providers.CLIExecutionError) and exc.__cause__.oom
+                        explicit=policy.provider==failed["id"] and policy.mode in ("strict","prefer")
+                        if oom and fallback and (explicit or catalog.qualified(fallback,options.style,description["scope"])):
+                            # Retry from frame zero; never mix different tile profiles across a clip.
+                            attempt["retry"]="confirmed accelerator OOM; restart using "+fallback["memory_profile"]
+                            queue=[(fallback,y) if x["id"]==a["id"] else (x,y) for x,y in queue] if exc.stage=="restore" else [
+                                (x,fallback) if y["id"]==b["id"] else (x,y) for x,y in queue]
+                            queue.insert(0,(fallback,b) if exc.stage=="restore" else (a,fallback))
+                            print(attempt["retry"],flush=True)
+                        elif exc.stage=="restore":
                             blocked_spatial.add(a["id"])
                         else:
                             blocked_motion.add(b["id"])
@@ -349,8 +366,9 @@ def qualify(report,options):
         row=report[key]
         if row["id"] in ("lanczos","preserve"):
             continue
-        current=rows[row["id"]]
-        if current.get("fingerprint")!=row.get("fingerprint"):
+        current=next((r for r in catalog.profiles(rows[row["id"]])
+                      if r.get("fingerprint") and r["fingerprint"]==row.get("fingerprint")),None)
+        if current is None:
             raise ValueError("Provider resources changed after trial")
         pins.append(str(catalog.pin(current,options.style,scope,dict(seconds=report["seconds"],sha256=report["sha256"]))))
     return pins

@@ -180,6 +180,26 @@ in to changing that cadence. `--cut 81 --cut 162` can supplement the scene
 detector with known zero-based edit boundaries; never interpolate across them.
 `--faces required` requests face evidence and pauses for review if missing.
 
+### Low-memory Apple Silicon restoration
+
+Managed SeedVR2 3B Q4 installations on Apple Silicon with up to 16 GiB RAM
+use a locked 256-pixel VAE decode tile, with the original 64-pixel overlap.
+An explicit render or benchmark may restart the entire clip once with
+128-pixel decode tiles and 32-pixel overlap after a confirmed accelerator
+out-of-memory exception. The output resolution, weights, frame clock,
+temporal batch and MPS safety watermark are unchanged; smaller tiles can
+take longer and need visual seam/detail review. A temporary memory
+admission failure or unrelated inference error does not trigger this retry.
+
+Existing managed manifests inherit these options in memory without
+reinstalling weights or editing the upstream runtime. Custom manifests
+and larger devices retain their settings. Reports identify the actual
+profile; qualification fingerprints include the effective arguments.
+Automatic production chooses a profile qualified for the requested scope
+and does not silently use an unqualified heavy fallback. Try a short
+strict render before a representative benchmark; a short probe is not a
+production pin.
+
 ## Generic video restoration workflows (owner only)
 
 Do not create a Python adapter for each checkpoint. Install a reviewed

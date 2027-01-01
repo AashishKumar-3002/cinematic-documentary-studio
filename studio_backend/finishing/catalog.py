@@ -13,6 +13,7 @@ from tools.studio_runtime import ROOT, find_tool
 from tools.shot_engines import hardware
 
 CATALOG = ROOT / "generation/finishing.catalog.json"
+SETUP_LOCK = ROOT / "generation/finishing.setup.json"
 
 
 def digest(path):
@@ -136,6 +137,51 @@ def workflows():
     return rows
 
 
+def managed_profiles(name, data, path, host):
+    """Only apply reviewed recipe profiles to an unchanged managed installation.
+
+    Older manifests remain on disk untouched. Custom CLI templates and external
+    workflows keep their owner-selected settings.
+    """
+    if path != home()/"workflows"/(name+".json") or data["runtime"] != "cli":
+        return []
+    recipe = next((r for r in json.loads(SETUP_LOCK.read_text())["recipes"]
+                   if r["id"] == name and r.get("execution_profiles")), None)
+    if recipe is None or data.get("revision") != recipe["revision"]:
+        return []
+    source = home()/ "sources"/(name+"-"+recipe["revision"][:12])
+    model_dir = home()/ "models"/name
+    base_args = [a.replace("{model_dir}",str(model_dir)).replace("{model}",recipe["model"])
+                 for a in recipe["argv"]]
+    weights = {str(model_dir/a["name"]):a["sha256"] for a in recipe["assets"]}
+    if (data.get("source_revision") != recipe["revision"] or data.get("model") != recipe["model"]
+            or data.get("cwd") != str(source) or data.get("script") != str(source/recipe["runtime"]["script"])
+            or data.get("weight_hashes") != weights or data.get("argv") != base_args
+            or data.get("env",{}) != recipe.get("env",{})):
+        return []
+    profiles=[]
+    ram=host.get("ram_mb") or 0
+    for item in recipe["execution_profiles"]:
+        if item["device"] != data["device"] or not 0 < ram <= item["max_ram_mib"]:
+            continue
+        args = base_args.copy()
+        for flag,value in item["argv_overrides"].items():
+            if args.count(flag)!=1 or args.index(flag)+1>=len(args):
+                raise ValueError("Invalid locked finishing profile override")
+            args[args.index(flag)+1]=value
+        profiles.append((item["id"],dict(data,argv=args),item.get("retry_on_oom",False)))
+    return profiles
+
+
+def profiles(row):
+    """The primary and (if provided) one reviewed lower-memory variant."""
+    return [row, row["oom_fallback"]] if row.get("oom_fallback") else [row]
+
+
+def preferred_profile(row, style, scope):
+    return next((r for r in profiles(row) if qualified(r,style,scope)),row)
+
+
 def discover(style="general", *, hashes=False):
     rows = {r["id"]:dict(r, configured=False, lightweight=r.get("lightweight",False))
             for r in json.loads(CATALOG.read_text())["models"]}
@@ -167,6 +213,7 @@ def discover(style="general", *, hashes=False):
     files = model_files(models) if exe else []
     rows["rife"].update(configured=bool(exe and files), binary=exe, models=str(models), model=models.name,
                         files=[exe,*map(str,files)] if exe and files else [], device="vulkan")
+    host=machine()
     for name,(data,path) in workflows().items():
         row = rows.get(name, dict(id=name,task=data["task"],runtime="local-workflow",rank=80,lightweight=False))
         if row["runtime"] != "local-workflow" or row["task"] != data["task"]:
@@ -178,9 +225,23 @@ def discover(style="general", *, hashes=False):
             files.append(data["runtime_receipt"])
         rows[name] = dict(row, configured=True, workflow=data, files=files, device=data["device"],
                           model=data["model"], revision=data["revision"])
+        variants=managed_profiles(name,data,path,host)
+        if variants:
+            primary=[dict(rows[name],memory_profile=profile,workflow=workflow)
+                     for profile,workflow,retry in variants if not retry]
+            fallback=[dict(rows[name],memory_profile=profile,workflow=workflow)
+                      for profile,workflow,retry in variants if retry]
+            if len(primary)!=1 or len(fallback)>1:
+                raise ValueError("Invalid locked finishing profile sequence")
+            rows[name]=primary[0]
+            if fallback:
+                rows[name]["oom_fallback"]=fallback[0]
+                rows[name]["oom_retry_profile"]=fallback[0]["memory_profile"]
     for row in rows.values():
         row["reason"] = "Local resources found; execution not yet qualified" if row["configured"] else (
             "Register local workflow and weights" if row["runtime"]=="local-workflow" else "Install or configure the local runtime/weights")
+        if row.get("oom_fallback"):
+            row["oom_fallback"]["reason"]=row["reason"]
         if hashes and row["configured"]:
             try:
                 data=row.get("workflow",{})
@@ -196,15 +257,17 @@ def discover(style="general", *, hashes=False):
                 expected=data.get("weight_hashes",{})
                 if any(hs[row["files"].index(p)]!=h for p,h in expected.items()):
                     raise ValueError("Changed weight")
-                row["fingerprint"] = identity(hs)
+                for variant in profiles(row):
+                    variant["fingerprint"] = identity([hs,variant["memory_profile"],variant["workflow"]["argv"]]) if "memory_profile" in variant else identity(hs)
             except (OSError, ValueError, subprocess.SubprocessError):
                 row.update(configured=False, reason="Unable to verify local resources")
+                row.pop("oom_fallback",None)
     return rows
 
 
 def public(row):
     # No machine-local paths, code or graph bodies in agent discovery.
-    return {k:v for k,v in row.items() if k not in ("files","workflow","binary","models","python")}
+    return {k:v for k,v in row.items() if k not in ("files","workflow","binary","models","python","oom_fallback")}
 
 
 def pin_path(row, style, scope):
@@ -253,6 +316,6 @@ def eligible(row, policy, scope, style):
         if data["device"]=="cuda" and not any(g.get("total_mb",0)>=data["min_vram_mib"] for g in host["gpu"]):
             return False,"Total CUDA VRAM below registered recipe"
     explicit=policy.provider==row["id"] and policy.mode in ("strict","prefer")
-    if not row["lightweight"] and not explicit and not qualified(row,style,scope):
+    if not row["lightweight"] and not explicit and not any(qualified(r,style,scope) for r in profiles(row)):
         return False,"Run an explicit technical benchmark and pin this scope first"
     return True,"Eligible; live admission still required"

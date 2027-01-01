@@ -25,6 +25,21 @@
         {"name": "ema_vae_fp16.safetensors", "bytes": 501324814, "sha256": "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1", "url": "https://huggingface.co/numz/SeedVR2_comfyUI/resolve/8aceb16351dd998900da1ad01667dbd125376af0/ema_vae_fp16.safetensors"}
       ],
       "argv": ["{input}", "--output", "{output}", "--output_format", "mp4", "--video_backend", "ffmpeg", "--model_dir", "{model_dir}", "--dit_model", "{model}", "--resolution", "{short_edge}", "--max_resolution", "{long_edge}", "--batch_size", "5", "--temporal_overlap", "2", "--dit_offload_device", "cpu", "--vae_offload_device", "cpu", "--tensor_offload_device", "cpu", "--vae_encode_tiled", "--vae_decode_tiled", "--vae_encode_tile_size", "512", "--vae_decode_tile_size", "512", "--vae_encode_tile_overlap", "64", "--vae_decode_tile_overlap", "64"],
+      "execution_profiles": [
+        {
+          "id": "mps-16g-tiled256",
+          "device": "mps",
+          "max_ram_mib": 16384,
+          "argv_overrides": {"--vae_decode_tile_size": "256"}
+        },
+        {
+          "id": "mps-16g-tiled128",
+          "device": "mps",
+          "max_ram_mib": 16384,
+          "retry_on_oom": true,
+          "argv_overrides": {"--vae_decode_tile_size": "128", "--vae_decode_tile_overlap": "32"}
+        }
+      ],
       "env": {"PYTORCH_MPS_HIGH_WATERMARK_RATIO": "1.0", "PYTORCH_MPS_LOW_WATERMARK_RATIO": "0.8", "PYTORCH_ENABLE_MPS_FALLBACK": "1"}
     },
     {
