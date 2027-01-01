@@ -81,7 +81,8 @@ def generate(provider, folder, video, cue, reference=None):
 
     if provider == "mmaudio":
         invoke("demo.py", "--video", clip, "--duration", duration, "--prompt", prompt,
-               "--negative_prompt", "music, speech, static, distortion", "--output", results)
+               "--negative_prompt", "music, speech, static, distortion",
+               "--skip_video_composite", "--output", results)
         return results / "demo.flac"
     if provider != "thinksound":
         raise ValueError("Unsupported provider")
