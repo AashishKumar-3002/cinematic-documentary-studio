@@ -33,13 +33,18 @@ class SetupTests(unittest.TestCase):
 
     def test_hardware_and_policy(self):
         with patch.object(catalog,"discover",return_value={}),patch.object(catalog,"find_tool",return_value="available"):
-            for host, expected, device in [(M4,"seedvr2-3b","mps"),(RTX3050,"realesrgan","cuda"),(RTX4090,"seedvr2-3b","cuda")]:
+            for host, expected, device in [(M4,"realesrgan","mps"),(dict(M4,ram_mb=32768),"seedvr2-3b","mps"),(RTX3050,"realesrgan","cuda"),(RTX4090,"seedvr2-3b","cuda")]:
                 with patch.object(catalog,"machine",return_value=host):
                     row=setup.plan("cinematic")["selected"]
                     self.assertEqual((row["id"],row["device"]),(expected,device))
             with patch.object(catalog,"machine",return_value=M4):
                 self.assertEqual(setup.plan("anime","low")["selected"]["id"],"realesrgan")
                 self.assertEqual(setup.plan("anime","balanced")["selected"]["id"],"realesrgan")
+                self.assertEqual(setup.plan("anime","quality")["selected"]["id"],"seedvr2-3b")
+                self.assertEqual(setup.plan("anime","auto","seedvr2-3b")["selected"]["id"],"seedvr2-3b")
+                deferred=next(r for r in setup.plan("anime")["recipes"] if r["id"]=="seedvr2-3b")
+                self.assertTrue(deferred["eligible"])
+                self.assertEqual(deferred["automatic_preference"],"deprioritized by resource policy")
                 self.assertIsNone(setup.plan("anime","low","seedvr2-3b")["selected"])
 
     def test_approval_is_owner_only_and_dry_run_changes_nothing(self):
@@ -254,6 +259,54 @@ class SetupTests(unittest.TestCase):
                 rejected=director.finish(source,self.root/"reject",options)
             self.assertEqual(rejected["status"],"failed")
             self.assertEqual(execute.call_count,1)
+
+    def test_rejected_restoration_retains_comparison_and_exact_measurements(self):
+        root=catalog.home()/"workflows"
+        root.mkdir(parents=True)
+        weight=self.root/"weight"
+        weight.write_bytes(b"fixture")
+        script=self.root/"clip.py"
+        script.write_text(
+            'import sys,subprocess\n'
+            'src,out,w,h=sys.argv[1:]\n'
+            'subprocess.run(["ffmpeg","-v","error","-i",src,"-vf",'
+            'f"scale={w}:{h},drawbox=color=white:t=fill:enable=gte(n\\,5)",'
+            '"-an","-c:v","libx264","-threads","1",out],check=True)\n')
+        spec=dict(task="restore",runtime="cli",model="fixture",revision="v1",
+                  weights=[str(weight)],python=sys.executable,script=str(script),
+                  cwd=str(self.root),device="cpu",min_ram_mib=1024,
+                  argv=["{input}","{output}","{width}","{height}"])
+        (root/"fixture.json").write_text(json.dumps(spec))
+        source=self.root/"source.mp4"
+        media.ff("-f","lavfi","-i","testsrc2=s=160x96:r=24:d=0.5",
+                 "-c:v","libx264","-threads","1",source)
+        out=self.root/"rejected"
+        options=FinishingOptions(resolution="source",style="general",faces="off",
+            window_frames=12,overlap=2,detect_cuts=False,
+            upscaler=ExecutionPolicy(mode="strict",provider="fixture"),
+            interpolator=ExecutionPolicy(mode="strict",provider="preserve"))
+        with patch.object(providers,"admission"):
+            report=director.finish(source,out,options)
+        self.assertEqual(report["status"],"failed",report)
+        attempt=report["attempts"][0]
+        self.assertEqual(attempt["status"],"rejected")
+        rejection=attempt["quality_rejection"]
+        self.assertEqual(rejection["frame"],5)
+        self.assertIn("clipping",rejection["violations"])
+        self.assertEqual(rejection["violations"]["clipping"]["limit"],.06)
+        self.assertGreater(rejection["metrics"]["clipping"],.06)
+        self.assertTrue((out/rejection["artifacts"]["source_frame"]).is_file())
+        self.assertTrue((out/rejection["artifacts"]["restored_frame"]).is_file())
+        comparison=media.info(out/rejection["artifacts"]["comparison"])
+        self.assertEqual(comparison["frames"],12)
+        self.assertEqual(comparison["size"],[320,96])
+        self.assertEqual(comparison["fps"],"24")
+        self.assertFalse(comparison["audio"])
+        self.assertTrue(attempt["logs"])
+        self.assertFalse((out/"master.mp4").exists())
+        self.assertFalse(list(out.glob("attempt-*")))
+        with self.assertRaises(ValueError):
+            director.qualify(report,options)
 
     def test_cli_timeout_preserves_last_error(self):
         from fractions import Fraction

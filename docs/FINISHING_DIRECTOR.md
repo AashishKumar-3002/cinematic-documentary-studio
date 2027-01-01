@@ -49,11 +49,15 @@ python video.py finish setup --auto --style cinematic --reviewed-licenses \
   --out output/validation/finish-seed-q4
 ```
 
-The default quality-oriented auto selection considers total hardware capability,
-not temporary free memory: SeedVR2 3B Q4 on eligible Apple Silicon (16 GiB
-class) or CUDA (at least 12 GiB VRAM and 16 GiB class host RAM), otherwise
-the small Real-ESRGAN route including CPU. These are conservative candidate
-estimates, not tested GPU guarantees. `--resource-mode low` excludes heavy
+Automatic setup considers total hardware capacity, not temporary free memory.
+On 16 GiB Apple Silicon it now prefers small tiled Real-ESRGAN: the M4
+720p-to-1080p probe exhausted memory at 256-pixel SeedVR2 decode tiles,
+then produced footage that failed the quality gate at 128-pixel tiles.
+SeedVR2 3B Q4 remains explicitly selectable or available in quality mode
+on eligible 16 GiB class Apple Silicon; auto prefers it at 24 GiB or more
+or eligible CUDA (at least 12 GiB VRAM and 16 GiB class host RAM).
+These are conservative setup preferences, not verified GPU capability
+or visual-quality guarantees. `--resource-mode low` excludes heavy
 models; balanced prefers the lighter route; `--provider seedvr2-3b` or
 `--provider realesrgan` selects explicitly. Auto installs one model, never
 downloads successive alternatives on a failed qualification. With no
@@ -79,8 +83,13 @@ memory, speed and reconstruction quality.
 If a standalone CLI fails, the director retains its complete stdout/stderr
 under the run's `diagnostics/attempt-*/window-*/*.cli.log`, along with the
 failing core/context frame indices and exit/timeout error in
-`finish.json` (`attempts`). Scratch frame/video files are still removed.
-The final error line is preserved in the bounded JSON summary; full log files
+`finish.json` (`attempts`). For structural or face quality rejection, the
+report records the exact metrics, exceeded limits and zero-based frame.
+It retains original-size source/restored PNGs of that frame and a silent
+side-by-side comparison of the rejected context window (source left,
+restoration right) under the same diagnostic path. This evidence is not
+a master and cannot qualify a failed run. Remaining scratch frame/video
+files are removed. The final error line is preserved in the bounded JSON summary; full log files
 are local diagnostics, not a published render. The command reports the last
 failed attempt without making you repeat setup. Use `finish render --strict
 --upscaler NAME --interpolator preserve` on a short, representative clip to

@@ -17,7 +17,7 @@
       ],
       "runtime": {"script": "inference_cli.py", "requirements": "requirements.txt", "torch": "2.9.1", "torchvision": "0.24.1"},
       "devices": {
-        "mps": {"total_ram_mib": 15360, "min_ram_mib": 8192, "min_vram_mib": 0, "runtime_disk_gib": 8},
+        "mps": {"total_ram_mib": 15360, "auto_preferred_ram_mib": 24576, "min_ram_mib": 8192, "min_vram_mib": 0, "runtime_disk_gib": 8},
         "cuda": {"total_ram_mib": 15360, "min_ram_mib": 8192, "min_vram_mib": 12288, "runtime_disk_gib": 14}
       },
       "assets": [

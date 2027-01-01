@@ -56,7 +56,11 @@ def plan(style, resource_mode="auto", provider=None, task="restore"):
     host = catalog.machine()
     rows = []
     configured = catalog.discover(style)
-    for recipe in sorted(recipes(), key=lambda x: (not x["lightweight"] if resource_mode=="balanced" else False,-x["rank"])):
+    def prefer_light(recipe):
+        _,spec=device_for(recipe,host)
+        return (resource_mode=="balanced" and not recipe["lightweight"]) or (
+            resource_mode=="auto" and (host.get("ram_mb") or 0)<spec.get("auto_preferred_ram_mib",0))
+    for recipe in sorted(recipes(),key=lambda x:(prefer_light(x),-x["rank"])):
         if recipe["task"] != task or (provider and recipe["id"] != provider):
             continue
         device, spec = device_for(recipe, host)
@@ -83,7 +87,9 @@ def plan(style, resource_mode="auto", provider=None, task="restore"):
             download_bytes=missing,weight_bytes=sum(a["bytes"] for _,a in assets),
             runtime_disk_gib=spec.get("runtime_disk_gib"),licenses=licenses,
             assets=[dict(a,reuse_candidate=bool(found_bytes(p,a))) for p,a in assets],
-            revision=recipe.get("revision"),lightweight=recipe["lightweight"]))
+            revision=recipe.get("revision"),lightweight=recipe["lightweight"],
+            automatic_preference="deprioritized by resource policy" if prefer_light(recipe) else "normal",
+            auto_preferred_ram_mib=spec.get("auto_preferred_ram_mib")))
     # Existing owner-registered workflow/native runtimes can also be qualified by the
     # same setup command without installing anything. Never invent download recipes.
     for row in configured.values():

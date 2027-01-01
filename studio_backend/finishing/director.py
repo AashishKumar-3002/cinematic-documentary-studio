@@ -11,6 +11,7 @@ import itertools
 from contextlib import contextmanager
 
 import numpy as np
+from PIL import Image
 from .options import FinishingOptions
 from . import catalog,media,providers
 
@@ -37,9 +38,13 @@ def error_summary(exc,limit=4096):
     return reason[:160]+"\n... [earlier detail omitted] ...\n"+reason[-(limit-195):]
 
 
+def diagnostic_path(out,attempt_no,lo,hi):
+    return out/"diagnostics"/f"attempt-{attempt_no:02d}"/f"window-{lo:08d}-{hi:08d}"
+
+
 @contextmanager
 def diagnostic_window(stage,out,attempt,attempt_no,start,end,lo,hi):
-    """Retain text diagnostics only for a failing bounded window, before removing scratch media."""
+    """Retain failure evidence before removing temporary window media."""
     with tempfile.TemporaryDirectory(dir=stage,prefix="window-") as temp:
         folder=Path(temp)
         print(f"Finishing frames {start}:{end} (context {lo}:{hi})",flush=True)
@@ -49,7 +54,7 @@ def diagnostic_window(stage,out,attempt,attempt_no,start,end,lo,hi):
             attempt["window"]=dict(core_start=start,core_end=end,context_start=lo,context_end=hi)
             logs=sorted(folder.glob("*.cli.log"))
             if logs:
-                dest=out/"diagnostics"/f"attempt-{attempt_no:02d}"/f"window-{lo:08d}-{hi:08d}"
+                dest=diagnostic_path(out,attempt_no,lo,hi)
                 retained=[]
                 try:
                     dest.mkdir(parents=True,exist_ok=True)
@@ -63,6 +68,50 @@ def diagnostic_window(stage,out,attempt,attempt_no,start,end,lo,hi):
                 if retained:
                     attempt["logs"]=retained
             raise
+
+
+# These limits are deliberately unchanged: record which check trips, rather
+# than making a rejected restoration pass merely because inference succeeded.
+RESTORATION_LIMITS=dict(drift=18.,clipping=.06,jitter=20.)
+
+
+def reject_restoration(out,attempt,attempt_no,lo,hi,n,paths,images,content,rate,
+                       evidence,limits):
+    """Keep a bounded, explicitly rejected comparison, never a deliverable."""
+    violations={key:dict(value=float(evidence[key]),limit=float(limit))
+                for key,limit in limits.items() if evidence[key]>limit}
+    if not violations:
+        return
+    rejection=dict(frame=lo+n,metrics=evidence,violations=violations,artifacts={})
+    attempt["quality_rejection"]=rejection
+    attempt["status"]="rejected"
+    dest=diagnostic_path(out,attempt_no,lo,hi)
+    try:
+        dest.mkdir(parents=True,exist_ok=True)
+        for label,p in (("source",paths[n]),("restored",images[n])):
+            target=dest/(label+"-frame.png")
+            media.read(p).save(target)
+            rejection["artifacts"][label+"_frame"]=str(target.relative_to(out))
+        # Cap retained review video to the failed context window and a 1920x1080
+        # or smaller comparison canvas; original-size evidence is in the PNGs.
+        w,h=content
+        scale=min(1.,960/w,1080/h)
+        panel=(max(2,round(w*scale/2)*2),max(2,round(h*scale/2)*2))
+        canvas=(2*panel[0],panel[1])
+        target=dest/"rejected-comparison.mp4"
+        with media.encoder(target,canvas,rate,18) as emit:
+            for a,b in zip(paths,images):
+                frame=Image.new("RGB",canvas)
+                frame.paste(media.fit(media.read(a),panel,panel),(0,0))
+                frame.paste(media.fit(media.read(b),panel,panel),(panel[0],0))
+                emit(frame)
+        rejection["artifacts"]["comparison"]=str(target.relative_to(out))
+        rejection["comparison_layout"]="source left; rejected restoration right; silent"
+    except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as exc:
+        rejection["diagnostic_error"]=error_summary(exc)
+    detail=", ".join(f"{key}={x['value']:.4f} > {x['limit']:.4f}"
+                     for key,x in violations.items())
+    raise ValueError(f"Unsafe restoration at frame {lo+n}: {detail}")
 
 
 def save(path,data):
@@ -192,8 +241,8 @@ def render_attempt(path,out,description,options,spatial,motion,stage,attempt,att
                                 metrics[a]=max(metrics[a],evidence[b])
                             old=metrics["min_edge_ratio"]
                             metrics["min_edge_ratio"]=evidence["edge_ratio"] if old is None else min(old,evidence["edge_ratio"])
-                            if evidence["drift"]>18 or evidence["clipping"]>.06 or evidence["jitter"]>20:
-                                raise ValueError(f"Unsafe restoration drift/clipping/flicker at frame {lo+n}")
+                            reject_restoration(out,attempt,attempt_no,lo,hi,n,paths,images,content,rate,
+                                               evidence,RESTORATION_LIMITS)
                             if evidence["drift"]>8 or evidence["jitter"]>10 or evidence["edge_ratio"]>3:
                                 events["detail_review"]=events.get("detail_review",0)+1
                     if options.faces!="off" and not faces["unavailable"]:
@@ -212,7 +261,9 @@ def render_attempt(path,out,description,options,spatial,motion,stage,attempt,att
                                 if item["source_px"]<40 or item["drift"]>10:
                                     events["face_review"]=events.get("face_review",0)+1
                                 if item["drift"]>23:
-                                    raise ValueError(f"Unsafe visible face alteration at frame {lo+n}")
+                                    reject_restoration(out,attempt,attempt_no,lo,hi,n,paths,images,content,rate,
+                                                       dict(face_drift=item["drift"],source_px=item["source_px"]),
+                                                       dict(face_drift=23.))
                 with stage_guard("interpolate"):
                     dense=providers.interpolate(motion,images,folder,factor,rate)
                 for j in clock_slots(start,end,rate,target):
