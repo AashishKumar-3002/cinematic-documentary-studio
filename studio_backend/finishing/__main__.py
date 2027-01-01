@@ -12,9 +12,12 @@ from studio_backend.resources import ExecutionPolicy
 
 
 def outcome(report,out):
-    print(json.dumps(dict(status=report["status"],report=str(out/"finish.json"),
-                          video=str(out/"master.mp4") if (out/"master.mp4").is_file() else None,
-                          reason=report.get("reason")),indent=2))
+    result=dict(status=report["status"],report=str(out/"finish.json"),
+                video=str(out/"master.mp4") if (out/"master.mp4").is_file() else None,
+                reason=report.get("reason"))
+    if report["status"]=="failed" and report.get("attempts"):
+        result["last_attempt"]=report["attempts"][-1]
+    print(json.dumps(result,indent=2))
     return 1 if report["status"]=="failed" else 0
 
 

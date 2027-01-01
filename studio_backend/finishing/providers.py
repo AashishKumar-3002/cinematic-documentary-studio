@@ -95,15 +95,26 @@ def cli(data,source,output,content,rate,count):
     env.update(HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1")
     env["PATH"]=str(Path(find_tool("ffmpeg")).absolute().parent)+os.pathsep+env.get("PATH","")
     command=[str(Path(data[k]).expanduser().absolute()) for k in ("python","script")]
-    # Keep complete diagnostics on disk without buffering hours of progress.
-    with (output.parent/"cli.log").open("wb") as log:
-        p=subprocess.run([*command,*argv],cwd=Path(data["cwd"]).expanduser(),env=env,
-                         stdout=log,stderr=subprocess.STDOUT,timeout=3600)
-    if p.returncode or not raw.is_file():
-        with (output.parent/"cli.log").open("rb") as log:
-            log.seek(max(0,log.seek(0,2)-2000))
-            detail=log.read().decode(errors="replace")
-        raise ValueError("Registered CLI failed: "+detail)
+    # Keep each invocation separate (restoration and interpolation can share a window).
+    # Unbuffered Python output makes the current window observable while it runs.
+    log_path=output.parent/(output.stem+".cli.log")
+    env["PYTHONUNBUFFERED"]="1"
+    def tail():
+        with log_path.open("rb") as log:
+            log.seek(max(0,log.seek(0,2)-4000))
+            return log.read().decode(errors="replace").strip()
+    try:
+        with log_path.open("wb") as log:
+            p=subprocess.run([*command,*argv],cwd=Path(data["cwd"]).expanduser(),env=env,
+                             stdout=log,stderr=subprocess.STDOUT,timeout=3600)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("Registered CLI timed out after 3600 seconds: "+tail()) from exc
+    except OSError as exc:
+        raise ValueError(f"Registered CLI could not start: {exc}") from exc
+    if p.returncode:
+        raise ValueError(f"Registered CLI failed (exit {p.returncode}): "+tail())
+    if not raw.is_file():
+        raise ValueError("Registered CLI exited successfully without an output video: "+tail())
     actual=media.info(raw)
     from fractions import Fraction
     w,h=actual["size"]

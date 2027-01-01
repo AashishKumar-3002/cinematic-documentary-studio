@@ -76,6 +76,17 @@ a fully transitive dependency lock. Upstream source and model content
 are independently pinned. A genuine GPU run is needed to establish actual
 memory, speed and reconstruction quality.
 
+If a standalone CLI fails, the director retains its complete stdout/stderr
+under the run's `diagnostics/attempt-*/window-*/*.cli.log`, along with the
+failing core/context frame indices and exit/timeout error in
+`finish.json` (`attempts`). Scratch frame/video files are still removed.
+The final error line is preserved in the bounded JSON summary; full log files
+are local diagnostics, not a published render. The command reports the last
+failed attempt without making you repeat setup. Use `finish render --strict
+--upscaler NAME --interpolator preserve` on a short, representative clip to
+reproduce the failure offline; do not attempt a qualification pin on an
+undersized smoke test.
+
 Other providers have no reviewed automatic download recipe yet. Existing
 owner-approved native RIFE/Real-ESRGAN ncnn binaries can be registered
 without editing environment variables each time:

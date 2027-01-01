@@ -331,6 +331,8 @@ def execute(args):
         report.update(benchmark=result["status"],report=str(args.out/"finish.json"))
         if result["status"]=="failed":
             report.update(status="benchmark_failed",reason=result.get("reason"))
+            if result.get("attempts"):
+                report["last_attempt"]=result["attempts"][-1]
         else:
             try:
                 report.update(qualification="technical_pin",pins=director.qualify(result,options))

@@ -6,11 +6,14 @@ import json
 import os
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from studio_backend.finishing import catalog, media, providers, setup
+from studio_backend.finishing import catalog, director, media, providers, setup
+from studio_backend.finishing.options import FinishingOptions
+from studio_backend.resources import ExecutionPolicy
 
 
 M4=dict(os="Darwin",arch="arm64",ram_mb=16384,gpu=[dict(name="Apple M4",unified_memory=True)])
@@ -104,6 +107,64 @@ class SetupTests(unittest.TestCase):
         rows=catalog.discover()
         self.assertTrue(rows["rife"]["configured"])
         self.assertEqual(rows["rife"]["binary"],str(exe))
+
+    def test_failed_cli_preserves_complete_log_and_exact_window(self):
+        root=catalog.home()/"workflows"
+        root.mkdir(parents=True)
+        weight=self.root/"fixture.weights"
+        weight.write_bytes(b"fixture")
+        script=self.root/"failure.py"
+        script.write_text(
+            'import pathlib,sys,subprocess\n'
+            'src,out,w,h=sys.argv[1:]\n'
+            'marker=pathlib.Path("first-window")\n'
+            'if marker.exists():\n'
+            '    print("LOG_START",flush=True)\n'
+            '    print("x"*9000,flush=True)\n'
+            '    raise RuntimeError("FINAL_INFERENCE_EXCEPTION")\n'
+            'marker.touch()\n'
+            'subprocess.run(["ffmpeg","-v","error","-i",src,"-vf",f"scale={w}:{h}",'
+            '"-an","-c:v","libx264","-threads","1",out],check=True)\n')
+        spec=dict(task="restore",runtime="cli",model="fixture",revision="v1",
+            weights=[str(weight)],python=sys.executable,script=str(script),
+            cwd=str(self.root),device="cpu",min_ram_mib=1024,
+            argv=["{input}","{output}","{width}","{height}"])
+        (root/"fixture.json").write_text(json.dumps(spec))
+        source=self.root/"video.mp4"
+        media.ff("-f","lavfi","-i","testsrc2=s=160x96:r=24:d=1","-c:v","libx264","-threads","1",source)
+        out=self.root/"failure"
+        options=FinishingOptions(resolution="source",style="general",faces="off",
+            window_frames=8,overlap=2,detect_cuts=False,
+            upscaler=ExecutionPolicy(mode="strict",provider="fixture"),
+            interpolator=ExecutionPolicy(mode="strict",provider="preserve"))
+        with patch.object(providers,"admission"):
+            report=director.finish(source,out,options)
+        self.assertEqual(report["status"],"failed",report)
+        attempt=report["attempts"][0]
+        self.assertEqual(attempt["stage"],"restore")
+        self.assertIn("FINAL_INFERENCE_EXCEPTION",attempt["reason"])
+        self.assertIn("exit 1",attempt["reason"])
+        self.assertEqual(attempt["window"],dict(core_start=8,core_end=16,context_start=6,context_end=18))
+        self.assertEqual(len(attempt["logs"]),1)
+        log=out/attempt["logs"][0]
+        self.assertIn("LOG_START",log.read_text())
+        self.assertIn("x"*9000,log.read_text())
+        self.assertIn("FINAL_INFERENCE_EXCEPTION",log.read_text())
+        self.assertFalse(list(out.glob("attempt-*")))
+        self.assertFalse((out/"master.mp4").exists())
+        self.assertEqual(json.loads((out/"finish.json").read_text())["attempts"],report["attempts"])
+
+    def test_cli_timeout_preserves_last_error(self):
+        from fractions import Fraction
+        def fail(*args,**kwargs):
+            kwargs["stdout"].write(b"diagnostic before timeout\n")
+            raise subprocess.TimeoutExpired(args[0],3600)
+        spec=dict(python=sys.executable,script=str(self.root/"fixture.py"),cwd=str(self.root),
+                  argv=["{input}","{output}"])
+        with patch.object(providers,"find_tool",return_value="ffmpeg"),patch.object(providers.subprocess,"run",side_effect=fail):
+            with self.assertRaisesRegex(ValueError,"timed out.*diagnostic before timeout"):
+                providers.cli(spec,self.root/"source.mp4",self.root/"result.mp4",(160,96),Fraction(24),8)
+        self.assertIn("diagnostic before timeout",(self.root/"result.cli.log").read_text())
 
     def test_generic_cli_manifest_and_media_contract(self):
         root=catalog.home()/"workflows"

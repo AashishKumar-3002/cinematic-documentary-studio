@@ -29,6 +29,42 @@ def stage_guard(stage):
         raise StageFailure(stage,exc) from exc
 
 
+def error_summary(exc,limit=4096):
+    # Keep the exception's final line, not only the start of its traceback.
+    reason=str(exc).strip() or type(exc).__name__
+    if len(reason)<=limit:
+        return reason
+    return reason[:160]+"\n... [earlier detail omitted] ...\n"+reason[-(limit-195):]
+
+
+@contextmanager
+def diagnostic_window(stage,out,attempt,attempt_no,start,end,lo,hi):
+    """Retain text diagnostics only for a failing bounded window, before removing scratch media."""
+    with tempfile.TemporaryDirectory(dir=stage,prefix="window-") as temp:
+        folder=Path(temp)
+        print(f"Finishing frames {start}:{end} (context {lo}:{hi})",flush=True)
+        try:
+            yield folder
+        except (ValueError,OSError,subprocess.SubprocessError,RuntimeError,KeyError,IndexError) as exc:
+            attempt["window"]=dict(core_start=start,core_end=end,context_start=lo,context_end=hi)
+            logs=sorted(folder.glob("*.cli.log"))
+            if logs:
+                dest=out/"diagnostics"/f"attempt-{attempt_no:02d}"/f"window-{lo:08d}-{hi:08d}"
+                retained=[]
+                try:
+                    dest.mkdir(parents=True,exist_ok=True)
+                    for log in logs:
+                        if log.is_file() and not log.is_symlink():
+                            target=dest/log.name
+                            shutil.copyfile(log,target)
+                            retained.append(str(target.relative_to(out)))
+                except OSError as diagnostic_error:
+                    attempt["diagnostic_error"]=error_summary(diagnostic_error)
+                if retained:
+                    attempt["logs"]=retained
+            raise
+
+
 def save(path,data):
     path.write_text(json.dumps(data,indent=2,allow_nan=False),encoding="utf8")
 
@@ -116,7 +152,7 @@ def guard_motion(im,left,right):
     return pair>2.0,delta<.25
 
 
-def render_attempt(path,out,description,options,spatial,motion,stage):
+def render_attempt(path,out,description,options,spatial,motion,stage,attempt,attempt_no):
     src=description["source"]
     rate,target=Fraction(src["fps"]),Fraction(description["fps"])
     canvas,content=tuple(description["canvas"]),tuple(description["content"])
@@ -130,8 +166,7 @@ def render_attempt(path,out,description,options,spatial,motion,stage):
     faces=dict(samples=0,detected=0,min_source_px=None,max_drift=0.,unavailable=False)
     with media.encoder(video,canvas,target,options.crf) as emit:
         for start,end,lo,hi,shot_end in media.windows(src["frames"],description["cuts"],options.window_frames,options.overlap):
-            with tempfile.TemporaryDirectory(dir=stage,prefix="window-") as temp:
-                folder=Path(temp)
+            with diagnostic_window(stage,out,attempt,attempt_no,start,end,lo,hi) as folder:
                 paths=media.extract(path,src,lo,hi,folder/"source")
                 max_window=max(max_window,len(paths))
                 # Conservative upper bound for RGB PNG scratch, including the dense
@@ -264,9 +299,9 @@ def finish(path,out,options,*,plan_only=False):
             with tempfile.TemporaryDirectory(dir=out,prefix="attempt-") as temp:
                 stage=Path(temp)
                 try:
-                    evidence=render_attempt(path,out,description,options,a,b,stage)
+                    evidence=render_attempt(path,out,description,options,a,b,stage,attempt,len(report["attempts"]))
                 except (ValueError,OSError,subprocess.SubprocessError,RuntimeError) as exc:
-                    attempt["reason"]=str(exc)[:500]
+                    attempt["reason"]=error_summary(exc)
                     if isinstance(exc,StageFailure):
                         attempt["stage"]=exc.stage
                         if exc.stage=="restore":
@@ -294,7 +329,7 @@ def finish(path,out,options,*,plan_only=False):
                 return report
         raise ValueError("All bounded finishing routes failed; inspect finish.json attempts")
     except (ValueError,OSError,subprocess.SubprocessError,RuntimeError) as exc:
-        report.update(status="failed",reason=str(exc)[:500])
+        report.update(status="failed",reason=error_summary(exc))
         return report
     finally:
         report["seconds"]=round(time.monotonic()-start,3)
