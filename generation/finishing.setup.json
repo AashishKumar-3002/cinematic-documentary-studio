@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "recipes": [
+    {
+      "id": "seedvr2-3b",
+      "task": "restore",
+      "kind": "standalone-cli",
+      "rank": 90,
+      "lightweight": false,
+      "model": "seedvr2_ema_3b-Q4_K_M.gguf",
+      "source": "https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler.git",
+      "revision": "4490bd1f482e026674543386bb2a4d176da245b9",
+      "licenses": [
+        "https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler/tree/4490bd1f482e026674543386bb2a4d176da245b9",
+        "https://huggingface.co/AInVFX/SeedVR2_comfyUI/tree/6976119d8d33fd832a2655d214280922c97d0fc5",
+        "https://huggingface.co/numz/SeedVR2_comfyUI/tree/8aceb16351dd998900da1ad01667dbd125376af0"
+      ],
+      "runtime": {"script": "inference_cli.py", "requirements": "requirements.txt", "torch": "2.9.1", "torchvision": "0.24.1"},
+      "devices": {
+        "mps": {"total_ram_mib": 15360, "min_ram_mib": 8192, "min_vram_mib": 0, "runtime_disk_gib": 8},
+        "cuda": {"total_ram_mib": 15360, "min_ram_mib": 8192, "min_vram_mib": 12288, "runtime_disk_gib": 14}
+      },
+      "assets": [
+        {"name": "seedvr2_ema_3b-Q4_K_M.gguf", "bytes": 1995344224, "sha256": "e665e3909de1a8c88a69c609bca9d43ff5a134647face2ce4497640cc3597f0e", "url": "https://huggingface.co/AInVFX/SeedVR2_comfyUI/resolve/6976119d8d33fd832a2655d214280922c97d0fc5/seedvr2_ema_3b-Q4_K_M.gguf"},
+        {"name": "ema_vae_fp16.safetensors", "bytes": 501324814, "sha256": "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1", "url": "https://huggingface.co/numz/SeedVR2_comfyUI/resolve/8aceb16351dd998900da1ad01667dbd125376af0/ema_vae_fp16.safetensors"}
+      ],
+      "argv": ["{input}", "--output", "{output}", "--output_format", "mp4", "--video_backend", "ffmpeg", "--model_dir", "{model_dir}", "--dit_model", "{model}", "--resolution", "{short_edge}", "--max_resolution", "{long_edge}", "--batch_size", "5", "--temporal_overlap", "2", "--dit_offload_device", "cpu", "--vae_offload_device", "cpu", "--tensor_offload_device", "cpu", "--vae_encode_tiled", "--vae_decode_tiled", "--vae_encode_tile_size", "512", "--vae_decode_tile_size", "512", "--vae_encode_tile_overlap", "64", "--vae_decode_tile_overlap", "64"],
+      "env": {"PYTORCH_MPS_HIGH_WATERMARK_RATIO": "1.0", "PYTORCH_MPS_LOW_WATERMARK_RATIO": "0.8", "PYTORCH_ENABLE_MPS_FALLBACK": "1"}
+    },
+    {
+      "id": "realesrgan", "task": "restore", "kind": "existing-torch", "rank": 70, "lightweight": true,
+      "runtime": {"torch": "2.9.1"},
+      "devices": {
+        "mps": {"total_ram_mib": 8192, "runtime_disk_gib": 5},
+        "cuda": {"total_ram_mib": 8192, "min_vram_mib": 3072, "runtime_disk_gib": 12},
+        "cpu": {"total_ram_mib": 4096, "runtime_disk_gib": 5}
+      }
+    }
+  ]
+}

@@ -3,7 +3,7 @@
   "models": [
     {"id":"realesrgan", "task":"restore", "runtime":"torch-frames", "lightweight":true, "rank":70, "source":"https://github.com/xinntao/Real-ESRGAN", "description":"Existing pinned general and AnimeVideo-v3 checkpoints; tiled frame restoration."},
     {"id":"realesrgan-ncnn", "task":"restore", "runtime":"ncnn-frames", "lightweight":true, "rank":65, "source":"https://github.com/xinntao/Real-ESRGAN-ncnn-vulkan", "description":"Portable tiled restoration; owner-installed binaries and weights."},
-    {"id":"seedvr2-3b", "task":"restore", "runtime":"local-workflow", "rank":90, "source":"https://github.com/ByteDance-Seed/SeedVR", "description":"Video-aware one-step restoration; owner-installed ComfyUI graph or trusted worker. Qualify the exact quantization."},
+    {"id":"seedvr2-3b", "task":"restore", "runtime":"local-workflow", "rank":90, "source":"https://github.com/ByteDance-Seed/SeedVR", "description":"Video-aware one-step restoration; standalone Q4 provisioning recipe or owner workflow. Qualify the exact quantization."},
     {"id":"seedvr2-7b", "task":"restore", "runtime":"local-workflow", "rank":95, "source":"https://github.com/ByteDance-Seed/SeedVR", "description":"Larger video restoration candidate; benchmark before automatic selection."},
     {"id":"flashvsr", "task":"restore", "runtime":"local-workflow", "rank":85, "source":"https://github.com/OpenImagingLab/FlashVSR", "description":"Streaming video super-resolution; compatible local workflow required."},
     {"id":"realbasicvsr", "task":"restore", "runtime":"local-workflow", "rank":80, "source":"https://github.com/ckkelvinchan/RealBasicVSR", "description":"Video-aware recurrent restoration; compatible local workflow required."},

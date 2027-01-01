@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import subprocess
 
 from . import catalog, director, providers
 from .options import FinishingOptions
@@ -34,6 +35,23 @@ def main(argv=None):
     sub=p.add_subparsers(dest="action",required=True)
     cat=sub.add_parser("catalog")
     cat.add_argument("--style",default="general",choices=["general","cinematic","documentary","anime","illustration","commercial"])
+    setup=sub.add_parser("setup",help="Owner-only provision one reviewed provider and optionally qualify it")
+    mode=setup.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--auto",action="store_true")
+    mode.add_argument("--provider")
+    setup.add_argument("--task",choices=["restore","interpolate"],default="restore")
+    setup.add_argument("--style",default="general",choices=["general","cinematic","documentary","anime","illustration","commercial"])
+    setup.add_argument("--resource-mode",choices=["auto","low","balanced","quality"],default="auto")
+    setup.add_argument("--dry-run",action="store_true")
+    setup.add_argument("--reviewed-licenses",action="store_true")
+    setup.add_argument("--runtime-path",type=Path,help="Owner-installed native executable")
+    setup.add_argument("--model-path",type=Path,help="Owner-installed native model directory")
+    setup.add_argument("--video",type=Path)
+    setup.add_argument("--out",type=Path)
+    setup.add_argument("--resolution",choices=["source","720p","1080p","4k"],default="1080p")
+    setup.add_argument("--fps",type=int)
+    setup.add_argument("--window-frames",type=int,default=8)
+    setup.add_argument("--overlap",type=int,default=2)
     for action in ("plan","render","benchmark"):
         s=sub.add_parser(action)
         s.add_argument("video",type=Path)
@@ -56,8 +74,20 @@ def main(argv=None):
         if action=="benchmark":
             s.add_argument("--pin",action="store_true")
     args=p.parse_args(argv)
+    if args.action=="setup":
+        from . import setup as provisioning
+        try:
+            report=provisioning.execute(args)
+        except (ValueError,OSError,RuntimeError,subprocess.SubprocessError) as exc:
+            report=dict(status="failed",reason=str(exc))
+        print(json.dumps(report,indent=2))
+        return 0 if report["status"] in ("planned","installed","needs_review") else 1
     if args.action=="catalog":
-        print(json.dumps(dict(hardware=catalog.machine(),models=[catalog.public(r) for r in catalog.discover(args.style).values()]),indent=2))
+        from .setup import recipes
+        provisionable={r["id"] for r in recipes()}
+        print(json.dumps(dict(hardware=catalog.machine(),models=[dict(catalog.public(r),
+            provisioning="reviewed-recipe" if r["id"] in provisionable else "owner-local" if r["runtime"]!="ffmpeg" else "built-in")
+            for r in catalog.discover(args.style).values()]),indent=2))
         return 0
     if args.action=="benchmark" and args.upscaler=="auto" and args.interpolator=="auto":
         p.error("Benchmark one or both explicit providers; pin only a verified representative scope")

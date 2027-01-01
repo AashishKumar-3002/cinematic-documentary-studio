@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from PIL import Image
 from . import media
-from .catalog import ROOT
+from .catalog import ROOT, digest
 from tools.studio_runtime import find_tool, frame_passthrough
 
 
@@ -82,11 +82,53 @@ def comfy(data,source,output,content,rate,count):
     request("/view?"+urlencode({k:files[0][k] for k in ("filename","subfolder","type")}),output=output)
 
 
+def cli(data,source,output,content,rate,count):
+    # Only owner-local, reviewed manifests can specify commands; never shell expansion.
+    for path,sha in data.get("weight_hashes",{}).items():
+        if digest(path)!=sha:
+            raise ValueError("CLI weight changed; repeat owner setup")
+    raw=output.parent/"cli-result.mp4"
+    values=dict(input=str(source.absolute()),output=str(raw.absolute()),width=content[0],
+                height=content[1],short_edge=min(content),long_edge=max(content),fps=str(rate),frames=count)
+    argv=[a.format_map(values) for a in data["argv"]]
+    env=dict(os.environ,**data.get("env",{}))
+    env.update(HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1")
+    env["PATH"]=str(Path(find_tool("ffmpeg")).absolute().parent)+os.pathsep+env.get("PATH","")
+    command=[str(Path(data[k]).expanduser().absolute()) for k in ("python","script")]
+    # Keep complete diagnostics on disk without buffering hours of progress.
+    with (output.parent/"cli.log").open("wb") as log:
+        p=subprocess.run([*command,*argv],cwd=Path(data["cwd"]).expanduser(),env=env,
+                         stdout=log,stderr=subprocess.STDOUT,timeout=3600)
+    if p.returncode or not raw.is_file():
+        with (output.parent/"cli.log").open("rb") as log:
+            log.seek(max(0,log.seek(0,2)-2000))
+            detail=log.read().decode(errors="replace")
+        raise ValueError("Registered CLI failed: "+detail)
+    actual=media.info(raw)
+    from fractions import Fraction
+    w,h=actual["size"]
+    # Permit only minor codec/geometry rounding. Never disguise missing/extra frames.
+    if actual["frames"]!=count or abs(float(Fraction(actual["fps"])/rate)-1)>.0005 or (
+            abs(w-content[0])>16 or abs(h-content[1])>16 or
+            abs((w/h)/(content[0]/content[1])-1)>.02):
+        raise ValueError("CLI output violated requested geometry, cadence or count")
+    if actual["size"]==list(content) and actual["fps"]==str(rate):
+        raw.rename(output)
+    else:
+        frames=output.parent/"cli-conformed"
+        for path in media.extract(raw,actual,0,count,frames):
+            if actual["size"]!=list(content):
+                media.read(path).resize(content,Image.Resampling.LANCZOS).save(path)
+        media.sequence(frames,rate,output,count)
+
+
 def workflow(row,source,output,content,rate,count):
     admission(row)
     data=row["workflow"]
     if data["runtime"]=="comfy":
         comfy(data,source,output,content,rate,count)
+    elif data["runtime"]=="cli":
+        cli(data,source,output,content,rate,count)
     else:
         job=output.parent/"request.json"
         job.write_text(json.dumps(dict(input=str(source),output=str(output),width=content[0],height=content[1],

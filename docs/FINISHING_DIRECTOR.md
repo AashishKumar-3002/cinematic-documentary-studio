@@ -12,7 +12,8 @@ production recipes remain compatible.
 | Lanczos | Conventional resize to delivery canvas | Built-in; cannot recover missing detail |
 | Real-ESRGAN | Tiled per-frame restoration, including the existing anime checkpoint | Reuse existing verified weights and Torch runtime; actual performance depends on the device |
 | Real-ESRGAN ncnn | Portable Vulkan tiled frame restoration | Owner-provisioned executable and model directory |
-| SeedVR2 3B/7B, FlashVSR, RealBasicVSR | Temporal video restoration | Candidate recipes; register a compatible, locally installed ComfyUI API workflow or worker and qualify it |
+| SeedVR2 3B Q4 | Temporal video restoration | Reviewed standalone CLI provisioning recipe; benchmark pending on each device |
+| SeedVR2 7B, FlashVSR, RealBasicVSR | Temporal video restoration | Register a compatible, locally installed ComfyUI API workflow, CLI or worker and qualify it |
 | RIFE ncnn (v4 with arbitrary timestep support) | Full-video motion interpolation | Owner-provisioned executable and compatible model |
 | FFmpeg optical flow | CPU motion compensation | Built-in when filter available; may create occlusion artifacts |
 | Preserve | Keep original drawing/motion cadence | Built-in; repeating frames does not increase motion detail |
@@ -37,6 +38,68 @@ flowchart TD
     G -->|Verified| H[Encode delivery canvas and copy original audio]
     H --> I[Master and receipt, creative review]
 ```
+
+## Provision exactly one model (owner only)
+
+```sh
+python video.py finish setup --auto --style cinematic --dry-run
+python video.py finish setup --auto --style cinematic --reviewed-licenses \
+  --video output/validation/last-departure-1798741808/master.mp4 \
+  --resolution 1080p --window-frames 8 --overlap 2 \
+  --out output/validation/finish-seed-q4
+```
+
+The default quality-oriented auto selection considers total hardware capability,
+not temporary free memory: SeedVR2 3B Q4 on eligible Apple Silicon (16 GiB
+class) or CUDA (at least 12 GiB VRAM and 16 GiB class host RAM), otherwise
+the small Real-ESRGAN route including CPU. These are conservative candidate
+estimates, not tested GPU guarantees. `--resource-mode low` excludes heavy
+models; balanced prefers the lighter route; `--provider seedvr2-3b` or
+`--provider realesrgan` selects explicitly. Auto installs one model, never
+downloads successive alternatives on a failed qualification. With no
+`--video`, setup only installs; with footage, it runs a strict benchmark,
+compares the result and pins only if the technical scope qualifies.
+Use a fresh output directory and an uncut shot long enough to exercise
+the full window plus overlap. Human visual review is still required.
+
+SeedVR2 uses a pinned upstream standalone CLI, no ComfyUI server. The
+revision and SHA-256/byte lengths of both model files are locked in
+`generation/finishing.setup.json`: 2.497 GB of weights plus a platform-specific
+isolated Torch environment. Disk estimates include runtime and temporary
+headroom. Model files are under `RUSHES_FINISH_CACHE` (default
+`~/.studio/finishing`); existing Real-ESRGAN weights retain their original
+cache location. The installation verifies hashes, keeps successfully
+downloaded files, and never replaces a corrupt existing file silently.
+No agent can initiate setup and normal rendering does not provision models.
+The isolated runtime captures its installed package versions; this is not
+a fully transitive dependency lock. Upstream source and model content
+are independently pinned. A genuine GPU run is needed to establish actual
+memory, speed and reconstruction quality.
+
+Other providers have no reviewed automatic download recipe yet. Existing
+owner-approved native RIFE/Real-ESRGAN ncnn binaries can be registered
+without editing environment variables each time:
+
+```sh
+python video.py finish setup --task interpolate --provider rife \
+  --runtime-path /absolute/path/to/rife-ncnn-vulkan \
+  --model-path /absolute/path/to/rife-v4.6 --reviewed-licenses \
+  --video path/to/source.mp4 --fps 48 --resolution source \
+  --out output/validation/rife-qualified
+```
+
+On Windows supply the actual .exe and model directory. For RIFE choose a
+compatible v4 build supporting arbitrary timestep interpolation. No release
+binary is downloaded by this command. Existing registered ComfyUI/worker
+providers can be qualified with the same `setup --provider NAME` command.
+A trusted standalone command-line tool can also be registered as
+`runtime: cli` using the worker's fields plus `cwd`, a list of `argv`
+templates and optional `env`. Supported placeholders: `{input}`, `{output}`,
+`{width}`, `{height}`, `{short_edge}`, `{long_edge}`, `{fps}`, `{frames}`.
+The owner defines the command, never the agent. The generic executor
+verifies frame count, rate and target geometry; only small rounding
+differences may be conformed. This is the same adapter for future
+standalone restoration or interpolation tools.
 
 ## Test locally, without another generation
 
@@ -149,8 +212,8 @@ Run `finish catalog`, then an explicit `finish benchmark --upscaler NAME
 --pin` on a representative clip with a full overlap window. Compare the
 result visually, and check model licence and real peak memory before
 deployment. A new registered slug works through the same interface without
-a code change. The catalog's SeedVR2/FlashVSR rows are NOT installed models,
-bundled working graphs, or evidence of real GPU inference. The native
+a code change. SeedVR2 3B now has standalone provisioning; the 7B, FlashVSR and other
+unprovisioned catalog rows do not imply bundled graphs or evidence of GPU inference. The native
 LTX latent upscaler is a separate generation-stage tool; it is not a
 generic compatible MP4 restoration engine.
 

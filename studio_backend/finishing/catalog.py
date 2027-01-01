@@ -25,7 +25,7 @@ def identity(value):
 
 
 def home():
-    return Path(os.getenv("RUSHES_FINISH_CACHE", Path.home()/".studio"/"finishing")).expanduser()
+    return Path(os.getenv("RUSHES_FINISH_CACHE", Path.home()/".studio"/"finishing")).expanduser().absolute()
 
 
 def machine():
@@ -38,10 +38,28 @@ def binary(env, name):
     return shutil.which(os.getenv(env) or name)
 
 
+
+def native_paths(name, binary_env, models_env, default_binary, default_models):
+    # Environment overrides remain explicit owner preferences.
+    try:
+        local=json.loads((home()/"native"/(name+".json")).read_text())
+    except (OSError,ValueError):
+        local={}
+    exe=binary(binary_env,local.get("binary",default_binary))
+    model=Path(os.getenv(models_env) or local.get("models") or
+               (str(Path(exe).parent/default_models) if exe else ".")).expanduser()
+    return exe,model
+
 def torch_python():
     explicit = os.getenv("RUSHES_REALESRGAN_PYTHON")
     if explicit:
-        return str(Path(explicit).expanduser().resolve()) if Path(explicit).expanduser().is_file() else None
+        return str(Path(explicit).expanduser().absolute()) if Path(explicit).expanduser().is_file() else None
+    try:
+        managed=json.loads((home()/"realesrgan-runtime.json").read_text())
+        if Path(managed["python"]).is_file() and Path(managed["receipt"]).is_file():
+            return managed["python"]
+    except (OSError,ValueError,KeyError,TypeError):
+        pass
     from studio_backend.adapters.registry import video_python
     from importlib.util import find_spec
     local = video_python(ROOT)
@@ -55,15 +73,16 @@ def model_files(folder):
 def workflows():
     """Owner-local manifests. Agent requests can only select their registered slug."""
     root = os.getenv("RUSHES_FINISH_WORKFLOWS")
-    if not root:
-        return {}
+    roots=[home()/"workflows"]
+    if root:
+        roots.append(Path(root).expanduser())
     rows = {}
-    for path in sorted(Path(root).expanduser().glob("*.json")):
+    for path in (p for directory in roots for p in sorted(directory.glob("*.json"))):
         if path.is_symlink() or path.stat().st_size > 2**20 or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", path.stem):
             continue
         try:
             data = json.loads(path.read_text())
-            if data["task"] not in ("restore","interpolate") or data["runtime"] not in ("comfy", "worker"):
+            if data["task"] not in ("restore","interpolate") or data["runtime"] not in ("comfy", "worker", "cli"):
                 raise ValueError("Unsupported finishing workflow")
             if not isinstance(data["model"], str) or not isinstance(data["revision"], str) or not data["revision"]:
                 raise ValueError("Missing revision")
@@ -83,6 +102,28 @@ def workflows():
             else:
                 if not all(Path(data[k]).expanduser().is_file() for k in ("python", "script")):
                     raise ValueError("Missing worker executable or script")
+                if data["runtime"]=="cli":
+                    import string
+                    allowed={"input","output","width","height","short_edge","long_edge","fps","frames"}
+                    args=data["argv"]
+                    if not isinstance(args,list) or not args or len(args)>128 or not all(isinstance(a,str) for a in args):
+                        raise ValueError("Invalid CLI template")
+                    fields=set()
+                    for a in args:
+                        for _,field,fmt,conversion in string.Formatter().parse(a):
+                            if field is not None:
+                                if field not in allowed or fmt or conversion:
+                                    raise ValueError("Unsupported CLI binding")
+                                fields.add(field)
+                    if not {"input","output"}<=fields or not Path(data["cwd"]).expanduser().is_dir():
+                        raise ValueError("Missing CLI bindings or working directory")
+                    if data.get("env") and (not isinstance(data["env"],dict) or not all(
+                            isinstance(k,str) and isinstance(v,str) for k,v in data["env"].items())):
+                        raise ValueError("Invalid CLI environment")
+                    if data.get("weight_hashes") and set(data["weights"])!=set(data["weight_hashes"]):
+                        raise ValueError("Missing weight checksums")
+                    if data.get("runtime_receipt") and not Path(data["runtime_receipt"]).is_file():
+                        raise ValueError("Missing runtime receipt")
             if data.get("device") not in ("cpu","mps","cuda"):
                 raise ValueError("Declare execution device")
             if type(data.get("min_ram_mib")) is not int or data["min_ram_mib"] < 1024:
@@ -110,14 +151,19 @@ def discover(style="general", *, hashes=False):
     rows["realesrgan"].update(configured=bool(py and model.is_file()), python=py,
                              files=[py,str(model)] if py and model.is_file() else [], device="auto",
                              model=fm.LOCK[fm.family(style)]["file"], revision=fm.LOCK[fm.family(style)]["sha256"])
-    exe = binary("RUSHES_REALESRGAN_BINARY","realesrgan-ncnn-vulkan")
-    models = Path(os.getenv("RUSHES_REALESRGAN_MODELS", str(Path(exe).parent/"models") if exe else ".")).expanduser()
+    try:
+        receipt=json.loads((home()/"realesrgan-runtime.json").read_text())
+        if rows["realesrgan"]["configured"] and receipt["python"]==py and Path(receipt["receipt"]).is_file():
+            rows["realesrgan"]["files"].append(receipt["receipt"])
+    except (ValueError,OSError,KeyError,TypeError):
+        pass
+    exe,models = native_paths("realesrgan-ncnn","RUSHES_REALESRGAN_BINARY","RUSHES_REALESRGAN_MODELS",
+                              "realesrgan-ncnn-vulkan","models")
     name = "realesr-animevideov3" if fm.family(style)=="anime" else "realesrgan-x4plus"
     files = [models/(name+ext) for ext in (".bin",".param")]
     rows["realesrgan-ncnn"].update(configured=bool(exe and all(p.is_file() for p in files)), binary=exe,
                                   models=str(models), model=name, files=[exe,*map(str,files)] if exe and all(p.is_file() for p in files) else [], device="vulkan")
-    exe = binary("RUSHES_RIFE_BINARY","rife-ncnn-vulkan")
-    models = Path(os.getenv("RUSHES_RIFE_MODEL", str(Path(exe).parent/"rife-v4.6") if exe else ".")).expanduser()
+    exe,models = native_paths("rife","RUSHES_RIFE_BINARY","RUSHES_RIFE_MODEL","rife-ncnn-vulkan","rife-v4.6")
     files = model_files(models) if exe else []
     rows["rife"].update(configured=bool(exe and files), binary=exe, models=str(models), model=models.name,
                         files=[exe,*map(str,files)] if exe and files else [], device="vulkan")
@@ -126,8 +172,10 @@ def discover(style="general", *, hashes=False):
         if row["runtime"] != "local-workflow" or row["task"] != data["task"]:
             continue
         files = [str(path), *[str(Path(x).expanduser()) for x in data["weights"]]]
-        if data["runtime"]=="worker":
+        if data["runtime"] in ("worker","cli"):
             files += [str(Path(data[k]).expanduser()) for k in ("python","script")]
+        if data.get("runtime_receipt"):
+            files.append(data["runtime_receipt"])
         rows[name] = dict(row, configured=True, workflow=data, files=files, device=data["device"],
                           model=data["model"], revision=data["revision"])
     for row in rows.values():
@@ -135,9 +183,22 @@ def discover(style="general", *, hashes=False):
             "Register local workflow and weights" if row["runtime"]=="local-workflow" else "Install or configure the local runtime/weights")
         if hashes and row["configured"]:
             try:
-                row["fingerprint"] = identity([digest(p) for p in row["files"]])
-            except OSError:
-                row.update(configured=False, reason="Unable to hash local resources")
+                data=row.get("workflow",{})
+                if data.get("source_revision"):
+                    source=data["cwd"]
+                    result=subprocess.run(["git","-C",source,"rev-parse","HEAD"],capture_output=True,text=True,check=True,timeout=15)
+                    status=subprocess.run(["git","-C",source,"status","--porcelain","--untracked-files=no"],capture_output=True,text=True,check=True,timeout=15)
+                    if result.stdout.strip()!=data["source_revision"] or status.stdout.strip():
+                        raise ValueError("Modified upstream runtime")
+                hs=[digest(p) for p in row["files"]]
+                if row["id"]=="realesrgan" and hs[1]!=row["revision"]:
+                    raise ValueError("Changed Real-ESRGAN checkpoint")
+                expected=data.get("weight_hashes",{})
+                if any(hs[row["files"].index(p)]!=h for p,h in expected.items()):
+                    raise ValueError("Changed weight")
+                row["fingerprint"] = identity(hs)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                row.update(configured=False, reason="Unable to verify local resources")
     return rows
 
 
@@ -185,9 +246,9 @@ def eligible(row, policy, scope, style):
     data=row.get("workflow")
     if data:
         host=machine()
-        if (host.get("ram_mb") or 0)<data["min_ram_mib"]:
+        if (host.get("ram_mb") or 0)<data.get("total_ram_mib",data["min_ram_mib"]):
             return False,"Total host RAM below registered recipe"
-        if data["device"]=="mps" and host["os"]!="Darwin":
+        if data["device"]=="mps" and (host["os"]!="Darwin" or host["arch"]!="arm64"):
             return False,"MPS requires Apple platform"
         if data["device"]=="cuda" and not any(g.get("total_mb",0)>=data["min_vram_mib"] for g in host["gpu"]):
             return False,"Total CUDA VRAM below registered recipe"
