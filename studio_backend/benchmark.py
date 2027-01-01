@@ -7,6 +7,7 @@ import subprocess
 import time
 
 from .service import Studio
+from .finishing.options import FinishingOptions
 from .contracts import (CreateProject, Render, InputRef, ReviewOptions, ProductionOptions,
                         ProductionStep, StepInput, RunDraft, ProductionRun, GenerationOptions, SoundOptions)
 from tools.studio_runtime import find_tool
@@ -74,6 +75,7 @@ def neural_steps(args, references, audio_take=None, footage=None):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--finish-options", type=Path, help="Typed finishing options JSON; finish the master before final QA")
     p.add_argument("--workflow", help="Owner-installed local ComfyUI workflow name")
     p.add_argument("--attempts", type=int, choices=range(1,9), default=1)
     p.add_argument("--neural", action="store_true", help="Use an existing benchmarked model pin; never install models")
@@ -99,6 +101,12 @@ def main(argv=None):
     p.add_argument("--memory-wait", type=int, help="Seconds to wait for memory (default: up to 600, bounded by job timeout)")
     p.add_argument("--identity-group", action="append", help="One group per shot. Repeat to anchor to first take, - to skip")
     args = p.parse_args(argv)
+    finishing = None
+    if args.finish_options:
+        try:
+            finishing = FinishingOptions.model_validate_json(args.finish_options.read_text(encoding="utf8"))
+        except (ValueError,OSError) as exc:
+            p.error(str(exc))
     board = None
     if args.brief is not None:
         if not args.neural or args.shot or args.image:
@@ -202,6 +210,9 @@ def main(argv=None):
             steps.append(ProductionStep(id="mix", operation=Render(capability="video.sound",
                 slot="mix", sound=sound), sources=sources))
             summary["mix"] = sound.model_dump()
+        if finishing is not None:
+            steps.append(ProductionStep(id="finish",operation=Render(capability="video.finish",slot="finished-master",
+                finishing=finishing,timeout_seconds=args.timeout),sources=[StepInput(step=steps[-1].id)]))
         last = steps[-1].id
         steps.append(ProductionStep(id="qa",operation=Render(capability="video.review",slot="review",
             prompt="\n".join(args.shot or [args.prompt]) if args.neural or args.footage or args.remix else "Two moving synthetic test patterns",

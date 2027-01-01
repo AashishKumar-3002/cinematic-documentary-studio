@@ -1,0 +1,9 @@
+{
+  "resolution": "1080p",
+  "style": "cinematic",
+  "cadence": "auto",
+  "upscaler": {"resource_mode": "low", "mode": "auto"},
+  "interpolator": {"resource_mode": "low", "mode": "auto"},
+  "faces": "auto",
+  "compare": true
+}

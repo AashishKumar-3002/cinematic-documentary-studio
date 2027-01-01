@@ -37,6 +37,11 @@ class Studio:
         return self.store.create(value, actor)
 
     def discover(self):
+        from .finishing import catalog as finishing_catalog
+        try:
+            finishing_providers = [finishing_catalog.public(row) for row in finishing_catalog.discover().values()]
+        except (OSError,ValueError,RuntimeError,ImportError) as exc:
+            finishing_providers = [{"reason": f"Local finishing discovery unavailable: {exc.__class__.__name__}"}]
         return {"api_version": 1, "workflows": {key: val["purpose"] for key, val in
                 self.knowledge.data["workflows"].items()}, **registry.capability_list(self.root),
                 "model_policy": "Video role pins; audio execution policies select installed providers. Downloads and local paths require owner configuration.",
@@ -44,6 +49,9 @@ class Studio:
                                     "schema": "AudioDirection", "resource_modes": ["auto","low","balanced","quality"],
                                     "provider_modes": ["auto","prefer","strict"],
                                     "downloads": "Opt-in request and owner machine permission; no model installation by agents."},
+                "finishing": {"operation": "video.finish", "options": "Render.finishing", "resolution": ["source","720p","1080p","4k"],
+                              "providers": finishing_providers, "styles": ["general","cinematic","documentary","anime","illustration","commercial"],
+                              "note": "Configuration is not inference proof. Use video.py finish catalog/benchmark. No agent model installation or arbitrary model paths."},
                 "skill_count": len(self.knowledge.data["skills"]),
                 "review_policy": "Owner review by default. Owner-authorized autonomous runs may select drafts, not claim creative approval.",
                 "production_runs": {"policies": ["manual", "technical-preview", "local-vision"], "schema": "ProductionRun"}}
@@ -218,18 +226,22 @@ class Studio:
         cap = "production.episode" if request.production.format == "episode" else "production.film"
         steps = [
             ProductionStep(id="plan", operation=Render(capability="production.plan", slot="storyboard", **common)),
-            ProductionStep(id="film", operation=Render(capability=cap, slot="picture" if request.tracks else "master", **common),
+            ProductionStep(id="film", operation=Render(capability=cap, slot="picture" if request.tracks or request.finishing else "master", **common),
                            sources=[StepInput(step="plan"), *[StepInput(take=r.take, slot=r.slot) for r in request.footage]])
         ]
         if request.sound or request.tracks:
             if not request.sound or len(request.tracks) != (len(request.sound.layers) or 1):
                 raise ValueError("Provide sound options and one managed track per layer")
-            steps.append(ProductionStep(id="mix", operation=Render(capability="video.sound", slot="master",
+            steps.append(ProductionStep(id="mix", operation=Render(capability="video.sound", slot="sound-picture" if request.finishing else "master",
                 sound=request.sound), sources=[StepInput(step="film"),
                 *[StepInput(take=r.take, slot=r.slot) for r in request.tracks]]))
             steps.append(ProductionStep(id="mix-review", operation=Render(capability="video.review",
                 slot="mix-review", prompt=request.prompt, review=ReviewOptions(require_audio=True)),
                 sources=[StepInput(step="mix")]))
+        if request.finishing is not None:
+            steps.append(ProductionStep(id="finish", operation=Render(capability="video.finish",slot="master",
+                finishing=request.finishing,timeout_seconds=request.timeout_seconds),
+                sources=[StepInput(step="mix" if request.tracks else "film")]))
         return ProductionRun(title=request.title, expected_revision=request.expected_revision,
                              policy=request.policy, steps=steps)
 

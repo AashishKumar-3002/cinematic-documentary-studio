@@ -3,6 +3,9 @@ import sys
 
 
 def main():
+    if sys.argv[1:2] == ["finish"]:
+        from studio_backend.finishing.__main__ import main as finish
+        return finish(sys.argv[2:])
     if sys.argv[1:2] == ["voices"]:
         from tools.neural_voice import main as voices
         return voices(sys.argv[2:])

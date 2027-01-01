@@ -1,0 +1,200 @@
+# Finishing director
+
+Finishing is a distinct, non-destructive post-production step. It consumes
+an existing **video**, not a text prompt. It never regenerates the source or
+replaces native audio. Existing `video.py enhance` commands and legacy
+production recipes remain compatible.
+
+## What is selected and why
+
+| Route | Scope | Status |
+| --- | --- | --- |
+| Lanczos | Conventional resize to delivery canvas | Built-in; cannot recover missing detail |
+| Real-ESRGAN | Tiled per-frame restoration, including the existing anime checkpoint | Reuse existing verified weights and Torch runtime; actual performance depends on the device |
+| Real-ESRGAN ncnn | Portable Vulkan tiled frame restoration | Owner-provisioned executable and model directory |
+| SeedVR2 3B/7B, FlashVSR, RealBasicVSR | Temporal video restoration | Candidate recipes; register a compatible, locally installed ComfyUI API workflow or worker and qualify it |
+| RIFE ncnn (v4 with arbitrary timestep support) | Full-video motion interpolation | Owner-provisioned executable and compatible model |
+| FFmpeg optical flow | CPU motion compensation | Built-in when filter available; may create occlusion artifacts |
+| Preserve | Keep original drawing/motion cadence | Built-in; repeating frames does not increase motion detail |
+
+Candidate order is not a universal quality ranking. A configured workflow
+only means its declared files are present. Explicit technical benchmark
+pins bind hardware, model/runtime file hashes, style, source/target geometry,
+FPS and window/overlap. Requalify when changing a workflow, runtime dependencies
+or model. Heavy workflows are eligible automatically only with a matching
+pin. A real creative review is still required. No model is automatically
+downloaded by finishing jobs.
+
+```mermaid
+flowchart TD
+    A[Existing selected video take] --> B[Probe source timing and detect shot cuts]
+    B --> C[Resource mode and explicit provider preferences]
+    C --> D[Choose qualified spatial restoration or safe resize]
+    D --> E[Choose cadence preservation or motion interpolation]
+    E --> F[Process overlapping windows inside each shot]
+    F --> G[Check structure, faces, flicker and timing]
+    G -->|Rejected provider| C
+    G -->|Verified| H[Encode delivery canvas and copy original audio]
+    H --> I[Master and receipt, creative review]
+```
+
+## Test locally, without another generation
+
+From the backend environment in the repo, use a new output directory per command.
+
+```sh
+python video.py finish catalog --style cinematic
+python video.py finish render output/validation/last-departure-1798741808/master.mp4 \
+  --resolution 1080p --fps 24 --style cinematic --resource-mode low \
+  --compare --out output/validation/finish-baseline
+```
+
+This is the safe baseline on both Apple Silicon and Windows; it uses installed
+providers only. If no restorer is installed it reports conventional resize,
+not AI restoration. The output is `master.mp4`, evidence is `finish.json`,
+and optional `compare.mp4` is a silent side-by-side comparison. Existing
+sound remains in the master; all compatible audio streams are copied and
+their packet hashes checked. Unsupported MP4 audio is converted to AAC and
+explicitly reported. Source duration is retained to one output frame.
+
+If your backend environment lacks the latest requirements, install
+`requirements/backend.txt`. For local Real-ESRGAN, the already existing
+owner setup is:
+
+```sh
+python3.12 video.py enhance --install --style cinematic --upscaler neural
+```
+
+Use the provisioned Torch interpreter; `RUSHES_REALESRGAN_PYTHON` can select
+its executable. The library uses tiled inference and the existing pinned
+weights; it does not ship new model files. Record a real benchmark before
+judging the improvement:
+
+```sh
+python video.py finish benchmark output/validation/last-departure-1798741808/master.mp4 \
+  --style cinematic --resolution 1080p --upscaler realesrgan \
+  --interpolator preserve --faces auto --window-frames 8 --overlap 2 \
+  --compare --pin --out output/validation/finish-real
+```
+
+For RIFE, get the appropriate native release from
+[the upstream project](https://github.com/nihui/rife-ncnn-vulkan/releases)
+and review its licence. Configure paths (no personal path is in the repo):
+
+```sh
+export RUSHES_RIFE_BINARY=/absolute/path/to/rife-ncnn-vulkan
+export RUSHES_RIFE_MODEL=/absolute/path/to/rife-v4.6
+```
+
+Windows PowerShell uses `$env:RUSHES_RIFE_BINARY = 'C:\...\rife-ncnn-vulkan.exe'`
+and `$env:RUSHES_RIFE_MODEL = 'C:\...\rife-v4.6'`. Vulkan support is tested by
+execution, not inferred from the name of the GPU. The analogous ncnn
+Real-ESRGAN variables are `RUSHES_REALESRGAN_BINARY` and
+`RUSHES_REALESRGAN_MODELS`.
+
+```sh
+python video.py finish benchmark output/validation/last-departure-1798741808/master.mp4 \
+  --resolution source --fps 48 --cadence smooth --upscaler lanczos \
+  --interpolator rife --faces off --window-frames 8 --overlap 2 \
+  --compare --pin --out output/validation/finish-rife
+```
+
+Use FFmpeg `optical-flow` explicitly for a non-neural control. Compare motion
+and faces at normal playback speed. Try 48 FPS before 60 FPS, and keep 24 FPS
+for animation deliberately drawn on twos or threes. `--cadence smooth` opts
+in to changing that cadence. `--cut 81 --cut 162` can supplement the scene
+detector with known zero-based edit boundaries; never interpolate across them.
+`--faces required` requests face evidence and pauses for review if missing.
+
+## Generic video restoration workflows (owner only)
+
+Do not create a Python adapter for each checkpoint. Install a reviewed
+ComfyUI node pack/model or trusted standalone runtime separately, export its
+**API-format** graph or use the worker interface, and configure an owner-only
+directory in `RUSHES_FINISH_WORKFLOWS`. Example registration for the worker
+interface (replace illustrative paths and memory estimates by actual tested
+values). Save as `seedvr2-3b.json`:
+
+```json
+{
+  "task": "restore",
+  "runtime": "worker",
+  "model": "SeedVR2 3B, chosen precision",
+  "revision": "exact-upstream-revision",
+  "device": "cuda",
+  "min_ram_mib": 16384,
+  "min_vram_mib": 8192,
+  "weights": ["/absolute/owner/weights.safetensors"],
+  "python": "/absolute/runtime/python",
+  "script": "/absolute/owner/restore.py"
+}
+```
+
+The script is called with one argument, a local JSON file containing
+`input` (window MP4), `output` (expected MP4), `width`, `height`, `fps`
+(rational string), and `frames`. It must write the exact size, FPS and
+frame count, no extra introduction or tail. Register a motion workflow with
+`task: interpolate` instead; its target rate and count describe the dense
+interpolation grid, with original source frames at integer anchor positions.
+Rushes retains the source anchors and does not cross cuts. For ComfyUI replace
+`runtime` with `comfy`, omit `python` and `script`, and add `graph`
+(the entire actual API export), `bindings` (e.g. mapping `video` to
+`["12","video"]`, `width` to `["23","width"]`, `height` to
+`["23","height"]`; optional `fps` and `frames`), and `output`
+(the video output node ID). Node IDs depend on your actual graph. Only
+localhost ComfyUI is supported. The service cannot verify third-party
+custom node internals; use a trusted offline installation.
+
+Run `finish catalog`, then an explicit `finish benchmark --upscaler NAME
+--pin` on a representative clip with a full overlap window. Compare the
+result visually, and check model licence and real peak memory before
+deployment. A new registered slug works through the same interface without
+a code change. The catalog's SeedVR2/FlashVSR rows are NOT installed models,
+bundled working graphs, or evidence of real GPU inference. The native
+LTX latent upscaler is a separate generation-stage tool; it is not a
+generic compatible MP4 restoration engine.
+
+## Production backend, REST and MCP
+
+`video.finish` with `Render.finishing` consumes a single existing managed
+video take. The same operation is available through CLI enqueue, REST and
+MCP. Add the same `finishing` object to `RunDraft` to insert finishing after
+the picture and optional sound mix. A quality warning stops autonomous
+selection at review; source takes are not overwritten. To include it in
+the backend benchmark, pass `--finish-options generation/examples/finishing.json`.
+For instance, use this object in an existing generation or footage run:
+
+```json
+{
+  "resolution": "1080p",
+  "fps": 48,
+  "style": "cinematic",
+  "cadence": "smooth",
+  "upscaler": {"resource_mode": "quality", "mode": "auto"},
+  "interpolator": {"resource_mode": "balanced", "mode": "prefer", "provider": "rife"},
+  "window_frames": 24,
+  "overlap": 4,
+  "faces": "auto",
+  "compare": true
+}
+```
+
+Policies: `auto` chooses eligible installed routes; `low` excludes heavy
+workflows; `balanced` favors light routes; `quality` includes qualified
+temporal restoration. `prefer` tries the requested provider first and
+records any fallback; `strict` never substitutes. Models, executable paths,
+weights and workflow code are owner configuration, not agent parameters.
+
+## Quality limitations
+
+The director verifies actual frame clocks, dimensions, preserved audio,
+matched-resolution picture drift, temporal residual changes through window
+boundaries, duplicated interpolated frames during motion and sampled face regions if the optional detector is present.
+These are conservative signals, not proof of clean anatomy, identity,
+natural movement or genuine HD detail. Low-resolution faces cannot be
+recovered faithfully just by enlarging them. Compare the original and
+reject hallucinated detail. Re-rendering at a better native resolution
+or with larger reference faces may be necessary. The output is an SDR
+8-bit H.264 MP4; variable-rate, HDR, rotated and non-square-pixel sources
+need explicit conform before this workflow. Subtitle and other non-audio
+tracks are reported, not carried into the new master.
