@@ -36,6 +36,12 @@ The policy is a validated shared ExecutionPolicy contract. Resource mode and
 provider mode are separate properties. Automatic admission uses conservative
 free-memory estimates and installed environments, not a guarantee of device
 performance. A strict mode never bypasses a low-resource restriction.
+Neural audio admission shares video's total-capacity and live-memory checks.
+On macOS, normal memory pressure permits kernel-reported reclaimable headroom;
+warning or critical pressure defers inference. CUDA uses the isolated provider's
+reported total and free VRAM. Use `--memory-wait 600` on the owner CLI to wait
+for temporarily busy memory without changing eligibility or safety thresholds.
+The wait deadline is shared across the cut. An incompatible device fails immediately.
 Explicit cue assets take precedence. Native sound is preserved until a cue is
 marked missing or explicitly overridden.
 

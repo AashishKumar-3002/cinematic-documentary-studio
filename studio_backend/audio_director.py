@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import time
 
 import numpy as np
 
@@ -355,6 +356,8 @@ def main(argv=None):
                         default="auto")
     parser.add_argument("--resource-mode", choices=["auto","low","balanced","quality"], default="auto")
     parser.add_argument("--low-resource", action="store_true")
+    parser.add_argument("--memory-wait", type=int, default=0, metavar="SECONDS",
+                        help="Wait up to this many seconds for temporarily busy memory")
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--resource-config", type=Path)
     parser.add_argument("--asset", action="append", default=[], help="Index=PATH (owner-only; cue asset_index)")
@@ -365,6 +368,8 @@ def main(argv=None):
     parser.add_argument("--noncommercial-audiogen", action="store_true")
     parser.add_argument("--authorized-chatterbox", action="store_true", help="Use authorized voice recordings")
     args = parser.parse_args(argv)
+    if not 0 <= args.memory_wait <= 86400:
+        parser.error("--memory-wait must be between 0 and 86400 seconds")
     if args.provider == "audiogen" and not args.noncommercial_audiogen:
         parser.error("Review AudioGen CC BY-NC 4.0 and pass --noncommercial-audiogen for noncommercial use")
     score = Score.model_validate_json(args.score.read_bytes()) if args.score else Score()
@@ -385,7 +390,9 @@ def main(argv=None):
     mode = "strict" if args.strict else "prefer" if args.provider != "auto" else "auto"
     policy = ExecutionPolicy(mode=mode, provider=None if args.provider == "auto" else args.provider,
                              resource_mode="low" if args.low_resource else args.resource_mode)
-    with machine.environment():
+    from tools.ltx_resources import memory_deadline
+    deadline = time.monotonic() + args.memory_wait if args.memory_wait else None
+    with machine.environment(), memory_deadline(deadline):
         report = direct(args.video, args.out, score, args.library, vision=args.vision,
                         online=args.freesound, policy=policy, previous=previous, assets=assets, registry=machine,
                         chatterbox=args.authorized_chatterbox, plan_only=args.plan_only,

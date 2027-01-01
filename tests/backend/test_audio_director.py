@@ -115,6 +115,51 @@ class DirectorTests(unittest.TestCase):
             recordings.assert_not_called()
         self.assertFalse((self.out/"master.mp4").exists())
 
+    def test_audio_mps_uses_kernel_headroom(self):
+        from types import SimpleNamespace
+        from studio_backend.adapters import audio_selection
+        from tools import ltx_resources
+        hw = SimpleNamespace(stdout=b'{"cuda":false,"cuda_free_mib":0,"cuda_total_mib":0,"mps":true}')
+        mem = dict(ram_mib=16384, available_mib=3500, kernel_available_mib=11000,
+                   pressure="normal", swap_used_mib=4000, cuda_free_mib=None, cuda_total_mib=None)
+        with patch.object(audio_selection.sources, "runtime", return_value="python"), \
+             patch.object(audio_selection, "run", return_value=hw), \
+             patch.object(ltx_resources, "snapshot", return_value=mem):
+            result = audio_selection.admitted("mmaudio")
+            self.assertTrue(result["hardware_compatible"])
+            self.assertEqual(result["free_mib"], 11000)
+            self.assertEqual(result["available_mib"], 3500)
+            self.assertEqual(result["device"], "mps")
+            mem["pressure"] = "warning"
+            with self.assertRaisesRegex(ltx_resources.MemoryDeferred, "pressure is warning"):
+                audio_selection.admitted("mmaudio")
+            mem.update(pressure="normal", kernel_available_mib=6000)
+            with self.assertRaisesRegex(ltx_resources.MemoryDeferred, "Estimated 8192 MiB"):
+                audio_selection.admitted("mmaudio")
+            mem.update(ram_mib=4096, kernel_available_mib=3000)
+            with self.assertRaisesRegex(ValueError, "total RAM"):
+                audio_selection.admitted("mmaudio")
+
+    def test_audio_cuda_capacity_and_live_memory(self):
+        from types import SimpleNamespace
+        from studio_backend.adapters import audio_selection
+        from tools import ltx_resources
+        gpu = dict(cuda=True, cuda_free_mib=9000, cuda_total_mib=12000, mps=False)
+        mem = dict(ram_mib=16384, available_mib=5000, kernel_available_mib=None,
+                   pressure="unknown", swap_used_mib=0, cuda_free_mib=None, cuda_total_mib=None)
+        with patch.object(audio_selection.sources, "runtime", return_value="python"), \
+             patch.object(audio_selection, "run", side_effect=lambda *args, **kw: SimpleNamespace(stdout=__import__("json").dumps(gpu))), \
+             patch.object(ltx_resources, "snapshot", side_effect=lambda _: mem.copy()):
+            result = audio_selection.admitted("mmaudio")
+            self.assertEqual(result["free_mib"], 9000)
+            self.assertEqual(result["device"], "cuda")
+            gpu["cuda_free_mib"] = 4000
+            with self.assertRaisesRegex(ltx_resources.MemoryDeferred, "free CUDA memory"):
+                audio_selection.admitted("mmaudio")
+            gpu["cuda_total_mib"] = 4096
+            with self.assertRaisesRegex(ValueError, "total VRAM"):
+                audio_selection.admitted("mmaudio")
+
     def test_provider_fallback_order(self):
         from studio_backend.resources import ExecutionPolicy
         path = self.root/"generated.wav"

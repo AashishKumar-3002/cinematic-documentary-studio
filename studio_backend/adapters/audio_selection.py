@@ -13,25 +13,51 @@ from ..resources import AUDIO_PROVIDERS, ExecutionPolicy
 
 FAILURES = (ValueError, OSError, subprocess.SubprocessError, KeyError)
 def admitted(name):
+    """Use the same capacity and live-pressure rules as video workers."""
+    from tools import ltx_resources as memory
+
     python = sources.runtime(name)
-    code = ("import torch,json; "
-            "print(json.dumps({'cuda':torch.cuda.mem_get_info()[0]//1048576 if torch.cuda.is_available() else 0,"
-            "'mps':torch.backends.mps.is_available()}))")
-    result = run(python, "-I", "-c", code, timeout=30)
-    hardware = json.loads(result.stdout)
+    code = (
+        "import torch,json; "
+        "cuda=torch.cuda.is_available(); "
+        "free,total=torch.cuda.mem_get_info() if cuda else (0,0); "
+        "print(json.dumps({'cuda':cuda,'cuda_free_mib':free//1048576,"
+        "'cuda_total_mib':total//1048576,'mps':torch.backends.mps.is_available()}))"
+    )
+
+    def hardware():
+        return json.loads(run(python, "-I", "-c", code, timeout=30).stdout)
+
+    detected = hardware()
     floor = AUDIO_PROVIDERS[name]["cuda_free_mib"]
-    if hardware["cuda"] >= floor:
-        return dict(device="cuda", free_mib=hardware["cuda"], estimated=True)
-    if (name == "mmaudio" and hardware["mps"]) or name == "chatterbox":
-        try:
-            import psutil
-            free = psutil.virtual_memory().available >> 20
-        except ImportError:
-            free = 0
-        required = max(floor, 8192)
-        if free >= required:
-            return dict(device="mps" if name == "mmaudio" else "cpu", free_mib=free, estimated=True)
-    raise ValueError(f"Insufficient estimated accelerator memory ({floor} MiB); use recordings")
+    if detected["cuda"]:
+        device = "cuda"
+    elif name == "mmaudio" and detected["mps"]:
+        device = "mps"
+    elif name == "chatterbox":
+        device = "cpu"
+    else:
+        raise ValueError(f"{name} requires a supported accelerator; use recordings")
+
+    def assess():
+        # The backend environment need not have torch. Query CUDA through
+        # the isolated provider, then combine it with a host memory snapshot.
+        mem = memory.snapshot("cpu")
+        if device == "cuda":
+            gpu = hardware()
+            if not gpu["cuda"]:
+                raise ValueError("CUDA became unavailable")
+            mem.update(cuda_free_mib=gpu["cuda_free_mib"], cuda_total_mib=gpu["cuda_total_mib"])
+            fit = memory.capacity(mem, 0, floor)
+            need = 0
+        else:
+            need = max(floor, 8192)
+            fit = memory.capacity(mem, need)
+        live = memory.readiness(device, mem, fit, need)
+        free = mem["cuda_free_mib"] if device == "cuda" else live["budget_mib"]
+        return dict(**mem, **live, device=device, free_mib=free, estimated=True)
+
+    return memory.wait_for_memory(assess)
 
 
 def pcm(path, duration, start=0, rate=8000):
