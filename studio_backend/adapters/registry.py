@@ -133,12 +133,13 @@ def native_ready(root):
 def operation_build(root, folder, spec, inputs):
     (folder / "operation.json").write_text(json.dumps({"spec": spec, "inputs": inputs}), encoding="utf8")
     cap = spec["capability"]
-    name = {"video.sound": "generated.mp4", "audio.speech": "voice.wav",
+    name = {"video.sound": "generated.mp4", "video.audio-direct": "audio-direction/master.mp4",
+            "audio.plan": "audio-direction/direction.json", "audio.speech": "voice.wav",
             "video.review": "review.json", "production.plan": "plan.json",
             "character.performance": "generated.mp4", "video.lipsync": "preview.mp4", "video.native": "generated.mp4"}[cap]
     report = folder / ("review.json" if cap == "video.review" else "operation-report.json")
     return [sys.executable, "-m", "studio_backend.adapters.operations", str(folder)], folder / name, report if cap in (
-        "audio.speech", "video.review", "character.performance", "video.lipsync", "video.native") else None
+        "video.sound", "video.audio-direct", "audio.plan", "audio.speech", "video.review", "character.performance", "video.lipsync", "video.native") else None
 
 
 def production_build(root, folder, spec, inputs):
@@ -226,7 +227,7 @@ ADAPTERS = {
     a.id: a for a in [
         Adapter("cut-room", ("video.hold", "video.compose"), media_ready, media_build),
         Adapter("local-video", ("video.generate", "video.animate"), video_ready, video_build),
-        Adapter("media-operations", ("video.sound", "video.review"), media_ready, operation_build),
+        Adapter("media-operations", ("video.sound", "video.review", "video.audio-direct", "audio.plan"), media_ready, operation_build),
         Adapter("procedural-rig", ("character.performance",), puppet_ready, operation_build),
         Adapter("local-lipsync", ("video.lipsync",), lipsync_ready, operation_build),
         Adapter("trusted-native", ("video.native",), native_ready, operation_build),
@@ -238,7 +239,7 @@ ADAPTERS = {
 
 DOMAINS = {
     "video.hold": "assembly", "video.compose": "assembly", "video.generate": "visuals", "video.animate": "visuals",
-    "video.finish": "finishing", "video.sound": "audio", "video.review": "review", "audio.speech": "audio",
+    "video.finish": "finishing", "video.sound": "audio", "video.audio-direct": "audio", "audio.plan": "audio", "video.review": "review", "audio.speech": "audio",
     "production.plan": "direction", "production.film": "production", "production.episode": "production",
     "character.performance": "visuals", "video.lipsync": "audio", "video.native": "visuals",
 }
@@ -267,8 +268,10 @@ def validate(spec: Render, kinds):
         "video.hold": kinds == ["image"],
         "video.compose": bool(kinds) and all(k == "video" for k in kinds),
         "video.generate": not kinds and bool(spec.prompt) and spec.role != "image-to-video",
-        "video.animate": kinds == ["image"] and bool(spec.prompt) and spec.role in (None, "image-to-video"),
+        "video.animate": kinds in (["image"], ["video"]) and bool(spec.prompt) and spec.role in (None, "image-to-video"),
         "video.finish": kinds in (["video"], ["video", "image"]),
+        "video.audio-direct": bool(kinds) and kinds[0] == "video" and spec.audio_direction is not None,
+        "audio.plan": bool(kinds) and kinds[0] == "video" and spec.audio_direction is not None,
         "video.sound": kinds == ["video"] + ["audio"] * (len(spec.sound.layers) if spec.sound and spec.sound.layers else 1),
         "video.review": kinds == ["video"],
         "audio.speech": not kinds and bool(spec.prompt) and spec.voice is not None,
@@ -281,6 +284,16 @@ def validate(spec: Render, kinds):
     }[cap]
     if not valid:
         raise ValueError("Inputs or prompt do not match the capability")
+    if cap in ("video.audio-direct", "audio.plan"):
+        opt = spec.audio_direction
+        prior = opt.previous_index
+        if prior is not None and (prior >= len(kinds) or kinds[prior] not in ("report", "video")):
+            raise ValueError("Previous audio bible must be a managed audio report or directed video")
+        supplied = {c.asset_index for c in opt.score.cues if c.asset_index is not None}
+        if any(i >= len(kinds) or kinds[i] != "audio" for i in supplied):
+            raise ValueError("Audio cue asset_index must reference a managed audio input")
+        if supplied | ({prior} if prior is not None else set()) != set(range(1, len(kinds))):
+            raise ValueError("Unexpected audio direction inputs")
     if spec.trims and (cap != "video.compose" or len(spec.trims) != len(kinds) or
                        any(len(x) != 2 or not 0 <= x[0] < x[1] for x in spec.trims)):
         raise ValueError("Provide one valid [start,end] frame range per composition input")
@@ -299,7 +312,7 @@ def validate(spec: Render, kinds):
                                   "production.episode", "audio.speech", "video.review"):
         raise ValueError("Prompt does not apply to this operation")
     for name, allowed in (("generation", {"video.generate", "video.animate"}), ("production", {"production.plan", "production.film", "production.episode", "video.finish"}),
-                          ("voice", {"audio.speech"}), ("sound", {"video.sound"}), ("review", {"video.review"}),
+                          ("voice", {"audio.speech"}), ("sound", {"video.sound"}), ("audio_direction", {"audio.plan", "video.audio-direct"}), ("review", {"video.review"}),
                           ("performance", {"character.performance"}), ("lipsync", {"video.lipsync"}), ("native", {"video.native"})):
         if getattr(spec, name) is not None and cap not in allowed:
             raise ValueError(f"{name} options do not apply to this operation")
@@ -349,7 +362,7 @@ def validate(spec: Render, kinds):
 
 
 def output_kind(cap):
-    return "audio" if cap == "audio.speech" else "report" if cap in ("video.review", "production.plan") else "video"
+    return "audio" if cap == "audio.speech" else "report" if cap in ("video.review", "production.plan", "audio.plan") else "video"
 
 
 def choose(root, spec: Render, kinds):
@@ -396,9 +409,25 @@ def execute(root, store, job):
         take = store.take(job["project"], ref["take"])
         if not store.valid_blob(take["blob"]):
             raise ValueError("Input blob missing or corrupt")
+        if spec["capability"] in ("video.audio-direct", "audio.plan") and i == spec["audio_direction"].get("previous_index"):
+            recipe = take["recipe"]
+            if recipe.get("operation", {}).get("capability") not in ("audio.plan", "video.audio-direct"):
+                raise ValueError("Previous take must be an audio director result")
+            receipt = recipe.get("receipt", {})
+            prior_path = store.directory / receipt.get("report", "")
+            if (not prior_path.is_file() or not prior_path.resolve().is_relative_to(store.jobs.resolve())
+                    or _digest(prior_path) != receipt.get("report_sha256")):
+                raise ValueError("Previous audio bible missing or changed")
+            shutil.copyfile(prior_path, folder / "previous-audio.json")
         filename = f"input-{i}{take['extension']}"
         shutil.copyfile(store.blobs / take["blob"], folder / filename)
         inputs.append({"file": filename, "kind": take["kind"]})
+    reference = None
+    if spec["capability"] == "video.animate" and inputs[0]["kind"] == "video":
+        from .perception import anchor
+        reference = folder / "anchor.png"
+        anchor_time = anchor(folder / inputs[0]["file"], reference)
+        inputs = [{"file": reference.name, "kind": "image"}]
     command, output, report = adapter.build(root, folder, spec, inputs)
     env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                PATH=str(root / "tools/bin")+os.pathsep+os.environ.get("PATH", ""))
@@ -463,7 +492,7 @@ def execute(root, store, job):
     quality = detail.get("status", "technical_pass")
     if cap in ("video.generate", "video.animate") and quality != "passed":
         raise ValueError("Video runtime did not pass its verification")
-    if cap in ("production.film", "production.episode", "video.finish", "character.performance", "video.lipsync", "video.native", "video.review", "audio.speech") and quality not in ("technical_pass", "needs_review"):
+    if cap in ("production.film", "production.episode", "video.finish", "character.performance", "video.lipsync", "video.native", "video.review", "audio.speech", "video.audio-direct", "audio.plan") and quality not in ("technical_pass", "needs_review"):
         raise ValueError("Native delivery is not verified")
     if cap == "production.film" and detail.get("files", {}).get("master.mp4") != _digest(output):
         raise ValueError("Film delivery hash mismatch")
@@ -474,6 +503,12 @@ def execute(root, store, job):
     receipt = {"executor": adapter.id, "log": f"jobs/{job['id']}/engine.log",
                "quality": "needs_review" if quality == "needs_review" else "technical_pass",
                "creative_review": "pending"}
+    if reference is not None:
+        from .perception import appearance
+        evidence = appearance(reference, output)
+        receipt["identity_reference"] = dict(seconds=anchor_time, **evidence)
+        if evidence["flagged"]:
+            receipt["quality"] = "needs_review"
     if spec.get("resume_from"):
         receipt["resumed_from"] = spec["resume_from"]
     if kind != "report":

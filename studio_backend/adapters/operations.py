@@ -32,6 +32,7 @@ def probe(path):
 
 def sound(folder, spec, paths):
     from studio_backend.contracts import SoundOptions, SoundLayer
+    from .spatial import spatial_filter
     source, *tracks = paths
     opt = SoundOptions.model_validate(spec["sound"] or {})
     layers = opt.layers or [SoundLayer(label="soundtrack")]
@@ -43,10 +44,20 @@ def sound(folder, spec, paths):
     duration = float(video.get("duration") or info["format"].get("duration", 0))
     if not 0 < duration < float("inf"):
         raise ValueError("Missing video duration")
+    events = []
     inputs = ["-i", source]
     filters, labels = [], []
     if opt.mode == "mix" and any(s["codec_type"] == "audio" for s in streams):
-        filters.append(f"[0:a:0]volume={opt.source_gain},apad[src]")
+        native_chain = f"[0:a:0]aresample=48000,aformat=channel_layouts=stereo,volume={opt.source_gain},apad"
+        for duck in opt.native_ducks:
+            if duck.start + duck.duration > duration + .001:
+                raise ValueError("Native attenuation exceeds cut")
+            # Smooth 30 ms edges to avoid clicks. Multiply overlapping windows.
+            start, end = duck.start, duck.start + duck.duration
+            fade = min(.03, duck.duration / 2)
+            native_chain += (f",volume='1-(1-{duck.gain})*max(0,min(1,min((t-{start})/{fade},"
+                             f"({end}-t)/{fade})))':eval=frame")
+        filters.append(native_chain + "[src]")
         labels.append("[src]")
     for i, (layer, track) in enumerate(zip(layers, tracks), 1):
         length = layer.duration or (duration - layer.start)
@@ -54,13 +65,17 @@ def sound(folder, spec, paths):
             raise ValueError(f"Sound layer {layer.label} outside video timeline")
         if layer.loop:
             inputs.extend(["-stream_loop", "-1"])
-        elif layer.fade:
+        elif layer.fade or layer.spatial:
             length = min(length, float(probe(track)["format"]["duration"]))
         if 2 * layer.fade > length:
             raise ValueError(f"Fades overlap on {layer.label}")
         inputs.extend(["-i", track])
         chain = (f"[{i}:a:0]aresample=48000,asetpts=N/SR/TB,atrim=duration={length:.6f},"
                  f"volume={layer.gain * opt.added_gain}")
+        if layer.spatial is not None:
+            chain += "," + spatial_filter(layer.spatial, length)
+        else:
+            chain += ",aformat=channel_layouts=stereo"
         if layer.fade:
             chain += (f",afade=t=in:d={layer.fade},"
                       f"afade=t=out:st={length-layer.fade:.6f}:d={layer.fade}")
@@ -79,6 +94,8 @@ def sound(folder, spec, paths):
         return int(result["streams"][0]["nb_read_frames"])
     if count(source) != count(folder/"generated.mp4"):
         raise ValueError("Sound mix changed the video frame count")
+    save(folder/"operation-report.json", dict(status="technical_pass", events=events,
+         limitations=[]))
 
 
 
@@ -368,11 +385,41 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def audio_direction(folder, spec, paths):
+    from studio_backend.audio_director import direct
+    from studio_backend.contracts import AudioDirection
+    from studio_backend.resources import ResourceRegistry
+
+    opt = AudioDirection.model_validate(spec["audio_direction"])
+    machine = ResourceRegistry.load()
+    previous = json.loads((folder/"previous-audio.json").read_text(encoding="utf8")) if opt.previous_index is not None else None
+    assets = {i: p for i, p in enumerate(paths) if i and i != opt.previous_index}
+    library = Path(machine.libraries.get("sounds", Path.home()/".studio"/"sounds")).expanduser()
+    # A project or agent may request these options; owner configuration grants permission.
+    for requested, allowed, label in (
+        (opt.allow_downloads, machine.allow_sound_downloads, "recording downloads"),
+        (opt.allow_voice_downloads, machine.allow_voice_downloads, "voice downloads"),
+        (opt.noncommercial, machine.allow_noncommercial, "noncommercial models"),
+        (opt.reference_voices, machine.allow_reference_voices, "reference voices"),
+    ):
+        if requested and not allowed:
+            raise ValueError(f"Owner machine configuration has not enabled {label}")
+    with machine.environment():
+        result = direct(paths[0], folder/"audio-direction", opt.score, library,
+                        vision=opt.vision, online=opt.allow_downloads,
+                        policy=opt.policy, assets=assets, registry=machine, previous=previous,
+                        chatterbox=opt.reference_voices, voice_download=opt.allow_voice_downloads,
+                        plan_only=spec["capability"] == "audio.plan", allow_meta=opt.noncommercial, clap=opt.clap)
+    save(folder/"operation-report.json", result)
+
+
 def main(folder):
     data = json.loads((folder / "operation.json").read_text(encoding="utf8"))
     spec, inputs = data["spec"], data["inputs"]
     paths = [folder / i["file"] for i in inputs]
     {"video.sound": lambda: sound(folder, spec, paths),
+     "audio.plan": lambda: audio_direction(folder, spec, paths),
+     "video.audio-direct": lambda: audio_direction(folder, spec, paths),
      "audio.speech": lambda: speech(folder, spec),
      "video.review": lambda: review(folder, spec, paths[0]),
      "production.plan": lambda: plan(folder, spec),

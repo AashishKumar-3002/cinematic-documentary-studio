@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
+from .resources import ExecutionPolicy
 
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
@@ -47,6 +48,7 @@ class GenerationOptions(Contract):
 class Render(Contract):
     capability: Literal["video.hold", "video.compose", "video.generate", "video.animate",
                         "video.finish", "video.sound", "video.review", "audio.speech",
+                        "video.audio-direct", "audio.plan",
                         "production.plan", "production.film", "production.episode",
                         "character.performance", "video.lipsync", "video.native"]
     slot: Slug
@@ -65,6 +67,7 @@ class Render(Contract):
     production: ProductionOptions | None = None
     voice: VoiceOptions | None = None
     sound: SoundOptions | None = None
+    audio_direction: AudioDirection | None = None
     review: ReviewOptions | None = None
     performance: PerformanceOptions | None = None
     lipsync: LipsyncOptions | None = None
@@ -119,6 +122,59 @@ class VoiceOptions(Contract):
     speed: Annotated[float, Field(ge=0.7, le=1.5, allow_inf_nan=False)] = 1.0
 
 
+class SpatialOptions(Contract):
+    # Point source relative to listener; omit for stereo ambience/music.
+    pan_start: float = Field(default=0, ge=-1, le=1, allow_inf_nan=False)
+    pan_end: float | None = Field(default=None, ge=-1, le=1, allow_inf_nan=False)
+    distance_start_m: float = Field(default=1, gt=0, le=10000, allow_inf_nan=False)
+    distance_end_m: float | None = Field(default=None, gt=0, le=10000, allow_inf_nan=False)
+
+
+class AudioCue(Contract):
+    key: Slug
+    kind: Literal["bed", "effect", "dialogue"]
+    start: float = Field(ge=0, le=86400, allow_inf_nan=False)
+    duration: float = Field(gt=0, le=600, allow_inf_nan=False)
+    movement: str = Field(default="", max_length=200)
+    position: SpatialOptions | None = None
+    gain: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    speaker: Slug | None = None
+    line: str = Field(default="", max_length=1000)
+    delivery: str = Field(default="", max_length=400)
+    missing: bool = False
+    # Source position inside an explicitly supplied managed recording.
+    source_start: float = Field(default=0, ge=0, le=86400, allow_inf_nan=False)
+    native_gain: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    asset_index: int | None = Field(default=None, ge=1, le=63)
+    asset_alias: str | None = Field(default=None, min_length=1, max_length=300)
+    policy: ExecutionPolicy | None = None
+
+
+class ReferenceVoice(Contract):
+    engine: Literal["chatterbox"]
+    name: Slug
+    reference_alias: str | None = Field(default=None, max_length=300)
+
+
+class AudioScore(Contract):
+    cast: dict[Slug, VoiceOptions | ReferenceVoice] = Field(default_factory=dict, max_length=32)
+    voice_fallbacks: dict[Slug, Annotated[list[VoiceOptions | ReferenceVoice], Field(max_length=3)]] = Field(default_factory=dict, max_length=32)
+    cues: list[AudioCue] = Field(default_factory=list, max_length=16)
+
+
+class AudioDirection(Contract):
+    score: AudioScore = Field(default_factory=AudioScore)
+    policy: ExecutionPolicy = Field(default_factory=ExecutionPolicy)
+    vision: bool = False
+    clap: bool = False
+    allow_downloads: bool = False
+    allow_voice_downloads: bool = False
+    noncommercial: bool = False
+    reference_voices: bool = False
+    # An earlier managed audio.plan/report input containing audio bible state.
+    previous_index: int | None = Field(default=None, ge=1, le=63)
+
+
 class SoundLayer(Contract):
     label: Slug
     start: float = Field(default=0, ge=0, le=86400, allow_inf_nan=False)
@@ -126,9 +182,17 @@ class SoundLayer(Contract):
     gain: float = Field(default=1, ge=0, le=1, allow_inf_nan=False)
     loop: bool = False
     fade: float = Field(default=0, ge=0, le=10, allow_inf_nan=False)
+    spatial: SpatialOptions | None = None
+
+
+class NativeDuck(Contract):
+    start: float = Field(ge=0, le=86400, allow_inf_nan=False)
+    duration: float = Field(gt=0, le=86400, allow_inf_nan=False)
+    gain: float = Field(ge=0, le=1, allow_inf_nan=False)
 
 
 class SoundOptions(Contract):
+    native_ducks: list[NativeDuck] = Field(default_factory=list, max_length=16)
     layers: list[SoundLayer] = Field(default_factory=list, max_length=16)
     mode: Literal["mix", "replace"] = "mix"
     source_gain: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)] = 0.65
