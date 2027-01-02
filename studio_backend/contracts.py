@@ -22,11 +22,37 @@ class CreateProject(Contract):
     mode: Literal["assisted", "autonomous"] = "assisted"
 
 
+class VisualSubject(Contract):
+    kind: Literal["character", "prop", "environment"]
+    description: Annotated[str, Field(min_length=1, max_length=600)]
+    # Explicit video timestamp; None selects the middle of the source video.
+    seconds: float | None = Field(default=None, ge=0, le=86400, allow_inf_nan=False)
+
+
+class VisualAnchor(VisualSubject):
+    take: Digest
+
+
+class VisualReference(VisualSubject):
+    entity: Slug
+    input_index: int = Field(ge=0, le=3)
+    # Only require features that should actually be visible in this shot.
+    visible_details: Annotated[str, Field(min_length=1, max_length=400)]
+
+
+class VisualContinuity(Contract):
+    primary: Slug
+    references: list[VisualReference] = Field(min_length=1, max_length=4)
+    review_mode: Literal["manual", "local-vision"] = "manual"
+    require_audio: bool = False
+
+
 class Bible(Contract):
     expected_revision: Annotated[int, Field(ge=0)]
     brief: Text
     style: Annotated[str, Field(max_length=8000)] = ""
     continuity: dict[Slug, Annotated[str, Field(max_length=4000)]] = Field(default_factory=dict, max_length=50)
+    visual_anchors: dict[Slug, VisualAnchor] = Field(default_factory=dict, max_length=32)
     constraints: list[Annotated[str, Field(max_length=1000)]] = Field(default_factory=list, max_length=40)
     acceptance: list[Annotated[str, Field(max_length=1000)]] = Field(default_factory=list, max_length=40)
 
@@ -71,6 +97,7 @@ class Render(Contract):
     sound: SoundOptions | None = None
     audio_direction: AudioDirection | None = None
     review: ReviewOptions | None = None
+    visual_continuity: VisualContinuity | None = None
     performance: PerformanceOptions | None = None
     lipsync: LipsyncOptions | None = None
     native: NativeOptions | None = None

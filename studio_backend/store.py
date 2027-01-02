@@ -138,6 +138,26 @@ class Store:
             row = self.one(db, "SELECT * FROM project WHERE id=?", project)
             if row["revision"] != value.expected_revision:
                 raise Conflict("Bible changed; fetch current revision")
+            snapshots = {}
+            for key, anchor in value.visual_anchors.items():
+                take = self.take_row(db, project, anchor.take)
+                if take["kind"] not in ("image", "video") or self.stale(db, project, anchor.take):
+                    raise ValueError(f"Visual anchor {key} must be a current, valid managed image or video")
+                if take["kind"] == "image" and anchor.seconds is not None:
+                    raise ValueError(f"Visual anchor {key} is an image, not a timed video")
+                if not self.valid_blob(take["blob"]):
+                    raise ValueError(f"Visual anchor {key} has missing or corrupt media")
+                # Register an owner-chosen immutable snapshot, not a live
+                # dependency on a generated take whose bible revision changes
+                # in this transaction. Keep provenance; reuse the same blob.
+                if take["recipe"].get("operation") or take["inputs"]:
+                    if anchor.take not in snapshots:
+                        snapshots[anchor.take] = self.new_take(
+                            db, project, "visual-anchor-" + anchor.take[:24], take["kind"],
+                            take["blob"], take["extension"],
+                            {"capability": "asset.visual-anchor", "source_take": anchor.take,
+                             "source_blob": take["blob"]}, [], actor)
+                    payload["visual_anchors"][key]["take"] = snapshots[anchor.take]
             db.execute("UPDATE project SET bible=?,revision=revision+1 WHERE id=?", (canonical(payload), project))
             self.event(db, project, actor, "bible.update",
                        {"revision": row["revision"]+1, "before": json.loads(row["bible"]), "after": payload})
@@ -324,6 +344,9 @@ class Store:
                 raise Conflict("Input slot changed or is not selected")
             if self.stale(db, project, ref["take"]):
                 raise Conflict("Input has stale dependencies")
+        if value.visual_continuity is not None:
+            from .adapters.visual_continuity import validate_canon
+            validate_canon(value, json.loads(row["bible"]))
         queued = db.execute("SELECT count(*) FROM job WHERE state='queued'").fetchone()[0]
         if queued >= 32:
             raise Conflict("Local queue is full; finish or cancel pending jobs (no lifetime generation quota)")

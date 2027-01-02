@@ -30,6 +30,12 @@ def correction(evidence):
         for defect in semantic.get("defects", [])[:3]:
             fixes.append(f"Sample {defect['frame']}: {defect['issue'][:120]}")
         fixes.append(str(semantic.get("evidence", ""))[:300])
+    for entity in (evidence.get("visual_continuity") or {}).get("entities", []):
+        if entity.get("verdict") == "revise":
+            fixes.append(f"Preserve {entity['entity']}: {entity['visible_details']}. "
+                         f"Observed drift: {str(entity.get('evidence', ''))[:180]}")
+    if "missing_audio" in events:
+        fixes.append("Include the requested audible synchronized location sound.")
     return "Visual revision: " + (" ".join(fixes) or "Review the action and composition.")
 
 
@@ -246,6 +252,22 @@ class Pipeline:
                         self._await(db, run, row, row["take"], "Local review failed; manual assessment required")
                         return
                     evidence = self.store.take_row(db, project, review["result"]["take"])["recipe"]["receipt"]
+                    visual = step.operation.visual_continuity
+                    continuity = (evidence.get("visual_continuity") or {}).get("verdict")
+                    if visual is not None:
+                        # Even a technical-preview policy cannot bypass the continuity gate.
+                        if continuity not in ("pass", "revise"):
+                            self._await(db, run, row, row["take"], "Visual continuity requires owner review; no rerender")
+                        elif run["plan"]["policy"] == "manual":
+                            self._await(db, run, row, row["take"], "Owner review required")
+                        elif evidence.get("semantic", {}).get("verdict") in ("unavailable", "uncertain") or evidence.get("sharpness", {}).get("verdict") == "unavailable":
+                            self._await(db, run, row, row["take"], "Reviewer unavailable or uncertain; no rerender")
+                        elif evidence["quality"] == "technical_pass" and continuity == "pass" and (
+                                run["plan"]["policy"] == "technical-preview" or evidence.get("semantic", {}).get("verdict") == "pass"):
+                            self._accept(db, run, step, row, row["take"], "orchestrator", "Continuity and technical draft gate")
+                        else:
+                            self._retry_or_review(db, run, step, row, row["take"], correction(evidence))
+                        return
                     if evidence["quality"] == "technical_pass" and (run["plan"]["policy"] == "technical-preview"
                             or evidence.get("semantic", {}).get("verdict") == "pass"):
                         self._accept(db, run, step, row, row["take"], "orchestrator", "Local vision + technical draft gate")
@@ -274,7 +296,25 @@ class Pipeline:
                 result = self.store.take_row(db, project, take)
                 receipt = result["recipe"]["receipt"]
                 policy = run["plan"]["policy"]
-                if policy == "manual":
+                if step.operation.capability == "video.animate" and step.operation.visual_continuity:
+                    visual = step.operation.visual_continuity
+                    if not receipt.get("visual_binding"):
+                        self._await(db, run, row, take, "Missing actual conditioning receipt; owner review required")
+                        return
+                    # Use the exact reference take IDs consumed by this attempt, never current replacements.
+                    refs = [InputRef.model_validate(r) for r in job["spec"]["inputs"]]
+                    review = Render(capability="video.review", slot=f"continuity-{key[:12]}-{row['ordinal']}-{row['attempts']}",
+                                    inputs=[InputRef(take=take), *refs], prompt=step.operation.prompt,
+                                    visual_continuity=visual,
+                                    review=ReviewOptions(vision="required" if policy == "local-vision" else
+                                        (step.operation.generation.retry_vision if step.operation.generation else "off"),
+                                        motion="moving", require_audio=visual.require_audio,
+                                        sharpness="required" if step.operation.generation and step.operation.generation.quality == "production" else "off"))
+                    kinds = ["video"] + [self.store.take_row(db, project, ref.take)["kind"] for ref in refs]
+                    engine = registry.choose(self.studio.root, review, kinds)
+                    review_id = self.store.enqueue_in(db, project, review, "orchestrator", engine)
+                    self._set_step(db, row, "reviewing", take=take, review_job=review_id)
+                elif policy == "manual":
                     self._await(db, run, row, take, "Owner review required")
                 elif receipt["quality"] != "technical_pass":
                     self._retry_or_review(db, run, step, row, take, "Native quality checks flagged the take")

@@ -256,7 +256,9 @@ def capability_list(root, domains=None):
             continue
         ready, reason = a.ready(root)
         answer.extend({"id": capability, "executor": a.id, "domain": DOMAINS[capability], "configured": ready,
-                       "reason": reason, "local": True, "review": "proposal"} for capability in caps)
+                       "reason": reason, "local": True, "review": "proposal",
+                       **({"visual_continuity": "Canonical managed references; see docs/VISUAL_CONTINUITY_DIRECTOR.md"}
+                          if capability in ("video.animate", "video.review") else {})} for capability in caps)
     return {"operations": answer, "schema": "Render", "legacy": [
         {"operation": "web.compositions", "command": "python studio.py motion", "api_connected": False},
         {"operation": "engine.provision", "command": "python video.py auto", "api_connected": False},
@@ -267,16 +269,20 @@ def validate(spec: Render, kinds):
     cap = spec.capability
     kinds = list(kinds)
     p = spec.production
+    visual = spec.visual_continuity
+    if visual is not None:
+        from .visual_continuity import validate_inputs
+        validate_inputs(spec, kinds)
     valid = {
         "video.hold": kinds == ["image"],
         "video.compose": bool(kinds) and all(k == "video" for k in kinds),
         "video.generate": not kinds and bool(spec.prompt) and spec.role != "image-to-video",
-        "video.animate": kinds in (["image"], ["video"]) and bool(spec.prompt) and spec.role in (None, "image-to-video"),
+        "video.animate": (visual is not None or kinds in (["image"], ["video"])) and bool(spec.prompt) and spec.role in (None, "image-to-video"),
         "video.finish": kinds in (["video"], ["video", "image"]),
         "video.audio-direct": bool(kinds) and kinds[0] == "video" and spec.audio_direction is not None,
         "audio.plan": bool(kinds) and kinds[0] == "video" and spec.audio_direction is not None,
         "video.sound": kinds == ["video"] + ["audio"] * (len(spec.sound.layers) if spec.sound and spec.sound.layers else 1),
-        "video.review": kinds == ["video"],
+        "video.review": kinds == ["video"] or visual is not None,
         "audio.speech": not kinds and bool(spec.prompt) and spec.voice is not None,
         "production.plan": not kinds and bool(spec.prompt),
         "production.film": bool(spec.prompt) and kinds.count("image") <= 1 and kinds.count("report") <= 1 and all(k in ("image", "video", "report") for k in kinds),
@@ -438,7 +444,16 @@ def execute(root, store, job):
                 entry["picture_timeline"] = timeline.verify(prior["picture_timeline"],prior,take["blob"])
         inputs.append(entry)
     reference = None
-    if spec["capability"] == "video.animate" and inputs[0]["kind"] == "video":
+    binding = None
+    if spec["capability"] == "video.animate" and spec.get("visual_continuity"):
+        from .visual_continuity import bind
+        binding = bind(folder, spec, inputs)
+        inputs = [{"file": "continuity-anchor.png", "kind": "image"}]
+        # The one actual opening-frame binding is distinct from review-only references.
+        desc = "; ".join(f"{r['entity']}: {r['description']}; visible: {r['visible_details']}"
+                         for r in spec["visual_continuity"]["references"])
+        spec = dict(spec, prompt=spec["prompt"] + "\nPreserve visual continuity: " + desc)
+    elif spec["capability"] == "video.animate" and inputs[0]["kind"] == "video":
         from .perception import anchor
         reference = folder / "anchor.png"
         anchor_time = anchor(folder / inputs[0]["file"], reference)
@@ -518,6 +533,11 @@ def execute(root, store, job):
     receipt = {"executor": adapter.id, "log": f"jobs/{job['id']}/engine.log",
                "quality": "needs_review" if quality == "needs_review" else "technical_pass",
                "creative_review": "pending"}
+    if binding is not None:
+        if (detail.get("conditioning") or {}).get("verified") is not True:
+            raise ValueError("Engine did not verify opening-frame conditioning")
+        receipt["visual_binding"] = dict(binding, conditioning=detail["conditioning"])
+        receipt["quality"] = "needs_review"
     if reference is not None:
         from .perception import appearance
         evidence = appearance(reference, output)
@@ -565,7 +585,7 @@ def execute(root, store, job):
             receipt["picture_timeline"] = timeline.verify(picture_clock,receipt,_digest(output))
     if report and report.is_file():
         receipt.update({k: detail[k] for k in ("workflow", "model", "backend", "hardware", "render_seconds", "continuity",
-                        "events", "semantic", "sharpness", "generation_profile", "upscaler", "interpolator", "audio_mode", "generated_frames", "held_frames", "faces", "metrics", "cuts", "cut_evidence", "cut_held_frames", "max_window_frames", "scaling", "source_sha256", "voice", "route", "limitations", "model_sha256", "renderer_sha256") if k in detail})
+                        "events", "semantic", "sharpness", "visual_continuity", "generation_profile", "upscaler", "interpolator", "audio_mode", "generated_frames", "held_frames", "faces", "metrics", "cuts", "cut_evidence", "cut_held_frames", "max_window_frames", "scaling", "source_sha256", "voice", "route", "limitations", "model_sha256", "renderer_sha256") if k in detail})
         receipt["report"] = report.relative_to(store.directory).as_posix()
         receipt["report_sha256"] = _digest(report)
         if detail.get("model"):

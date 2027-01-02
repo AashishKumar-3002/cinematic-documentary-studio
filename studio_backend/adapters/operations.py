@@ -146,8 +146,10 @@ def review_times(duration, shots):
             for i in range(shots) for offset in fractions]
 
 
-def review(folder, spec, path):
+def review(folder, spec, path, references=()):
     opt = spec["review"] or {"motion": "auto", "require_audio": False, "vision": "off"}
+    if (spec.get("visual_continuity") or {}).get("require_audio"):
+        opt = dict(opt, require_audio=True)
     info = probe(path)
     streams = info["streams"]
     video = next(s for s in streams if s["codec_type"] == "video")
@@ -253,6 +255,12 @@ def review(folder, spec, path):
             semantic = {"verdict": "unavailable", "evidence": str(exc)[:300]}
             if opt["vision"] == "required":
                 flag("semantic_unavailable", 0)
+    visual = None
+    if spec.get("visual_continuity"):
+        from .visual_continuity import review as review_continuity
+        visual = review_continuity(folder, spec, path, references)
+        if visual["verdict"] != "pass":
+            flag("continuity_" + visual["verdict"], 0)
     save(folder / "review.json", {"status": "needs_review" if events else "technical_pass",
         "creative_review": "pending", "source_sha256": digest(path),
         "size": [video["width"], video["height"]], "fps": video.get("avg_frame_rate"),
@@ -260,6 +268,7 @@ def review(folder, spec, path):
         "motion_evidence": {"intent": opt["motion"], "active_pairs": active_pairs, "pairs": pairs,
                             "min_luma_change": 12, "min_area_fraction": .001},
         "audio": audio, "audio_meter": meter, "semantic": semantic, "sharpness": sharpness,
+        **({"visual_continuity": visual} if visual else {}),
         "limitations": ["Low-resolution samples are not an anatomy, motion or professional-quality guarantee.",
                         "Semantic vision is advisory; unseen frames and audio are not evaluated by it."]})
 
@@ -421,7 +430,7 @@ def main(folder):
      "audio.plan": lambda: audio_direction(folder, spec, paths),
      "video.audio-direct": lambda: audio_direction(folder, spec, paths),
      "audio.speech": lambda: speech(folder, spec),
-     "video.review": lambda: review(folder, spec, paths[0]),
+     "video.review": lambda: review(folder, spec, paths[0], paths[1:]),
      "production.plan": lambda: plan(folder, spec),
      "character.performance": lambda: performance(folder, spec, inputs),
      "video.lipsync": lambda: lipsync(folder, spec, paths),
