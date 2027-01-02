@@ -230,6 +230,8 @@ class SetupTests(unittest.TestCase):
             scope={"test":"representative"}
             source=self.root/"test.mp4"
             source.write_bytes(b"fixture")
+            plan={"scope":scope,"source":{"frames":12,"fps":"24"},"source_sha256":catalog.digest(source),
+                  "cuts":[],"frames":12,"fps":"24"}
             called=[]
             def render(path,out,desc,opt,a,b,stage,attempt,attempt_no):
                 called.append(a["memory_profile"])
@@ -240,7 +242,7 @@ class SetupTests(unittest.TestCase):
                 self.assertFalse((stage/"partial").exists())
                 (stage/"master.mp4").write_bytes(b"fixture master")
                 return {"events":{},"max_window_frames":12}
-            with patch.object(director,"plan",return_value=({"scope":scope},[primary],[rows["preserve"]])),patch.object(director,"render_attempt",side_effect=render):
+            with patch.object(director,"plan",return_value=(plan,[primary],[rows["preserve"]])),patch.object(director,"render_attempt",side_effect=render):
                 report=director.finish(source,self.root/"retry",options)
             self.assertEqual(called,["mps-16g-tiled256","mps-16g-tiled128"])
             self.assertEqual(report["status"],"technical_pass")
@@ -255,7 +257,7 @@ class SetupTests(unittest.TestCase):
             def fail(*args):
                 with director.stage_guard("restore"):
                     raise providers.CLIExecutionError(1,"RuntimeError: MPS backend out of memory\nValueError: bad output")
-            with patch.object(director,"plan",return_value=({"scope":scope},[primary],[rows["preserve"]])),patch.object(director,"render_attempt",side_effect=fail) as execute:
+            with patch.object(director,"plan",return_value=(plan,[primary],[rows["preserve"]])),patch.object(director,"render_attempt",side_effect=fail) as execute:
                 rejected=director.finish(source,self.root/"reject",options)
             self.assertEqual(rejected["status"],"failed")
             self.assertEqual(execute.call_count,1)

@@ -1,4 +1,5 @@
 """Choose, execute, verify and record a local finishing plan. No model downloads."""
+from bisect import bisect_right
 from fractions import Fraction
 import json
 import math
@@ -13,7 +14,7 @@ from contextlib import contextmanager
 import numpy as np
 from PIL import Image
 from .options import FinishingOptions
-from . import catalog,media,providers
+from . import catalog,media,providers,timeline
 
 
 class StageFailure(ValueError):
@@ -145,7 +146,7 @@ def selection(rows,task,policy,style,scope,needed,default):
     return [catalog.preferred_profile(rows[k],style,scope) for k in order],skipped,True
 
 
-def plan(path,options):
+def plan(path,options,*,source_timeline=None):
     source=media.info(path)
     rate=Fraction(source["fps"])
     target=Fraction(options.fps) if options.fps else rate
@@ -171,14 +172,20 @@ def plan(path,options):
     needed=target>rate and not keep
     scope=dict(source_size=source["size"],content_size=list(content),source_fps=str(rate),
                fps=str(target),window=options.window_frames,overlap=options.overlap)
+    if needed:
+        scope["cut_policy"]=media.CUT_POLICY
     rows=catalog.discover(options.style,hashes=True)
     spatial,s1,spatial_needed=selection(rows,"restore",options.upscaler,options.style,scope,restore,"lanczos")
     motion,s2,motion_needed=selection(rows,"interpolate",options.interpolator,options.style,scope,needed,"preserve")
-    boundaries=media.cuts(path,source,options)
+    source_sha=catalog.digest(path)
+    bound=(timeline.verify(source_timeline,source,source_sha) if source_timeline is not None
+           else timeline.load(path,source,source_sha))
+    cut_evidence=dict(timeline_bound=bound is not None)
+    boundaries=media.cuts(path,source,options,known=bound["cuts"] if bound else (),evidence=cut_evidence)
     # Exact rational timing; no accidental slow motion. Round upwards to keep the full last frame.
     count=math.ceil(Fraction(source["frames"])*target/rate)
-    description=dict(source=source,source_sha256=catalog.digest(path),canvas=list(canvas),content=list(content),
-                     fps=str(target),frames=count,interpolation_grid=factor,exact_subframes=(ratio<=1 or ratio.numerator<=8),cuts=boundaries,
+    description=dict(source=source,source_sha256=source_sha,canvas=list(canvas),content=list(content),
+                     fps=str(target),frames=count,interpolation_grid=factor,exact_subframes=(ratio<=1 or ratio.numerator<=8),cuts=boundaries,cut_evidence=cut_evidence,
                      scope=scope,sharpness=sharp,spatial_needed=spatial_needed,motion_needed=motion_needed,
                      preserve_cadence=keep,upscalers=[catalog.public(x) for x in spatial],
                      interpolators=[catalog.public(x) for x in motion],skipped=s1+s2)
@@ -210,11 +217,16 @@ def render_attempt(path,out,description,options,spatial,motion,stage,attempt,att
     metrics=dict(samples=0,max_drift=0.,max_jitter=0.,max_clipping=0.,min_edge_ratio=None,max_edge_ratio=0.)
     events={}
     written=generated=held=moving_pairs=duplicates=0
+    cut_holds=0
+    boundaries=set(description["cuts"])
     prior=None
     max_window=0
     faces=dict(samples=0,detected=0,min_source_px=None,max_drift=0.,unavailable=False)
     with media.encoder(video,canvas,target,options.crf) as emit:
         for start,end,lo,hi,shot_end in media.windows(src["frames"],description["cuts"],options.window_frames,options.overlap):
+            following=bisect_right(description["cuts"],lo)
+            if following<len(description["cuts"]) and description["cuts"][following]<hi:
+                raise ValueError("Finishing context crosses a hard cut")
             with diagnostic_window(stage,out,attempt,attempt_no,start,end,lo,hi) as folder:
                 paths=media.extract(path,src,lo,hi,folder/"source")
                 max_window=max(max_window,len(paths))
@@ -290,8 +302,17 @@ def render_attempt(path,out,description,options,spatial,motion,stage,attempt,att
                     else:
                         im=media.read(images[index])
                         held+=bool(frac)
+                        cut_holds+=bool(frac and lo+index+1 in boundaries)
                     emit(media.fit(im,canvas,content))
                     written+=1
+    # Every fractional delivery slot immediately preceding a hard cut must
+    # be held on its own side, never synthesized with the next shot.
+    # Exclude exact source anchors; map fractional slots using rational
+    # timestamps even when the output rate is not an integer multiple.
+    expected=sum(sum(bool(Fraction(j)*rate/target-(n-1))
+                     for j in clock_slots(n-1,n,rate,target)) for n in boundaries)
+    if cut_holds!=expected:
+        raise ValueError("Hard cut delivery clock verification failed")
     if written!=description["frames"]:
         raise ValueError("Frame window output clock mismatch")
     master=stage/"master.mp4"
@@ -320,17 +341,17 @@ def render_attempt(path,out,description,options,spatial,motion,stage,attempt,att
                  "-map","[v]","-an","-c:v","libx264","-crf","18","-pix_fmt","yuv420p",stage/"compare.mp4")
     if catalog.digest(path)!=description["source_sha256"]:
         raise ValueError("Original changed during finishing")
-    return dict(result=result,metrics=metrics,events=events,audio_mode=audio,generated_frames=generated,held_frames=held,faces=faces,max_window_frames=max_window)
+    return dict(result=result,metrics=metrics,events=events,audio_mode=audio,generated_frames=generated,held_frames=held,cut_held_frames=cut_holds,faces=faces,max_window_frames=max_window)
 
 
-def finish(path,out,options,*,plan_only=False):
+def finish(path,out,options,*,plan_only=False,source_timeline=None):
     path=Path(path).resolve(strict=True)
     out=Path(out).absolute()
     out.mkdir(parents=True,exist_ok=False)
     report=dict(status="failed",attempts=[],creative_review="pending",options=options.model_dump())
     start=time.monotonic()
     try:
-        description,spatial,motion=plan(path,options)
+        description,spatial,motion=plan(path,options,source_timeline=source_timeline)
         report.update(description)
         if plan_only:
             report["status"]="planned"
@@ -391,7 +412,11 @@ def finish(path,out,options,*,plan_only=False):
                     report["status"]="technical_pass"
                 attempt["status"]="verified"
                 report["sha256"]=catalog.digest(stage/"master.mp4")
-                for name in ("master.mp4","compare.mp4"):
+                source_clock=timeline.record(description["source"]["frames"],description["source"]["fps"],
+                                             description["cuts"],description["source_sha256"])
+                report["picture_timeline"]=timeline.remap(source_clock,description["frames"],description["fps"],report["sha256"])
+                timeline.write(stage/"master.mp4",report["picture_timeline"])
+                for name in ("master.mp4","compare.mp4","master.timeline.json"):
                     if (stage/name).is_file():
                         (stage/name).rename(out/name)
                 return report
@@ -408,6 +433,10 @@ def qualify(report,options):
     if report["status"] not in ("technical_pass","needs_review") or set(report.get("events",{})) & {"detail_review","face_review","face_evidence_missing","preferred_provider_unavailable","interpolation_duplicate_review"}:
         raise ValueError("Only a verified technical trial without structural review warnings can be pinned")
     scope=report["scope"]
+    if report.get("motion_needed"):
+        evidence=report.get("cut_evidence",{})
+        if scope.get("cut_policy")!=media.CUT_POLICY or not (evidence.get("auto") or evidence.get("timeline_bound") or evidence.get("explicit")):
+            raise ValueError("Interpolation qualification requires the current cut policy and boundary evidence")
     # At least one complete full-sized context window, not a 1-frame smoke test.
     if report.get("max_window_frames",0)<options.window_frames+2*options.overlap:
         raise ValueError("Use a representative uncut shot that exercises a full window with both overlap margins")

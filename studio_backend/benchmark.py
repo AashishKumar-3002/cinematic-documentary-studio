@@ -26,7 +26,11 @@ def media(s, take, out):
     if not s.store.valid_blob(row["blob"]):
         raise ValueError("Invalid output blob")
     shutil.copyfile(s.store.blobs / row["blob"], out)
-    return row["recipe"]["receipt"]
+    receipt = row["recipe"]["receipt"]
+    if receipt.get("picture_timeline"):
+        from .finishing import timeline
+        timeline.write(out,timeline.verify(receipt["picture_timeline"],receipt,row["blob"]))
+    return receipt
 
 
 def neural_steps(args, references, audio_take=None, footage=None):

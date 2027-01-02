@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 import re
 import subprocess
+import threading
 from contextlib import contextmanager
 
 import numpy as np
@@ -98,18 +99,74 @@ def geometry(size,resolution):
     return canvas,content
 
 
-def cuts(path,source,options):
+# Bump when cut detection/handling changes, to invalidate older interpolation pins.
+CUT_POLICY = "scene-v2"
+SCENE_THRESHOLD = 0.12
+
+
+def abrupt_rgb_cuts(path, source):
+    """Low-resolution spatial changes isolated from ordinary adjacent motion.
+
+    Decode one thumbnail at a time, with one-pair lookahead: constant memory
+    even for long movies. A possible flash is safer to hold than to morph.
+    """
+    ffmpeg=find_tool("ffmpeg")
+    block=96*54*3
+    cmd=[ffmpeg,"-v","error","-xerror","-nostdin","-threads","2","-filter_threads","1",
+         "-protocol_whitelist","file","-i",str(path),"-map",f"0:{source['index']}",
+         "-vf","scale=96:54:flags=area,format=rgb24",*frame_passthrough(ffmpeg),
+         "-an","-f","rawvideo","-"]
+    found=set()
+    previous=None
+    before=middle=0.
+    with subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as proc:
+        timer=threading.Timer(3600,proc.kill)
+        timer.daemon=True
+        timer.start()
+        try:
+            for i in range(source["frames"]):
+                chunk=proc.stdout.read(block)
+                if len(chunk)!=block:
+                    raise ValueError("Incomplete cut detection decode")
+                frame=np.frombuffer(chunk,dtype=np.uint8).astype(np.int16)
+                if previous is not None:
+                    delta=float(np.abs(frame-previous).mean())
+                    if i>=2 and middle>=14. and middle>=3.2*max(before,delta,2.):
+                        found.add(i-1)
+                    before,middle=middle,delta
+                previous=frame
+            if proc.stdout.read(1) or proc.wait():
+                raise ValueError("Cut detection frame count mismatch")
+            if source["frames"]>=2 and middle>=14. and middle>=3.2*max(before,2.):
+                found.add(source["frames"]-1)
+        finally:
+            timer.cancel()
+            if proc.poll() is None:
+                proc.kill(); proc.wait()
+    return found
+
+
+def cuts(path,source,options,known=(),evidence=None):
     rate=Fraction(source["fps"])
-    result=set(options.cuts)
-    if options.detect_cuts:
-        # Scene score at source frame rate; explicit cuts can add missed edits.
-        p=run(find_tool("ffmpeg"),"-hide_banner","-nostdin","-threads","2","-protocol_whitelist","file","-i",path,
-              "-map",f"0:{source['index']}","-vf","scale=160:90,select='gt(scene,0.32)',showinfo",
-              "-an","-f","null","-",timeout=3600)
-        result.update(round(float(t)*float(rate)) for t in re.findall(r"pts_time:([\d.e+-]+)",p.stderr.decode(errors="replace")))
-    if any(not 0<n<source["frames"] for n in options.cuts):
+    explicit=set(options.cuts)
+    authoritative=set(known)
+    if any(not 0<n<source["frames"] for n in explicit | authoritative):
         raise ValueError("Explicit cut outside source timeline")
-    return sorted(n for n in result if 0<n<source["frames"])
+    detected=set()
+    rgb=set()
+    if options.detect_cuts:
+        # Prefer a conservative hold over an invented cross-shot morph. The
+        # former 0.32 scene threshold missed edits with similar palettes.
+        p=run(find_tool("ffmpeg"),"-hide_banner","-nostdin","-threads","2","-protocol_whitelist","file","-i",path,
+              "-map",f"0:{source['index']}","-vf",f"scale=160:90,select='gt(scene,{SCENE_THRESHOLD})',showinfo",
+              "-an","-f","null","-",timeout=3600)
+        detected.update(round(float(t)*float(rate)) for t in re.findall(r"pts_time:([\d.e+-]+)",p.stderr.decode(errors="replace")))
+        detected={n for n in detected if 0<n<source["frames"]}
+        rgb=abrupt_rgb_cuts(path,source)
+    if evidence is not None:
+        evidence.update(policy=CUT_POLICY,threshold=SCENE_THRESHOLD,known=sorted(authoritative),
+                        explicit=sorted(explicit),detected=sorted(detected),rgb_abrupt=sorted(rgb),auto=options.detect_cuts)
+    return sorted(explicit | authoritative | detected | rgb)
 
 
 def windows(total, boundaries, size, overlap):
@@ -184,6 +241,10 @@ def face_evidence(a,b,style):
             return np.asarray(im.crop(bounds).resize((48,48),Image.Resampling.LANCZOS),dtype=np.float32)
         results.append(dict(source_px=round(size,2),drift=float(np.abs(crop(a)-crop(b)).mean())))
     return results
+
+
+def video_hash(path):
+    return ff("-i",path,"-map","0:v:0","-c:v","copy","-f","streamhash","-hash","sha256","-").stdout
 
 
 def audio_hash(path):

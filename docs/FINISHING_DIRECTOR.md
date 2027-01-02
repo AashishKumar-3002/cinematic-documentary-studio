@@ -189,6 +189,32 @@ in to changing that cadence. `--cut 81 --cut 162` can supplement the scene
 detector with known zero-based edit boundaries; never interpolate across them.
 `--faces required` requests face evidence and pauses for review if missing.
 
+### Hard-cut protection
+
+New managed compositions carry exact frame boundaries in a picture-timeline
+receipt, bound to the output SHA-256, frame count and rational FPS. The
+receipt follows picture-preserving audio operations (verified video packet
+hashes), native film and episode edits, and subsequent finishing. Benchmarks
+and finishing exports write an adjacent `master.timeline.json`; the owner
+can reuse it in standalone finishing or import it into a managed project.
+A stale sidecar is rejected instead of silently trusting incorrect cuts.
+
+For older edits and imported footage without a timeline, the detector
+combines a conservative FFmpeg scene-score threshold (0.12 instead of 0.32)
+with isolated abrupt RGB thumbnail changes relative to neighbouring motion.
+These are heuristic boundaries and can still miss unusual edits or flag fast
+changes. Explicit cuts supplement them, including when detection is disabled.
+The observed railway sample has cuts at 81 and 162 (3.375s and 6.750s at
+24 FPS); both are now found automatically. These are not hard-coded cuts.
+
+No restoration/interpolation window may cross a confirmed boundary. Fractional
+delivery slots before the boundary hold the preceding anchor; the next shot
+starts on its own source frame. The report records the cut sources and verified
+`cut_held_frames` count, and interpolation qualification includes a versioned
+cut policy so old pins cannot qualify the changed pipeline. Rebenchmark RIFE
+once using the already installed runtime; no additional weights are needed.
+
+
 ### Low-memory Apple Silicon restoration
 
 Managed SeedVR2 3B Q4 installations on Apple Silicon with up to 16 GiB RAM

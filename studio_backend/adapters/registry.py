@@ -55,7 +55,7 @@ def video_ready(root):
 
 def media_build(root, folder, spec, inputs):
     (folder / "media.json").write_text(json.dumps({"inputs": inputs, "trims": spec["trims"]}), encoding="utf8")
-    return [sys.executable, "-m", "studio_backend.adapters.media", str(folder)], folder / "generated.mp4", None
+    return [sys.executable, "-m", "studio_backend.adapters.media", str(folder)], folder / "generated.mp4", folder / "composition.json"
 
 
 def video_build(root, folder, spec, inputs):
@@ -148,7 +148,7 @@ def production_build(root, folder, spec, inputs):
     output = folder / "engine-report"
     cmd = [str(production_python(root)), "-Es", str(root / "video.py")]
     if cap == "video.finish" and spec.get("finishing") is not None:
-        (folder/"finishing-job.json").write_text(json.dumps(dict(source=inputs[0]["file"],options=spec["finishing"])),encoding="utf8")
+        (folder/"finishing-job.json").write_text(json.dumps(dict(source=inputs[0]["file"],options=spec["finishing"],source_timeline=inputs[0].get("picture_timeline"))),encoding="utf8")
         return [sys.executable,"-m","studio_backend.finishing","_job",str(folder)], output/"master.mp4",output/"finish.json"
     if cap == "video.finish":
         cmd += ["enhance", str(folder / inputs[0]["file"]), "--out", str(output),
@@ -430,7 +430,13 @@ def execute(root, store, job):
             shutil.copyfile(prior_path, folder / "previous-audio.json")
         filename = f"input-{i}{take['extension']}"
         shutil.copyfile(store.blobs / take["blob"], folder / filename)
-        inputs.append({"file": filename, "kind": take["kind"]})
+        entry = {"file": filename, "kind": take["kind"]}
+        if take["kind"] == "video" and spec["capability"] in ("video.compose","video.finish","video.sound","video.audio-direct"):
+            prior = take["recipe"].get("receipt",{})
+            if prior.get("picture_timeline") is not None:
+                from ..finishing import timeline
+                entry["picture_timeline"] = timeline.verify(prior["picture_timeline"],prior,take["blob"])
+        inputs.append(entry)
     reference = None
     if spec["capability"] == "video.animate" and inputs[0]["kind"] == "video":
         from .perception import anchor
@@ -533,9 +539,33 @@ def execute(root, store, job):
         elif not audio:
             raise ValueError("Missing audio stream")
         receipt["audio"] = bool(audio)
+    if kind == "video":
+        from ..finishing import timeline
+        picture_clock = detail.get("picture_timeline")
+        if cap == "production.film":
+            # The delivery manifest binds the native shot report and master.
+            cinema_path = output.parent / "cinema.json"
+            if detail.get("files",{}).get("cinema.json") != _digest(cinema_path):
+                raise ValueError("Film timeline receipt hash mismatch")
+            cinema = json.loads(cinema_path.read_text(encoding="utf8"))
+            picture_clock = timeline.record(receipt["frames"], receipt["fps"],
+                timeline.rows_cuts(cinema["shots"],int(receipt["frames"])), _digest(output))
+        elif cap == "production.episode":
+            if delivery.get("files",{}).get("cinema.json") != _digest(report):
+                raise ValueError("Episode timeline receipt hash mismatch")
+            picture_clock = timeline.record(receipt["frames"], receipt["fps"],
+                timeline.rows_cuts(detail["scenes"],int(receipt["frames"])), _digest(output))
+        elif cap in ("video.sound","video.audio-direct") and inputs[0].get("picture_timeline") is not None:
+            from ..finishing import media as finishing_media
+            source_clock = inputs[0]["picture_timeline"]
+            if finishing_media.video_hash(folder / inputs[0]["file"]) != finishing_media.video_hash(output):
+                raise ValueError("Audio-only operation changed picture packets; cannot carry its edit timeline")
+            picture_clock = dict(source_clock,sha256=_digest(output))
+        if picture_clock is not None:
+            receipt["picture_timeline"] = timeline.verify(picture_clock,receipt,_digest(output))
     if report and report.is_file():
         receipt.update({k: detail[k] for k in ("workflow", "model", "backend", "hardware", "render_seconds", "continuity",
-                        "events", "semantic", "sharpness", "generation_profile", "upscaler", "interpolator", "audio_mode", "generated_frames", "held_frames", "faces", "metrics", "cuts", "max_window_frames", "scaling", "source_sha256", "voice", "route", "limitations", "model_sha256", "renderer_sha256") if k in detail})
+                        "events", "semantic", "sharpness", "generation_profile", "upscaler", "interpolator", "audio_mode", "generated_frames", "held_frames", "faces", "metrics", "cuts", "cut_evidence", "cut_held_frames", "max_window_frames", "scaling", "source_sha256", "voice", "route", "limitations", "model_sha256", "renderer_sha256") if k in detail})
         receipt["report"] = report.relative_to(store.directory).as_posix()
         receipt["report_sha256"] = _digest(report)
         if detail.get("model"):

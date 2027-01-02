@@ -33,7 +33,7 @@ def main(argv=None):
         data=json.loads((path/"finishing-job.json").read_text())
         opt=FinishingOptions.model_validate(data["options"])
         out=path/"engine-report"
-        return outcome(director.finish(path/data["source"],out,opt),out)
+        return outcome(director.finish(path/data["source"],out,opt,source_timeline=data.get("source_timeline")),out)
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="action",required=True)
     cat=sub.add_parser("catalog")
