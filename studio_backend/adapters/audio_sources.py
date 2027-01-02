@@ -55,7 +55,10 @@ def generate(provider, folder, video, cue, reference=None):
     python = runtime(provider)
     launcher = [python, "-I", Path(__file__).with_name("offline_audio.py")]
     duration = str(cue.duration)
-    prompt = cue.line or f"Isolated {cue.key.replace('-', ' ')} {cue.movement}, natural location sound, no speech or music"
+    description = cue.description or cue.key.replace("-", " ")
+    prompt = cue.line or (f"{description}. {cue.movement}. Natural location sound, no speech or music. "
+                          + ("Continuous ambience, no abrupt resets or repeated short loops." if cue.kind == "bed"
+                             else "Isolated, synchronized foreground sound; no unrelated background."))
     if provider in ("audiogen", "chatterbox"):
         output = folder / "audio.wav"
         job = dict(provider=provider, text=cue.line or prompt, duration=cue.duration,

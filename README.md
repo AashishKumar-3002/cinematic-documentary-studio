@@ -57,7 +57,7 @@ python -m studio_backend.benchmark --out output/backend-baseline
 ```
 
 The benchmark imports two synthetic moving clips, creates a storyboard, runs the film pipeline, mixes test audio and evaluates the result. It writes `master.mp4`, `visual-review.json` and `benchmark.json` alongside an isolated project store. Use a new output directory for subsequent runs.
-See [Production continuity and independent sound](docs/PRODUCTION_CONTINUITY.md) for brief planning, review and remixes.
+See [Production continuity and independent sound](docs/PRODUCTION_CONTINUITY.md) for brief planning, review and remixes. For recurring subjects, use the [visual continuity director](docs/VISUAL_CONTINUITY_DIRECTOR.md) to bind approved visual anchors to managed shots and review their continuity before assembly.
 
 This checks that the production stages are connected and can create actual media. It does not generate a film-quality scene or measure artistic quality. See [backend production setup](docs/BACKEND_PRODUCTION.md).
 

@@ -116,15 +116,17 @@ def speech(folder, spec):
 
 def build_plan(spec):
     from tools import story_plan, episode_plan
+    from ..prompting import generation_context
+    context = generation_context(spec)
     opt = spec["production"] or {}
     if opt.get("format") == "episode":
         board = episode_plan.script(spec["prompt"], opt.get("scene_beats", 4))
-        if spec.get("context"):
-            board["context"] = spec["context"]
+        if context:
+            board["context"] = context
         count = sum(len(story_plan.split_story(sc["text"])) for chapter in board["chapters"] for sc in chapter["scenes"])
     else:
         board = story_plan.compile_story(spec["prompt"], studio=opt.get("studio"),
-                                         frames=spec["frames"], seed=spec["seed"], context=spec.get("context",""))
+                                         frames=spec["frames"], seed=spec["seed"], context=context)
         count = len(board["shots"])
     if any(n > count for n in opt.get("clip_beats", [])):
         raise ValueError("Footage mapping exceeds storyboard beat count")
@@ -132,7 +134,7 @@ def build_plan(spec):
         raise ValueError(f"Plan has {count} shots, exceeding the explicit run budget")
     return {"format": "studio-backend-plan-v1", "shot_count": count, "board": board,
             "story_sha256": hashlib.sha256(spec["prompt"].encode()).hexdigest(),
-            "options": {"production": opt, "frames": spec["frames"], "bits": spec["bits"], "seed": spec["seed"], "context":spec.get("context","")}}
+            "options": {"production": opt, "frames": spec["frames"], "bits": spec["bits"], "seed": spec["seed"], "context":context}}
 
 
 def plan(folder, spec):
@@ -146,8 +148,10 @@ def review_times(duration, shots):
             for i in range(shots) for offset in fractions]
 
 
-def review(folder, spec, path):
+def review(folder, spec, path, references=()):
     opt = spec["review"] or {"motion": "auto", "require_audio": False, "vision": "off"}
+    if (spec.get("visual_continuity") or {}).get("require_audio"):
+        opt = dict(opt, require_audio=True)
     info = probe(path)
     streams = info["streams"]
     video = next(s for s in streams if s["codec_type"] == "video")
@@ -253,6 +257,12 @@ def review(folder, spec, path):
             semantic = {"verdict": "unavailable", "evidence": str(exc)[:300]}
             if opt["vision"] == "required":
                 flag("semantic_unavailable", 0)
+    visual = None
+    if spec.get("visual_continuity"):
+        from .visual_continuity import review as review_continuity
+        visual = review_continuity(folder, spec, path, references)
+        if visual["verdict"] != "pass":
+            flag("continuity_" + visual["verdict"], 0)
     save(folder / "review.json", {"status": "needs_review" if events else "technical_pass",
         "creative_review": "pending", "source_sha256": digest(path),
         "size": [video["width"], video["height"]], "fps": video.get("avg_frame_rate"),
@@ -260,6 +270,7 @@ def review(folder, spec, path):
         "motion_evidence": {"intent": opt["motion"], "active_pairs": active_pairs, "pairs": pairs,
                             "min_luma_change": 12, "min_area_fraction": .001},
         "audio": audio, "audio_meter": meter, "semantic": semantic, "sharpness": sharpness,
+        **({"visual_continuity": visual} if visual else {}),
         "limitations": ["Low-resolution samples are not an anatomy, motion or professional-quality guarantee.",
                         "Semantic vision is advisory; unseen frames and audio are not evaluated by it."]})
 
@@ -404,12 +415,21 @@ def audio_direction(folder, spec, paths):
     ):
         if requested and not allowed:
             raise ValueError(f"Owner machine configuration has not enabled {label}")
-    with machine.environment():
-        result = direct(paths[0], folder/"audio-direction", opt.score, library,
-                        vision=opt.vision, online=opt.allow_downloads,
-                        policy=opt.policy, assets=assets, registry=machine, previous=previous,
-                        chatterbox=opt.reference_voices, voice_download=opt.allow_voice_downloads,
-                        plan_only=spec["capability"] == "audio.plan", allow_meta=opt.noncommercial, clap=opt.clap)
+    import time
+    from tools.ltx_resources import memory_deadline
+    deadline = time.monotonic() + opt.memory_wait_seconds if opt.memory_wait_seconds else None
+    try:
+        with machine.environment(), memory_deadline(deadline):
+            result = direct(paths[0], folder/"audio-direction", opt.score, library,
+                            vision=opt.vision, online=opt.allow_downloads,
+                            policy=opt.policy, assets=assets, registry=machine, previous=previous,
+                            chatterbox=opt.reference_voices, voice_download=opt.allow_voice_downloads,
+                            plan_only=spec["capability"] == "audio.plan", allow_meta=opt.noncommercial, clap=opt.clap)
+    except ValueError as exc:
+        diagnostic = folder/"audio-direction"/"direction.json"
+        result = json.loads(diagnostic.read_text(encoding="utf8")) if diagnostic.is_file() else {}
+        save(folder/"operation-report.json", {**result, "status": "failed", "reason": str(exc)})
+        raise
     save(folder/"operation-report.json", result)
 
 
@@ -421,7 +441,7 @@ def main(folder):
      "audio.plan": lambda: audio_direction(folder, spec, paths),
      "video.audio-direct": lambda: audio_direction(folder, spec, paths),
      "audio.speech": lambda: speech(folder, spec),
-     "video.review": lambda: review(folder, spec, paths[0]),
+     "video.review": lambda: review(folder, spec, paths[0], paths[1:]),
      "production.plan": lambda: plan(folder, spec),
      "character.performance": lambda: performance(folder, spec, inputs),
      "video.lipsync": lambda: lipsync(folder, spec, paths),

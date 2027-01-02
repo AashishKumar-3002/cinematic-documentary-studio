@@ -68,3 +68,11 @@ The same plan and ordered tracks work after neural generation or supplied footag
 For API drafts pass the plan as sound and managed audio InputRefs as tracks.
 For video.sound supply the video first, then one managed audio input per layer
 (up to 16). Filesystem paths belong only in the local CLI.
+
+## Managed canonical references
+
+For new multi-shot productions prefer the [Visual continuity director](VISUAL_CONTINUITY_DIRECTOR.md).
+It adds immutable character/prop/environment anchors, first-frame conditioning,
+per-entity review and an explicit retry gate over the managed take graph.
+The table above describes the older benchmark path; automatic full-film
+semantic identity guarantees remain out of scope.

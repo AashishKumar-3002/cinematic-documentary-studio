@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 from tools import local_cut
+from ..prompting import generation_prompt
 
 
 def manifest(name, spec):
@@ -73,7 +74,7 @@ def request(route, body=None, mime="application/json", output=None):
 
 def render(folder, job):
     spec, data = job["spec"], job["workflow"]
-    values = dict(prompt=spec["prompt"] + ("\n" + spec["context"] if spec.get("context") else ""),
+    values = dict(prompt=generation_prompt(spec),
                   frames=spec.get("frames") or 49, seed=spec["seed"])
     opts = spec.get("generation") or {}
     for key in ("negative_prompt", "steps"):
@@ -117,11 +118,13 @@ def render(folder, job):
     if spec.get("role") == "sync-audio":
         from tools.native_mlx import check_audio
         check_audio(path, 24, values["frames"])
+    result = dict(status="passed", backend="comfy", renderer_sha256=job["digest"], workflow=opts["workflow"])
     if job["inputs"]:
         from tools.video_reference import validate as verify_image
-        if not verify_image(folder / "input.png", path)["verified"]:
+        result["conditioning"] = verify_image(folder / "input.png", path)
+        if not result["conditioning"]["verified"]:
             raise ValueError("Workflow failed first-image conditioning verification")
-    return dict(status="passed", backend="comfy", renderer_sha256=job["digest"], workflow=opts["workflow"])
+    return result
 
 
 if __name__ == "__main__":
