@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from .resources import ExecutionPolicy
+from .finishing.options import FinishingOptions
 
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
@@ -64,6 +65,7 @@ class Render(Contract):
     # Optional frame ranges for each composition input, converted to 24 fps.
     trims: list[list[int]] = Field(default_factory=list, max_length=64)
     generation: GenerationOptions | None = None
+    finishing: FinishingOptions | None = None
     production: ProductionOptions | None = None
     voice: VoiceOptions | None = None
     sound: SoundOptions | None = None
@@ -265,6 +267,7 @@ class RunDraft(Contract):
     prompt: Text
     expected_revision: Annotated[int, Field(ge=0)]
     production: ProductionOptions = Field(default_factory=ProductionOptions)
+    finishing: FinishingOptions | None = None
     frames: Annotated[int, Field(ge=9, le=241)] | None = None
     bits: Literal[4, 8, 16] | None = None
     timeout_seconds: Annotated[int, Field(ge=15, le=86400)] = 3600

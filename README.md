@@ -177,7 +177,7 @@ Run `python -m studio_backend work --loop` in a separate terminal to consume job
 | Local generative video | Text-to-video and reference-image-to-video via pre-benchmarked model roles; inference quality is device-dependent. |
 | Native rendering and animation | Typed procedural character performances; optional trusted Blender and Bloodshot scenes. Broader rigging, guides and motion tools have separate legacy workflows. |
 | Audio and performance | Local speech adapters, synchronized audio replacement/mixing, mouth-atlas and authorized local neural lip-sync candidates. |
-| Editing and finishing | Image holds, ordered clip composition, conform, quality/fidelity finishing and long-form scene assembly. |
+| Editing and finishing | Image holds, ordered clip composition, conform, quality/fidelity finishing and long-form scene assembly. [Finishing director](docs/FINISHING_DIRECTOR.md): local restoration, cut-aware interpolation and audio-preserving export. |
 | Quality evaluation | Technical media verification, motion and audio checks, optional local vision review, rejected take history and manual approval. |
 | Local agent access | Shared typed operations, scoped context, artifact export, CLI, REST and MCP. |
 

@@ -224,9 +224,18 @@ class Store:
     def import_take(self, project, slot, path, kind, actor="owner"):
         self.project(project)
         digest = self.save_blob(path)
+        recipe = {"capability": "asset.import", "source_name": path.name}
+        if kind == "video":
+            from .finishing import timeline
+            if timeline.sidecar(path).is_file():
+                from .finishing import media
+                source = media.info(self.blobs / digest)
+                bound = timeline.load(path, source, digest)
+                if bound is not None:
+                    recipe["receipt"] = dict(frames=source["frames"],fps=source["fps"],picture_timeline=bound)
         with self.db(True) as db:
             take = self.new_take(db, project, slot, kind, digest, path.suffix.lower(),
-                                 {"capability": "asset.import", "source_name": path.name}, [], actor)
+                                 recipe, [], actor)
         return self.take(project, take)
 
     def list_takes(self, project, limit=30, offset=0, slot=None):

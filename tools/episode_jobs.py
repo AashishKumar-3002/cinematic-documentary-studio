@@ -148,7 +148,12 @@ def collect(folder, row, memory):
         edit["trim_in"] + edit["trim_out"] < delivery["frames"],
         "Trim removes scene " + row["id"],
     )
+    from studio_backend.finishing.timeline import rows_cuts
+    # The inventory check above binds this shot report to the verified scene.
+    cinema = read(folder / "project" / "finish" / "cinema.json")
+    shot_cuts = rows_cuts(cinema["shots"], delivery["frames"])
     return dict(
+        shot_cuts=shot_cuts,
         path=str(folder / "project" / "finish" / "master.mp4"),
         sha256=delivery["files"]["master.mp4"],
         captions=delivery["files"].get("captions.srt"),
