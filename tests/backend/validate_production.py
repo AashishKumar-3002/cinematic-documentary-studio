@@ -34,6 +34,9 @@ SHOTS = [
 ]
 
 
+SOUND_DIRECTION = " Only natural location sounds. No speech, narration or music."
+
+
 ANCHORS = {
     "clockmaker": {"kind": "character", "description": "The same elderly clockmaker as the reference, with unchanged facial design, hair, spectacles and outfit."},
     "clock": {"kind": "prop", "description": "The same brass clock as the reference, preserving dial count, shape, markings and casing."},
@@ -75,7 +78,7 @@ def production_plan(revision, bits=None, reference=None, review_mode="manual", c
                        "start with the satisfied expression and move toward the clock.")
             opening_crop = {"x": .375, "y": .375, "width": .625, "height": .625} if i == 2 else None
             add(f"shot-{i}", "video.animate", [StepInput(take=reference)],
-                prompt=shot + " Start in the supplied composition; avoid repeating the establishing action.",
+                prompt=shot + SOUND_DIRECTION + " Start in the supplied composition; avoid repeating the establishing action.",
                 role="image-to-video", visual_continuity={"primary": "clockmaker", "references": refs,
                     "review_mode": review_mode, "require_audio": not replace_native,
                     "opening_crop": opening_crop, "framing": framing},
@@ -84,7 +87,7 @@ def production_plan(revision, bits=None, reference=None, review_mode="manual", c
         add("compose", "video.compose", [StepInput(take=reference), "shot-2", "shot-3"])
     else:
         for i, shot in enumerate(SHOTS, 1):
-            add(f"shot-{i}", "video.generate", prompt=shot, role="cinematic" if replace_native else "sync-audio",
+            add(f"shot-{i}", "video.generate", prompt=shot + SOUND_DIRECTION, role="cinematic" if replace_native else "sync-audio",
                 bits=bits, frames=81, seed=41+i, timeout_seconds=7200,
                 memory_wait_seconds=3600,
                 generation={"quality": "production", "retry_vision": "off"})

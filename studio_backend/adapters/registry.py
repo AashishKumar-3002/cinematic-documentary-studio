@@ -14,6 +14,7 @@ from importlib.util import find_spec
 
 from tools.studio_runtime import find_tool
 from ..contracts import Render
+from ..prompting import generation_context, generation_prompt
 
 
 class Deferred(ValueError):
@@ -68,7 +69,7 @@ def video_build(root, folder, spec, inputs):
     report = folder / "engine-report"
     role = spec["role"] or ("image-to-video" if inputs else "cinematic")
     args = [str(video_python(root)), "-Es", str(root / "video.py"), "generate", "--role", role,
-            "--prompt=" + (spec["prompt"] + ("\nProject continuity: " + spec["context"] if spec.get("context") else "")), "--seed", str(spec["seed"]), "--report-dir", str(report)]
+            "--prompt=" + generation_prompt(spec), "--seed", str(spec["seed"]), "--report-dir", str(report)]
     # Leave part of the overall job timeout for actual inference (including
     # hashing and final verification). Explicit zero retains fail-fast mode.
     wait = spec.get("memory_wait_seconds")
@@ -200,8 +201,8 @@ def production_build(root, folder, spec, inputs):
         images = [i for i in inputs if i["kind"] == "image"]
         if images:
             cmd += ["--image", str(folder / images[0]["file"])]
-        if spec.get("context"):
-            cmd += ["--context="+spec["context"]]
+        if context := generation_context(spec):
+            cmd += ["--context="+context]
         expected, video = output / "delivery.json", output / "project/finish/master.mp4"
     cmd += ["--quality", opt.get("quality", "production"), "--upscaler", opt.get("upscaler", "auto"),
             "--vision", opt.get("vision", "auto"), "--seed", str(spec["seed"]),

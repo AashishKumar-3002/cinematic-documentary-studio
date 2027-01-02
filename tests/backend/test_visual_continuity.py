@@ -203,13 +203,16 @@ class VisualContinuityTests(unittest.TestCase):
         spec["visual_continuity"].update(
             opening_crop={"x": .5, "y": .5, "width": .5, "height": .5},
             framing="Detail of the mechanism; no face in frame.")
-        cropped = vc.bind(self.root, spec, [{"file": image.name, "kind": "image"}])
+        crop_dir = self.root / "crop-job"
+        crop_dir.mkdir()
+        (crop_dir / image.name).write_bytes(image.read_bytes())
+        cropped = vc.bind(crop_dir, spec, [{"file": image.name, "kind": "image"}])
         self.assertEqual(cropped["canonical_frame_sha256"], full["frame_sha256"])
         self.assertEqual(cropped["opening_crop_pixels"], [96, 64, 192, 128])
         self.assertEqual(cropped["references"][0]["binding"], "opening-crop")
         self.assertNotEqual(cropped["frame_sha256"], full["frame_sha256"])
         self.assertEqual(vc.digest(image), original)
-        with Image.open(self.root/"continuity-anchor.png") as actual:
+        with Image.open(crop_dir/"continuity-anchor.png") as actual:
             self.assertEqual(actual.size, (96, 64))
             self.assertEqual(actual.convert("RGB").getpixel((0, 0)), (0, 0, 255))
         from studio_backend.contracts import OpeningCrop

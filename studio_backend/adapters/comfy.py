@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 from tools import local_cut
+from ..prompting import generation_prompt
 
 
 def manifest(name, spec):
@@ -73,7 +74,7 @@ def request(route, body=None, mime="application/json", output=None):
 
 def render(folder, job):
     spec, data = job["spec"], job["workflow"]
-    values = dict(prompt=spec["prompt"] + ("\n" + spec["context"] if spec.get("context") else ""),
+    values = dict(prompt=generation_prompt(spec),
                   frames=spec.get("frames") or 49, seed=spec["seed"])
     opts = spec.get("generation") or {}
     for key in ("negative_prompt", "steps"):

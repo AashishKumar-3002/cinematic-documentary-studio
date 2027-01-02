@@ -116,15 +116,17 @@ def speech(folder, spec):
 
 def build_plan(spec):
     from tools import story_plan, episode_plan
+    from ..prompting import generation_context
+    context = generation_context(spec)
     opt = spec["production"] or {}
     if opt.get("format") == "episode":
         board = episode_plan.script(spec["prompt"], opt.get("scene_beats", 4))
-        if spec.get("context"):
-            board["context"] = spec["context"]
+        if context:
+            board["context"] = context
         count = sum(len(story_plan.split_story(sc["text"])) for chapter in board["chapters"] for sc in chapter["scenes"])
     else:
         board = story_plan.compile_story(spec["prompt"], studio=opt.get("studio"),
-                                         frames=spec["frames"], seed=spec["seed"], context=spec.get("context",""))
+                                         frames=spec["frames"], seed=spec["seed"], context=context)
         count = len(board["shots"])
     if any(n > count for n in opt.get("clip_beats", [])):
         raise ValueError("Footage mapping exceeds storyboard beat count")
@@ -132,7 +134,7 @@ def build_plan(spec):
         raise ValueError(f"Plan has {count} shots, exceeding the explicit run budget")
     return {"format": "studio-backend-plan-v1", "shot_count": count, "board": board,
             "story_sha256": hashlib.sha256(spec["prompt"].encode()).hexdigest(),
-            "options": {"production": opt, "frames": spec["frames"], "bits": spec["bits"], "seed": spec["seed"], "context":spec.get("context","")}}
+            "options": {"production": opt, "frames": spec["frames"], "bits": spec["bits"], "seed": spec["seed"], "context":context}}
 
 
 def plan(folder, spec):

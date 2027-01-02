@@ -11,6 +11,7 @@ import tempfile
 from uuid import uuid4
 
 from .contracts import Bible, CreateProject, Feedback, Render, Selection
+from .prompting import bible_context, CREATIVE_CONTEXT_FORMAT
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS project (
@@ -353,7 +354,8 @@ class Store:
         if value.capability in ("video.generate","video.animate","production.plan","production.film","production.episode") and not spec["context"]:
             bible = json.loads(row["bible"])
             if bible:
-                spec["context"] = json.dumps(bible,ensure_ascii=False,separators=(",",":"))[:8000]
+                spec["context"] = bible_context(bible)
+                spec["context_format"] = CREATIVE_CONTEXT_FORMAT
                 spec["context_from_bible"] = True
         spec["bible_revision"] = row["revision"]
         spec["executor"] = engine

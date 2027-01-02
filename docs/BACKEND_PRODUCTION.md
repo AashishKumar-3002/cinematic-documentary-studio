@@ -358,3 +358,17 @@ Check that the creak and latch align with the visible movement. Inspect the
 master and per-shot reports for identity, direction, duplicate frames, focus,
 cuts and audio. Record actual hardware, model revision, timings, attempts,
 and human verdict. Independent prompts or references do not guarantee continuity.
+
+### Generation prompt boundary
+
+A project Bible is not a script for a generative model. The backend inherits
+only descriptive style and continuity text into video/film generation. The
+brief, acceptance criteria, production constraints, revision metadata and
+managed anchor IDs remain project direction/review data, rather than being
+serialized into every model prompt. Put the specific visual action, intended
+dialogue (if any), and desired environmental sound or silence in each shot
+prompt. Explicit caller-supplied generation context remains supported. Older
+queued jobs with a complete automatic Bible snapshot are projected at the
+adapter boundary; truncated legacy snapshots are omitted. Previously rendered
+takes are immutable; an old approved storyboard with different embedded context
+must be planned and approved again before generating new footage.

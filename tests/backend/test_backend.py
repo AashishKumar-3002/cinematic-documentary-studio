@@ -57,6 +57,49 @@ class CoreTests(unittest.TestCase):
                 self.assertEqual(row["state"], state)
                 self.assertIn(reason, row["error"])
 
+    def test_generation_prompt_excludes_project_review_metadata(self):
+        from studio_backend.adapters import registry, comfy, operations
+        from studio_backend.prompting import generation_prompt
+        criterion = "Clean cuts and preserved timing"
+        bible = Bible(expected_revision=0, brief="Three shots about a clock.",
+                      style="Amber window light.", continuity={"hero": "Blue coat."},
+                      constraints=["Internal delivery instruction"],
+                      acceptance=[criterion])
+        self.s.update_bible("test", bible)
+        op = Render(capability="video.generate", slot="shot",
+                    prompt="Clock ticks softly. No dialogue or narration.")
+        job = self.s.store.enqueue("test", op, "owner", "local-video")
+        spec = job["spec"]
+        expected = op.prompt + "\nAmber window light.\nBlue coat."
+        self.assertEqual(generation_prompt(spec), expected)
+        self.assertIn(criterion, self.s.store.project("test")["bible"]["acceptance"])
+        # Persisted pre-fix jobs store the JSON Bible rather than the projection.
+        legacy = dict(spec, context=json.dumps(bible.model_dump()))
+        legacy.pop("context_format")
+        self.assertEqual(generation_prompt(legacy), expected)
+        with patch.object(registry, "video_python", return_value=Path(sys.executable)):
+            for value in (spec, legacy):
+                args, _, _ = registry.video_build(ROOT, self.path, value, [])
+                self.assertIn("--prompt=" + expected, args)
+                self.assertNotIn(criterion, " ".join(args))
+        # Exercise the actual Comfy request, not a second prompt implementation.
+        workflow = {"bindings": {"prompt": ["1", "text"], "frames": ["2", "frames"],
+                                 "seed": ["2", "seed"]},
+                    "graph": {"1": {"inputs": {"text": ""}},
+                              "2": {"inputs": {"frames": 0, "seed": 0}}}}
+        with patch.object(comfy, "request", side_effect=RuntimeError("stop after submission")) as req:
+            with self.assertRaisesRegex(RuntimeError, "stop after submission"):
+                comfy.render(self.path, {"spec": legacy, "workflow": workflow, "inputs": []})
+            payload = json.loads(req.call_args.args[1])
+            self.assertEqual(payload["prompt"]["1"]["inputs"]["text"], expected)
+        for fmt in ("film", "episode"):
+            plan = operations.build_plan(dict(legacy, production={"format": fmt}))
+            self.assertNotIn(criterion, json.dumps(plan))
+            self.assertIn("Blue coat.", json.dumps(plan))
+        self.assertEqual(generation_prompt(dict(legacy, context=legacy["context"][:-2])), op.prompt)
+        explicit = dict(op.model_dump(), context="A spoken line: It is time.")
+        self.assertEqual(generation_prompt(explicit), op.prompt + "\nA spoken line: It is time.")
+
     def test_graph_and_history(self):
         a = self.source("design.png", b"first")
         a2 = self.source("design.png", b"first")
