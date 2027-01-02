@@ -28,6 +28,45 @@ class DirectorTests(unittest.TestCase):
         self.assertEqual(result["events"][0]["decision"], "keep-native")
         self.assertEqual(self.src.read_bytes(), (self.out/"master.mp4").read_bytes())
 
+
+    def test_scene_replacement_is_continuous_and_removes_native(self):
+        import numpy as np
+        from studio_backend.audio_director import waveform
+        self.ff("-f", "lavfi", "-i", "sine=frequency=997:d=2", self.root/"room.wav")
+        self.ff("-f", "lavfi", "-i", "sine=frequency=220:d=1", self.root/"bell.wav")
+        score = Score(native_mix="replace", cues=[
+            dict(key="room", kind="bed", start=0., duration=2., asset_index=1, gain=.6),
+            dict(key="bell", kind="effect", start=0., duration=1., asset_index=2, gain=.3),
+        ])
+        r = direct(self.src, self.out, score, self.root,
+                   assets={1: self.root/"room.wav", 2: self.root/"bell.wav"})
+        self.assertEqual(r["native_mix_applied"], "replace")
+        self.assertEqual([e["decision"] for e in r["events"]], ["provided-asset"]*2)
+        self.assertTrue(r["mix_review"]["video_unchanged"])
+        mix = __import__("json").loads((self.out/"mix.json").read_text())
+        self.assertFalse(mix["layers"][0]["loop"])
+        audio = waveform(self.out/"master.mp4", .2, .6)
+        spectrum = np.abs(np.fft.rfft(audio*np.hanning(len(audio))))
+        freqs = np.fft.rfftfreq(len(audio), 1/8000)
+        band = lambda h: spectrum[np.abs(freqs-h)<10].max()
+        self.assertLess(band(440), band(997)*.1)
+
+    def test_scene_replacement_rejects_short_or_unresolved_bed(self):
+        self.ff("-f", "lavfi", "-i", "sine=d=0.5", self.root/"room.wav")
+        score = Score(native_mix="replace", cues=[
+            dict(key="room", kind="bed", start=0., duration=2., asset_index=1)])
+        with self.assertRaisesRegex(ValueError, "replacement incomplete"):
+            direct(self.src, self.out, score, self.root, assets={1:self.root/"room.wav"})
+        report = __import__("json").loads((self.out/"direction.json").read_text())
+        self.assertEqual(report["native_mix_applied"], "blocked-incomplete")
+        self.assertEqual(report["unresolved"], ["room"])
+        self.assertFalse((self.out/"master.mp4").exists())
+
+    def test_preserve_native_is_not_semantic_evidence(self):
+        report = direct(self.src, self.out, Score(cues=[self.cue]), self.root)
+        self.assertEqual(report["native_unverified"], ["bell"])
+        self.assertEqual(report["native_mix_applied"], "preserve")
+
     def test_patch_only_truncated_bed(self):
         self.ff("-f", "lavfi", "-i", "sine=d=1", self.root/"rain.wav")
         result = direct(self.src, self.out, Score(cues=[

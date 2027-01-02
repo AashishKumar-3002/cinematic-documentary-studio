@@ -191,5 +191,73 @@ class VisualContinuityTests(unittest.TestCase):
             self.assertEqual(value["verdict"], "revise")
 
 
+    def test_shot_specific_opening_keeps_canonical_evidence(self):
+        from PIL import Image
+        image = self.root / "source.png"
+        source = Image.new("RGB", (192, 128), "red")
+        source.paste((0, 0, 255), (96, 64, 192, 128))
+        source.save(image)
+        original = vc.digest(image)
+        spec = self.op().model_dump(mode="json")
+        full = vc.bind(self.root, spec, [{"file": image.name, "kind": "image"}])
+        spec["visual_continuity"].update(
+            opening_crop={"x": .5, "y": .5, "width": .5, "height": .5},
+            framing="Detail of the mechanism; no face in frame.")
+        cropped = vc.bind(self.root, spec, [{"file": image.name, "kind": "image"}])
+        self.assertEqual(cropped["canonical_frame_sha256"], full["frame_sha256"])
+        self.assertEqual(cropped["opening_crop_pixels"], [96, 64, 192, 128])
+        self.assertEqual(cropped["references"][0]["binding"], "opening-crop")
+        self.assertNotEqual(cropped["frame_sha256"], full["frame_sha256"])
+        self.assertEqual(vc.digest(image), original)
+        with Image.open(self.root/"continuity-anchor.png") as actual:
+            self.assertEqual(actual.size, (96, 64))
+            self.assertEqual(actual.convert("RGB").getpixel((0, 0)), (0, 0, 255))
+        from studio_backend.contracts import OpeningCrop
+        with self.assertRaises(ValueError):
+            OpeningCrop(x=.8, y=0, width=.5, height=1.)
+
+    def test_alternate_view_is_separate_from_canonical_identity(self):
+        from PIL import Image
+        canonical = self.root/"canon.png"
+        opening = self.root/"angle.png"
+        Image.new("RGB", (96, 64), "red").save(canonical)
+        Image.new("RGB", (96, 64), "blue").save(opening)
+        alternate = self.studio.import_asset("p", "angle", opening)["id"]
+        op = self.op().model_copy(update={"inputs": [
+            InputRef(take=self.anchor), InputRef(take=alternate)]})
+        op.visual_continuity.opening_input_index = 1
+        registry.validate(op, ["image", "image"])
+        with self.assertRaises(ValueError):
+            registry.validate(op, ["image", "video"])
+        result = vc.bind(self.root, op.model_dump(mode="json"), [
+            {"file": canonical.name, "kind": "image"},
+            {"file": opening.name, "kind": "image"}])
+        self.assertEqual(result["opening_take"], alternate)
+        self.assertEqual(result["references"][0]["take"], self.anchor)
+        self.assertEqual(result["references"][0]["binding"], "review-only")
+        self.assertEqual(result["opening_source_sha256"], vc.digest(opening))
+        with Image.open(self.root/"continuity-anchor.png") as img:
+            self.assertEqual(img.convert("RGB").getpixel((0, 0)), (0, 0, 255))
+
+    def test_scene_preview_plan_routes_distinct_compositions_and_audio(self):
+        from tests.backend.validate_production import production_plan
+        plan = production_plan(0, 4, self.anchor, scene_audio=True, replace_native=True)
+        self.assertEqual([step.id for step in plan.steps], ["shot-2", "shot-3", "compose", "audio"])
+        close, medium = [step.operation.visual_continuity for step in plan.steps[:2]]
+        self.assertIsNotNone(close.opening_crop)
+        self.assertIsNone(medium.opening_crop)
+        self.assertNotEqual(close.framing, medium.framing)
+        self.assertFalse(close.require_audio)
+        self.assertEqual([r.description for r in close.references],
+                         [r.description for r in medium.references])
+        score = plan.steps[-1].operation.audio_direction.score
+        self.assertEqual(score.native_mix, "replace")
+        bed, = [cue for cue in score.cues if cue.kind == "bed"]
+        self.assertEqual(bed.duration, 3 * 81/24)
+        visual = production_plan(0, 4, self.anchor, continuity_only=True)
+        self.assertEqual(visual.steps[-1].id, "compose")
+
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -24,8 +24,13 @@ def validate_inputs(spec, kinds):
     entities = {r.entity for r in opt.references}
     if len(entities) != len(opt.references) or opt.primary not in entities:
         raise ValueError("Reference entities must be unique and contain the primary entity")
-    if {r.input_index for r in opt.references} != set(range(len(refs))) or any(
-            kind not in ("image", "video") for kind in refs):
+    mapped = {r.input_index for r in opt.references}
+    opening = opt.opening_input_index
+    if opening is not None:
+        if opening in mapped or opening >= len(refs) or refs[opening] != "image":
+            raise ValueError("Alternate opening must be an additional managed image, separate from canonical references")
+        mapped.add(opening)
+    if mapped != set(range(len(refs))) or any(kind not in ("image", "video") for kind in refs):
         raise ValueError("Every continuity input must be a referenced managed image or video")
     if any(r.seconds is not None and refs[r.input_index] == "image" for r in opt.references):
         raise ValueError("Reference timestamps apply only to videos")
@@ -90,10 +95,36 @@ def bind(folder, spec, inputs):
     source = folder / inputs[index]["file"]
     target = folder / "continuity-anchor.png"
     at = extract(source, target, primary["seconds"], image=inputs[index]["kind"] == "image")
+    canonical_sha = digest(target)
+    opening_index = opt.get("opening_input_index")
+    opening_source = source
+    if opening_index is not None:
+        opening_source = folder / inputs[opening_index]["file"]
+        extract(opening_source, target.with_name("continuity-opening.png"), image=True)
+        target.with_name("continuity-opening.png").replace(target)
+    crop = opt.get("opening_crop")
+    crop_pixels = None
+    if crop:
+        from PIL import Image
+        with Image.open(target) as image:
+            w, h = image.size
+            left, top = round(crop["x"] * w), round(crop["y"] * h)
+            right = min(w, round((crop["x"] + crop["width"]) * w))
+            bottom = min(h, round((crop["y"] + crop["height"]) * h))
+            if min(right - left, bottom - top) < 64:
+                raise ValueError("Opening crop needs at least 64 source pixels on each axis")
+            crop_pixels = [left, top, right, bottom]
+            view = image.crop(crop_pixels)
+        view.save(target)
     records = [{**r, "take": spec["inputs"][r["input_index"]]["take"],
                 "source_sha256": digest(folder / inputs[r["input_index"]]["file"]),
-                "binding": "opening-frame" if r["input_index"] == index and r["seconds"] == primary["seconds"] else "review-only"} for r in refs]
-    return {"primary": opt["primary"], "method": "single-opening-frame",
+                "binding": ("opening-crop" if crop else "opening-frame") if opening_index is None and r["input_index"] == index and r["seconds"] == primary["seconds"] else "review-only"} for r in refs]
+    return {"primary": opt["primary"], "method": ("alternate-opening-image" if opening_index is not None else
+                       "cropped-opening-frame" if crop else "single-opening-frame"),
+            "canonical_frame_sha256": canonical_sha,
+            "opening_take": spec["inputs"][index if opening_index is None else opening_index]["take"],
+            "opening_source_sha256": digest(opening_source), "opening_crop": crop,
+            "opening_crop_pixels": crop_pixels, "framing": opt.get("framing", ""),
             "frame_sha256": digest(target), "seconds": at, "references": records,
             "verdict": "not_checked",
             "limitation": "An opening frame is not a pose-independent identity embedding."}
@@ -169,6 +200,6 @@ def review(folder, spec, candidate, references):
     # Unknown coverage always pauses rather than wasting a generation attempt.
     verdict = next((v for v in ("unavailable", "manual_required", "uncertain", "revise") if v in verdicts), "pass")
     return {"verdict": verdict, "model": model, "entities": rows,
-            "candidate_sha256": digest(candidate),
+            "candidate_sha256": digest(candidate), "framing": opt.get("framing", ""),
             "samples": [{"file": p.name, "sha256": digest(p), "seconds": t} for p, t in zip(samples, times)],
             "limitation": "Sampled advisory design comparison, not identity recognition or full-frame assurance."}

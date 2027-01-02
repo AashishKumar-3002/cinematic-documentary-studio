@@ -41,7 +41,7 @@ On macOS, normal memory pressure permits kernel-reported reclaimable headroom;
 warning or critical pressure defers inference. CUDA uses the isolated provider's
 reported total and free VRAM. Use `--memory-wait 600` on the owner CLI to wait
 for temporarily busy memory without changing eligibility or safety thresholds.
-The wait deadline is shared across the cut. An incompatible device fails immediately.
+The wait deadline is shared across the cut. Managed jobs use the same setting via `audio_direction.memory_wait_seconds`. An incompatible device fails immediately.
 Explicit cue assets take precedence. Native sound is preserved until a cue is
 marked missing or explicitly overridden.
 
@@ -191,3 +191,27 @@ Upstream references:
 - https://huggingface.co/facebook/audiogen-medium
 - https://github.com/resemble-ai/chatterbox
 - https://huggingface.co/laion/clap-htsat-unfused
+
+## Scene-wide audio replacement
+
+Keep `score.native_mix: "preserve"` (default) for good native audiovisual
+output. Audibility is not a semantic pass: each retained native cue is listed
+in `native_unverified` and still needs listening review.
+
+For a known bad native mix, explicitly set `score.native_mix: "replace"` and
+provide a complete cue score with one full-duration bed across the edit, plus
+timed effects and any required dialogue. A cue's optional `description`
+describes its actual audible character and perspective to the existing
+generation/CLAP providers; its key remains the recording lookup identifier.
+In replacement mode the director resolves every cue regardless of native audio
+presence, uses continuous, non-looped scene beds, avoids creating independent
+ambience at each shot boundary, and preserves the original video packets.
+Short sources for a continuous bed are rejected or routed to eligible fallback
+providers, rather than repeated. If any required source remains unresolved,
+the operation blocks with `native_mix_applied: "blocked-incomplete"` and
+retains the direction report; no incomplete replacement master is published.
+No neural inference, download, speech removal, or explicit provider selection
+is assumed merely because a native track exists. Authorize replacement only
+when the full soundtrack (including dialogue where applicable) is planned.
+The output still requires listening review: timing, semantic relevance and
+acoustic naturalness cannot be certified by source duration or peak level.

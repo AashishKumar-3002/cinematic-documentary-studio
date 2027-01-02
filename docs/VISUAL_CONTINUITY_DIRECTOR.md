@@ -31,7 +31,7 @@ flowchart TD
 - Use the same canonical take for later shots, not each latest generated
   output. The director checks registered entity mappings at enqueue time.
   A changed canonical design requires an explicit owner bible revision.
-- `video.animate` sends the **single full opening frame** of the primary anchor
+- `video.animate` sends **one opening frame** (by default the full frame of the primary anchor)
   to the current qualified image-to-video engine (native or owner-registered
   ComfyUI workflow). Other named entities in that frame share the condition;
   different reference images are review-only. First-image verification is
@@ -150,3 +150,49 @@ always inspect final edits. The legacy monolithic film/episode path is not
 automatically upgraded by these options; use a managed ProductionRun for the
 new strict continuity workflow. No face-recognition score or automatic
 professional-quality certification is claimed.
+
+## Distinct compositions, not repeated opening shots
+
+The canonical anchor identifies the subject, not the intended shot size.
+For same-viewpoint detail shots, set `visual_continuity.opening_crop` to normalized
+`x, y, width, height` (all within the source image), and set `framing` to the
+intended visible composition. The worker extracts the canonical frame, records
+its SHA, creates a separate pixel-accurate crop **before inference**, and sends
+that image to the existing image-to-video runtime. Review still compares the
+uncropped canonical frame. The crop must contain at least 64 native pixels per
+axis; it does not synthesize detail or a new viewing angle. Choose crop
+coordinates for the actual approved composition, not a generic subject class.
+Local-vision review also runs the existing composition/action gate; manual mode
+still requires owner review. The validation fixture uses the known clockmaker
+reference geometry and distinct detail/medium framing.
+
+To exercise both the new compositions and the audio handoff without paying the
+finishing cost, use a fresh run (the existing saved run cannot change plans):
+
+```bash
+REF=output/validation/full-production-1798888527/shot-1.mp4
+OUT="output/validation/scene-continuity-$(date +%s)"
+python -m tests.backend.validate_production --reference "$REF" --bits 4 \
+  --scene-audio --replace-native --out "$OUT"
+```
+
+Review/accept shot-2, shot-3 and audio separately with `--out "$OUT" --accept STEP`.
+The scene preview exports the approved audio-directed take as master; it omits
+finishing. `--continuity-only` alone still tests visual assembly and **does not**
+run the audio director. `--replace-native` is explicit permission to reconstruct
+the complete no-dialogue scene soundtrack, using installed resources only.
+If required sources fail, the audio step blocks with retained diagnostics; it
+never silently replaces part of the mix or requires regeneration of accepted
+picture takes. After resolving unavailable runtime or sound resources, resume
+the existing blocked step within its attempt budget with
+`python -m tests.backend.validate_production --out "$OUT" --retry-blocked`.
+Set `--audio-resource-mode low` for recorded sources only on new runs.
+For a genuinely different camera angle, supply an additional approved managed
+**image** as an input and set `opening_input_index` to that image's zero-based
+index among the reference inputs. It must not replace an entity's canonical
+reference or be one of the identity-reference indices. The actual opening and
+original canonical hashes are stored separately; review compares the canonical
+design against the new shot. If provided, `opening_crop` applies to this image.
+Use this option only when an alternate view already exists; Rushes does not
+automatically synthesize new-angle keyframes or promise pose-independent
+identity preservation. A crop is not multi-view generation.

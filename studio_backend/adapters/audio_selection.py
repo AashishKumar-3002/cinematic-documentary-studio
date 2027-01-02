@@ -119,7 +119,7 @@ def semantic(cue, entries):
     folder = Path(os.environ.get("RUSHES_CLAP_ROOT", ""))
     if not folder.is_absolute() or not folder.is_dir():
         raise ValueError("Set RUSHES_CLAP_ROOT to a local Transformers CLAP snapshot")
-    labels = [cue.key.replace("-", " ") + " " + cue.movement,
+    labels = [(cue.description or cue.key.replace("-", " ")) + " " + cue.movement,
               "unrelated background noise", "people speaking", "music", "silence"]
     job = dict(model=str(folder), labels=labels, files=[str(p) for p in entries])
     result = subprocess.run([sources.runtime("clap"), "-I", Path(__file__).with_name("clap_worker.py")],
@@ -137,7 +137,12 @@ def excerpt(folder, path, start, duration, name):
     return clip
 
 
-def choose(folder, video, cue, library, online, policy, event, allow_meta, clap):
+def verify_length(path, cue, require_full):
+    if require_full and float(probe(path)["format"]["duration"]) + .04 < cue.duration:
+        raise ValueError("Continuous scene bed is shorter than requested")
+
+
+def choose(folder, video, cue, library, online, policy, event, allow_meta, clap, *, require_full=False):
     attempts = event["attempts"] = []
     available = ["mmaudio", "thinksound"] + (["audiogen"] if allow_meta else []) + ["recordings"]
     if cue.kind == "bed" or policy.resource_mode == "balanced":
@@ -148,6 +153,7 @@ def choose(folder, video, cue, library, online, policy, event, allow_meta, clap)
     path, credit = sources.local(cue.key, library)
     if path and (policy.mode == "auto" or policy.provider == "recordings"):
         try:
+            verify_length(path, cue, require_full)
             levels(pcm(path, cue.duration))
             event.update(decision="local", credit=credit)
             return path
@@ -156,7 +162,7 @@ def choose(folder, video, cue, library, online, policy, event, allow_meta, clap)
     for name in names:
         if name == "recordings":
             # Check existing recordings now. Network download is a separate final fallback.
-            path = recorded(folder, cue, library, False, event, clap)
+            path = recorded(folder, cue, library, False, event, clap, require_full=require_full)
             if path:
                 return path
             continue
@@ -169,6 +175,7 @@ def choose(folder, video, cue, library, online, policy, event, allow_meta, clap)
             work = folder / name
             work.mkdir()
             path = sources.generate(name, work, video, cue)
+            verify_length(path, cue, require_full)
             if float(probe(path)["format"]["duration"]) < cue.duration*.9:
                 raise ValueError("Generated sound too short")
             levels(pcm(path, cue.duration))
@@ -182,7 +189,7 @@ def choose(folder, video, cue, library, online, policy, event, allow_meta, clap)
         except FAILURES as exc:
             attempt["skipped"] = str(exc)[-300:]
     if "recordings" in names and online:
-        path = recorded(folder, cue, library, True, event, clap)
+        path = recorded(folder, cue, library, True, event, clap, require_full=require_full)
         if path:
             return path
     if event.get("decision") != "unconfirmed-recording":
@@ -192,11 +199,12 @@ def choose(folder, video, cue, library, online, policy, event, allow_meta, clap)
     return None
 
 
-def recorded(folder, cue, library, online, event, clap):
+def recorded(folder, cue, library, online, event, clap, *, require_full=False):
     attempts = event["attempts"]
     path, credit = sources.local(cue.key, library)
     if path:
         try:
+            verify_length(path, cue, require_full)
             levels(pcm(path, cue.duration))
             event.update(decision="local", credit=credit)
             return path
@@ -205,6 +213,7 @@ def recorded(folder, cue, library, online, event, clap):
     candidates = []
     for path, row in sources.recordings(cue.key, library, online, event):
         try:
+            verify_length(path, cue, require_full)
             spans = windows(pcm(path, 600), cue)
         except FAILURES as exc:
             attempts.append(dict(id=row["id"], skipped=str(exc)))
@@ -213,6 +222,8 @@ def recorded(folder, cue, library, online, event, clap):
         title = row["title"].lower()
         relevance = len(words.intersection(re.findall("[a-z]+", title)))/len(words)
         for score, offset in spans:
+            if require_full and offset + cue.duration > float(probe(path)["format"]["duration"]) + .04:
+                continue
             candidates.append((score + .25*relevance, offset, path, row))
     if not candidates:
         event["decision"] = "missing-recording"

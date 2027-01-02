@@ -452,6 +452,9 @@ def execute(root, store, job):
         # The one actual opening-frame binding is distinct from review-only references.
         desc = "; ".join(f"{r['entity']}: {r['description']}; visible: {r['visible_details']}"
                          for r in spec["visual_continuity"]["references"])
+        framing = spec["visual_continuity"].get("framing")
+        if framing:
+            desc += "\nRequired composition throughout the shot: " + framing
         spec = dict(spec, prompt=spec["prompt"] + "\nPreserve visual continuity: " + desc)
     elif spec["capability"] == "video.animate" and inputs[0]["kind"] == "video":
         from .perception import anchor
@@ -585,7 +588,7 @@ def execute(root, store, job):
             receipt["picture_timeline"] = timeline.verify(picture_clock,receipt,_digest(output))
     if report and report.is_file():
         receipt.update({k: detail[k] for k in ("workflow", "model", "backend", "hardware", "render_seconds", "continuity",
-                        "events", "semantic", "sharpness", "visual_continuity", "generation_profile", "upscaler", "interpolator", "audio_mode", "generated_frames", "held_frames", "faces", "metrics", "cuts", "cut_evidence", "cut_held_frames", "max_window_frames", "scaling", "source_sha256", "voice", "route", "limitations", "model_sha256", "renderer_sha256") if k in detail})
+                        "events", "semantic", "sharpness", "native_mix_requested", "native_mix_applied", "native_unverified", "unresolved", "mix_review", "visual_continuity", "generation_profile", "upscaler", "interpolator", "audio_mode", "generated_frames", "held_frames", "faces", "metrics", "cuts", "cut_evidence", "cut_held_frames", "max_window_frames", "scaling", "source_sha256", "voice", "route", "limitations", "model_sha256", "renderer_sha256") if k in detail})
         receipt["report"] = report.relative_to(store.directory).as_posix()
         receipt["report_sha256"] = _digest(report)
         if detail.get("model"):

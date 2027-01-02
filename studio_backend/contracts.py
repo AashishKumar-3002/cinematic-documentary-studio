@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from typing import Annotated, Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .resources import ExecutionPolicy
 from .finishing.options import FinishingOptions
 
@@ -40,11 +40,32 @@ class VisualReference(VisualSubject):
     visible_details: Annotated[str, Field(min_length=1, max_length=400)]
 
 
+class OpeningCrop(Contract):
+    """Normalized region in the canonical frame, applied before inference."""
+    x: float = Field(ge=0, lt=1, allow_inf_nan=False)
+    y: float = Field(ge=0, lt=1, allow_inf_nan=False)
+    width: float = Field(gt=0, le=1, allow_inf_nan=False)
+    height: float = Field(gt=0, le=1, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def inside_frame(self):
+        if self.x + self.width > 1 + 1e-9 or self.y + self.height > 1 + 1e-9:
+            raise ValueError("Opening crop crosses the canonical frame boundary")
+        return self
+
+
 class VisualContinuity(Contract):
     primary: Slug
     references: list[VisualReference] = Field(min_length=1, max_length=4)
     review_mode: Literal["manual", "local-vision"] = "manual"
     require_audio: bool = False
+    # The full canonical image remains the identity evidence, even when an
+    # in-camera detail view of that same source conditions a new shot.
+    opening_crop: OpeningCrop | None = None
+    # Optional additional managed image (not a canonical identity reference).
+    # The same index is relative to the reference inputs in a review job.
+    opening_input_index: int | None = Field(default=None, ge=0, le=4)
+    framing: Annotated[str, Field(max_length=600)] = ""
 
 
 class Bible(Contract):
@@ -164,6 +185,7 @@ class AudioCue(Contract):
     kind: Literal["bed", "effect", "dialogue"]
     start: float = Field(ge=0, le=86400, allow_inf_nan=False)
     duration: float = Field(gt=0, le=600, allow_inf_nan=False)
+    description: str = Field(default="", max_length=800)
     movement: str = Field(default="", max_length=200)
     position: SpatialOptions | None = None
     gain: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
@@ -186,12 +208,16 @@ class ReferenceVoice(Contract):
 
 
 class AudioScore(Contract):
+    # Preserve native sound unless an explicitly planned complete scene mix
+    # is requested. Never infer permission to mute speech from noisy audio.
+    native_mix: Literal["preserve", "replace"] = "preserve"
     cast: dict[Slug, VoiceOptions | ReferenceVoice] = Field(default_factory=dict, max_length=32)
     voice_fallbacks: dict[Slug, Annotated[list[VoiceOptions | ReferenceVoice], Field(max_length=3)]] = Field(default_factory=dict, max_length=32)
     cues: list[AudioCue] = Field(default_factory=list, max_length=16)
 
 
 class AudioDirection(Contract):
+    memory_wait_seconds: int = Field(default=0, ge=0, le=86400)
     score: AudioScore = Field(default_factory=AudioScore)
     policy: ExecutionPolicy = Field(default_factory=ExecutionPolicy)
     vision: bool = False

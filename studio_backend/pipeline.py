@@ -304,9 +304,10 @@ class Pipeline:
                     # Use the exact reference take IDs consumed by this attempt, never current replacements.
                     refs = [InputRef.model_validate(r) for r in job["spec"]["inputs"]]
                     review = Render(capability="video.review", slot=f"continuity-{key[:12]}-{row['ordinal']}-{row['attempts']}",
-                                    inputs=[InputRef(take=take), *refs], prompt=step.operation.prompt,
+                                    inputs=[InputRef(take=take), *refs],
+                                    prompt=job["spec"]["prompt"] + ("\nRequired composition: " + visual.framing if visual.framing else ""),
                                     visual_continuity=visual,
-                                    review=ReviewOptions(vision="required" if policy == "local-vision" else
+                                    review=ReviewOptions(vision="required" if policy == "local-vision" or visual.review_mode == "local-vision" else
                                         (step.operation.generation.retry_vision if step.operation.generation else "off"),
                                         motion="moving", require_audio=visual.require_audio,
                                         sharpness="required" if step.operation.generation and step.operation.generation.quality == "production" else "off"))

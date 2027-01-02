@@ -41,14 +41,15 @@ ANCHORS = {
 }
 
 
-def production_plan(revision, bits=None, reference=None, review_mode="manual", continuity_only=False):
+def production_plan(revision, bits=None, reference=None, review_mode="manual", continuity_only=False,
+                    scene_audio=False, replace_native=False, audio_resource_mode="auto"):
     steps = []
 
     def add(key, cap, sources=(), **options):
         steps.append(ProductionStep(
             id=key, operation=Render(capability=cap, slot=key, **options),
             sources=[x if isinstance(x, StepInput) else StepInput(step=x) for x in sources],
-            attempts=2 if cap in ("video.generate", "video.animate") else 1,
+            attempts=2 if cap in ("video.generate", "video.animate", "video.audio-direct") else 1,
         ))
 
     if reference:
@@ -65,33 +66,51 @@ def production_plan(revision, bits=None, reference=None, review_mode="manual", c
             # A single source contains the co-located hero and objects.
             refs = [{"entity": name, "input_index": 0, **anchor, "visible_details": details[name]}
                     for name, anchor in ANCHORS.items()]
+            # Fixture-specific composition coordinates, not a model policy.
+            # The crop is the opening CONDITION for inference, not an edit of
+            # generated footage. The full reference remains identity evidence.
+            framing = ("Tight detail of hands working beside the clock; no face in frame. "
+                       "Hold the detail composition and show the hands completing the action."
+                       if i == 2 else "Medium view of the clockmaker's face and clock; "
+                       "start with the satisfied expression and move toward the clock.")
+            opening_crop = {"x": .375, "y": .375, "width": .625, "height": .625} if i == 2 else None
             add(f"shot-{i}", "video.animate", [StepInput(take=reference)],
-                prompt=shot + " Begin from the approved frame; let the camera move naturally into the requested framing.",
+                prompt=shot + " Start in the supplied composition; avoid repeating the establishing action.",
                 role="image-to-video", visual_continuity={"primary": "clockmaker", "references": refs,
-                    "review_mode": review_mode, "require_audio": True},
+                    "review_mode": review_mode, "require_audio": not replace_native,
+                    "opening_crop": opening_crop, "framing": framing},
                 bits=bits, frames=81, seed=41+i, timeout_seconds=7200,
                 memory_wait_seconds=3600, generation={"quality": "production"})
         add("compose", "video.compose", [StepInput(take=reference), "shot-2", "shot-3"])
     else:
         for i, shot in enumerate(SHOTS, 1):
-            add(f"shot-{i}", "video.generate", prompt=shot, role="sync-audio",
+            add(f"shot-{i}", "video.generate", prompt=shot, role="cinematic" if replace_native else "sync-audio",
                 bits=bits, frames=81, seed=41+i, timeout_seconds=7200,
                 memory_wait_seconds=3600,
                 generation={"quality": "production", "retry_vision": "off"})
         add("compose", "video.compose", ["shot-1", "shot-2", "shot-3"])
-    if continuity_only:
+    if continuity_only and not scene_audio:
         return ProductionRun(title=TITLE, expected_revision=revision,
                              policy="technical-preview", steps=steps)
     # Prefer native sound; resolve an absent/inaudible cue only with approved
     # installed resources. Do not authorize downloading or mask failures.
-    add("audio", "video.audio-direct", ["compose"], audio_direction={
-        "policy": {"resource_mode": "auto", "mode": "auto"},
-        "score": {"cues": [
-            {"key": "workbench-contact", "kind": "effect", "start": 0.0, "duration": 3.2},
-            {"key": "clock-winding", "kind": "effect", "start": 3.375, "duration": 3.2},
-            {"key": "clock-chime", "kind": "effect", "start": 6.75, "duration": 3.2},
+    add("audio", "video.audio-direct", ["compose"], timeout_seconds=7200, audio_direction={
+        "memory_wait_seconds": 600,
+        "policy": {"resource_mode": audio_resource_mode, "mode": "auto"},
+        "score": {"native_mix": "replace" if replace_native else "preserve", "cues": [
+            {"key": "clock-ticking-workshop", "kind": "bed", "start": 0.0, "duration": 10.125,
+             "description": "One continuous quiet wooden workshop acoustic, steady natural antique clock ticks. No hiss, buzzing, music, chimes or voices. Do not restart ambience on the cuts.",
+             "gain": .55},
+            {"key": "workbench-contact", "kind": "effect", "start": 0.0, "duration": 3.375,
+             "description": "Soft close contact of fingers, sleeves and small brass clock parts on wooden workbench, only when visible."},
+            {"key": "clock-winding", "kind": "effect", "start": 3.375, "duration": 3.375,
+             "description": "Quiet precise mechanical ratchet clicks and delicate metallic tool movement synchronized to the visible working hands."},
+            {"key": "hands-lowering", "kind": "effect", "start": 6.75, "duration": 3.375,
+             "description": "Very subtle sleeve and hand movement as the work ends; no invented chime or dialogue."},
         ]},
     })
+    if scene_audio:
+        return ProductionRun(title=TITLE, expected_revision=revision, policy="technical-preview", steps=steps)
     add("finish", "video.finish", ["audio"], timeout_seconds=14400, finishing={
         "resolution": "1080p", "fps": 48, "style": "cinematic", "cadence": "smooth",
         "upscaler": {"mode": "strict", "provider": "realesrgan"},
@@ -147,7 +166,8 @@ def export_candidates(studio, state, out):
     # review. Never alias a rejected output to the name of the final master.
     if state["state"] == "completed_draft":
         final = next((x for x in state["steps"] if x["id"] == "finish"),
-                     next(x for x in state["steps"] if x["id"] == "compose"))
+                     next((x for x in state["steps"] if x["id"] == "audio"),
+                          next(x for x in state["steps"] if x["id"] == "compose")))
         media(studio, final["take"], out/"master.mp4")
 
 
@@ -159,17 +179,23 @@ def main(argv=None):
     decision = parser.add_mutually_exclusive_group()
     decision.add_argument("--accept", metavar="STEP", help="Explicit acceptance after owner review")
     decision.add_argument("--reject", metavar="STEP", help="Retry only this shot after owner feedback")
+    decision.add_argument("--retry-blocked", action="store_true", help="Resume only the blocked step within its existing attempt budget")
     parser.add_argument("--reference", type=Path, help="Approved first shot; condition subsequent shots on it")
     parser.add_argument("--continuity-review", choices=["manual", "local-vision"], default="manual")
     parser.add_argument("--continuity-only", action="store_true", help="Stop after assembling the approved continuity test shots")
+    parser.add_argument("--scene-audio", action="store_true", help="Run the audio director after composition, stop before finishing")
+    parser.add_argument("--replace-native", action="store_true", help="Request a complete new scene mix, not a partial overlay; use only for no-dialogue footage or a complete dialogue score")
+    parser.add_argument("--audio-resource-mode", choices=["auto", "low", "balanced", "quality"], default="auto")
     parser.add_argument("--note", default="Owner inspected this candidate for the validation run.")
     args = parser.parse_args(argv)
     out = args.out.expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
     keyfile = out/"run-id"
+    if not keyfile.exists() and args.replace_native and args.continuity_only and not args.scene_audio:
+        parser.error("--replace-native requires audio direction; add --scene-audio")
     if not keyfile.exists() and args.continuity_only and not args.reference:
         parser.error("--continuity-only requires the approved first shot (--reference)")
-    if not keyfile.exists() and (args.accept or args.reject):
+    if not keyfile.exists() and (args.accept or args.reject or args.retry_blocked):
         parser.error("No existing run to review")
     if not keyfile.exists() and (out/"state").exists():
         parser.error("Existing state without a run-id; inspect it rather than creating a duplicate")
@@ -187,7 +213,8 @@ def main(argv=None):
             acceptance=["Consistent clock and character", "Clear actions and stable anatomy",
                         "Audible, relevant sound", "Clean cuts and preserved timing"],
         ))
-        plan = production_plan(project["revision"], args.bits, reference, args.continuity_review, args.continuity_only)
+        plan = production_plan(project["revision"], args.bits, reference, args.continuity_review, args.continuity_only,
+                               args.scene_audio, args.replace_native, args.audio_resource_mode)
         key = studio.pipeline.create(PROJECT, plan, "owner")["id"]
         keyfile.write_text(key, encoding="utf8")
         (out/"plan.json").write_text(plan.model_dump_json(indent=2), encoding="utf8")
@@ -196,6 +223,8 @@ def main(argv=None):
     if args.plan_only:
         print(json.dumps({"run": key, "state": state["state"], "report": str(out/"plan.json")}))
         return 0
+    if args.retry_blocked:
+        studio.pipeline.resume(PROJECT, key)
     if args.accept or args.reject:
         candidates = [r for r in state["steps"] if r["id"] == (args.accept or args.reject) and
                       r["state"] == "awaiting_review" and r["take"]]

@@ -413,12 +413,21 @@ def audio_direction(folder, spec, paths):
     ):
         if requested and not allowed:
             raise ValueError(f"Owner machine configuration has not enabled {label}")
-    with machine.environment():
-        result = direct(paths[0], folder/"audio-direction", opt.score, library,
-                        vision=opt.vision, online=opt.allow_downloads,
-                        policy=opt.policy, assets=assets, registry=machine, previous=previous,
-                        chatterbox=opt.reference_voices, voice_download=opt.allow_voice_downloads,
-                        plan_only=spec["capability"] == "audio.plan", allow_meta=opt.noncommercial, clap=opt.clap)
+    import time
+    from tools.ltx_resources import memory_deadline
+    deadline = time.monotonic() + opt.memory_wait_seconds if opt.memory_wait_seconds else None
+    try:
+        with machine.environment(), memory_deadline(deadline):
+            result = direct(paths[0], folder/"audio-direction", opt.score, library,
+                            vision=opt.vision, online=opt.allow_downloads,
+                            policy=opt.policy, assets=assets, registry=machine, previous=previous,
+                            chatterbox=opt.reference_voices, voice_download=opt.allow_voice_downloads,
+                            plan_only=spec["capability"] == "audio.plan", allow_meta=opt.noncommercial, clap=opt.clap)
+    except ValueError as exc:
+        diagnostic = folder/"audio-direction"/"direction.json"
+        result = json.loads(diagnostic.read_text(encoding="utf8")) if diagnostic.is_file() else {}
+        save(folder/"operation-report.json", {**result, "status": "failed", "reason": str(exc)})
+        raise
     save(folder/"operation-report.json", result)
 
 
